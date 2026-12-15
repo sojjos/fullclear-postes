@@ -1,0 +1,9 @@
+---
+# Configuration de base de tous les postes : SSSD, dconf, mises à jour de sécurité, RustDesk.
+# Usage : ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass
+#         (ajouter --limit fc-poste-a1b2c3 pour un seul poste)
+- name: Configurer les postes Full Clear
+  hosts: postes
+  become: true
+  roles:
+    - role: base

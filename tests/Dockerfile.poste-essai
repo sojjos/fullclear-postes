@@ -1,0 +1,11 @@
+# Conteneur d'essai : Ubuntu 26.04 avec systemd, pour lancer le rôle « base » sans vrai PC.
+# Ce n'est pas un poste complet : pas de bureau GNOME, pas de GDM, pas de Wayland.
+ARG IMAGE=public.ecr.aws/ubuntu/ubuntu:26.04
+FROM ${IMAGE}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt sudo \
+      ca-certificates dbus libglib2.0-bin desktop-file-utils gsettings-desktop-schemas dconf-gsettings-backend xterm dracut \
+ && rm -rf /var/lib/apt/lists/*
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

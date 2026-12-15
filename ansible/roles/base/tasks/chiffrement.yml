@@ -1,0 +1,205 @@
+---
+# Déverrouillage du disque au démarrage par le serveur Tang (Clevis), clé de secours du coffre,
+# puis suppression de la phrase temporaire d'installation.
+- name: Vérifier les réglages du chiffrement
+  ansible.builtin.assert:
+    that:
+      - base_luks_phrase_installation is defined
+      - base_luks_cle_secours is defined
+      - "'A_REMPLACER' not in base_luks_phrase_installation"
+      - "'A_REMPLACER' not in base_luks_cle_secours"
+      - base_luks_cle_secours | length >= 20
+      - base_tang_serveurs | length > 0
+      - base_tang_serveurs | map(attribute='thp') | select('search', 'A_REMPLACER') | list | length == 0
+      - base_tang_serveurs | map(attribute='url') | select('search', 'A_REMPLACER') | list | length == 0
+      - base_clevis_seuil | int >= 1
+      - base_clevis_seuil | int <= (base_tang_serveurs | length) + (1 if base_clevis_tpm2 | bool else 0)
+    fail_msg: "Chiffrement : secrets du coffre ou empreinte Tang manquants (voir coffre.exemple.yml et base_tang_serveurs)."
+    quiet: true
+  no_log: true
+
+- name: Trouver le volume LUKS dans /etc/crypttab
+  ansible.builtin.shell: |
+    set -o pipefail
+    source=$(awk '!/^#/ && NF >= 2 {print $2; exit}' /etc/crypttab)
+    case "$source" in
+      UUID=*) blkid -U "${source#UUID=}" ;;
+      *) echo "$source" ;;
+    esac
+  args:
+    executable: /bin/bash
+  register: base_luks_crypttab
+  changed_when: false
+  when: base_luks_peripherique | length == 0
+
+- name: Retenir le volume LUKS
+  ansible.builtin.set_fact:
+    base_luks_dev: "{{ base_luks_peripherique if base_luks_peripherique | length > 0 else base_luks_crypttab.stdout | trim }}"
+
+- name: Vérifier que le volume est bien LUKS
+  ansible.builtin.command:
+    argv: [cryptsetup, isLuks, "{{ base_luks_dev }}"]
+  changed_when: false
+
+- name: Préparer la règle Clevis (sss)
+  ansible.builtin.set_fact:
+    base_clevis_config: >-
+      {{ {'t': base_clevis_seuil | int, 'pins': {'tang': base_tang_serveurs}}
+         | combine({'pins': {'tpm2': {'pcr_ids': base_clevis_tpm2_pcr}}} if base_clevis_tpm2 | bool else {}, recursive=true) }}
+
+- name: Repérer l'outil d'initramfs (dracut par défaut sur 26.04)
+  ansible.builtin.stat:
+    path: /usr/bin/dracut
+  register: base_dracut
+
+- name: Installer Clevis
+  ansible.builtin.apt:
+    name:
+      - cryptsetup
+      - clevis
+      - clevis-luks
+      - curl
+      - ca-certificates
+      - systemd-cryptsetup
+      - systemd-resolved
+      - "{{ 'clevis-dracut' if base_dracut.stat.exists else 'clevis-initramfs' }}"
+      - "{{ 'clevis-tpm2' if base_clevis_tpm2 | bool else 'clevis' }}"
+    state: present
+  notify: Reconstruire l'initramfs
+
+- name: Activer le réseau, le DNS et les certificats dans l'initramfs (dracut)
+  ansible.builtin.copy:
+    dest: /etc/dracut.conf.d/90-fullclear-clevis.conf
+    content: |
+      # Full Clear : réseau filaire au démarrage pour joindre le serveur Tang en HTTPS.
+      kernel_cmdline="rd.neednet=1 ip=dhcp"
+      # Résolution du nom du serveur Tang.
+      add_dracutmodules+=" systemd-resolved "
+      # Autorités de certification, pour vérifier le certificat HTTPS de Tang.
+      install_items+=" /etc/ssl/certs/ca-certificates.crt "
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_dracut.stat.exists
+  notify: Reconstruire l'initramfs
+
+- name: Tester la clé de secours
+  ansible.builtin.command:
+    argv: [cryptsetup, open, --test-passphrase, --key-file=-, "{{ base_luks_dev }}"]
+    stdin: "{{ base_luks_cle_secours }}"
+    stdin_add_newline: false
+  register: base_luks_secours_test
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Ajouter la clé de secours
+  when: base_luks_secours_test.rc != 0
+  block:
+    - name: Écrire la nouvelle clé dans un fichier temporaire en mémoire
+      ansible.builtin.copy:
+        content: "{{ base_luks_cle_secours }}"
+        dest: /run/fullclear-cle-secours
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Ajouter la clé de secours au volume (avec la phrase d'installation)
+      ansible.builtin.command:
+        argv: [cryptsetup, luksAddKey, --key-file=-, "{{ base_luks_dev }}", /run/fullclear-cle-secours]
+        stdin: "{{ base_luks_phrase_installation }}"
+        stdin_add_newline: false
+      changed_when: true
+      no_log: true
+  always:
+    - name: Effacer le fichier temporaire
+      ansible.builtin.file:
+        path: /run/fullclear-cle-secours
+        state: absent
+
+- name: Lire les liaisons Clevis
+  ansible.builtin.command:
+    argv: [clevis, luks, list, -d, "{{ base_luks_dev }}"]
+  register: base_clevis_liste
+  changed_when: false
+  failed_when: false
+
+- name: Créer le dossier des empreintes Full Clear
+  ansible.builtin.file:
+    path: /etc/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# On garde l'empreinte de la règle Clevis voulue : si elle change (nouvelle clé Tang après un vol,
+# autre serveur, TPM), on lie à nouveau puis on retire les anciennes liaisons.
+- name: Lire l'empreinte de la règle Clevis en place
+  ansible.builtin.slurp:
+    src: /etc/fullclear/clevis-regle.sha256
+  register: base_clevis_empreinte
+  failed_when: false
+
+- name: Comparer la règle Clevis en place et la règle voulue
+  ansible.builtin.set_fact:
+    base_clevis_empreinte_voulue: "{{ base_clevis_config | to_json | hash('sha256') }}"
+    base_clevis_anciens_slots: "{{ base_clevis_liste.stdout_lines | map('regex_replace', '^(\\d+):.*$', '\\1') | list }}"
+    base_clevis_a_lier: >-
+      {{ base_clevis_liste.stdout_lines | length == 0
+         or (base_clevis_empreinte.content | default('') | b64decode | trim)
+            != (base_clevis_config | to_json | hash('sha256')) }}
+
+- name: Lier le volume au serveur Tang
+  ansible.builtin.command:
+    argv:
+      - clevis
+      - luks
+      - bind
+      - -y
+      - -k
+      - "-"
+      - -d
+      - "{{ base_luks_dev }}"
+      - sss
+      - "{{ base_clevis_config | to_json }}"
+    stdin: "{{ base_luks_cle_secours }}"
+    stdin_add_newline: false
+  when: base_clevis_a_lier | bool
+  changed_when: true
+  no_log: true
+  notify: Reconstruire l'initramfs
+
+- name: Retirer les anciennes liaisons Clevis
+  ansible.builtin.command:
+    argv: [clevis, luks, unbind, -f, -d, "{{ base_luks_dev }}", -s, "{{ item }}"]
+  loop: "{{ base_clevis_anciens_slots }}"
+  when: base_clevis_a_lier | bool
+  changed_when: true
+
+- name: Noter l'empreinte de la règle Clevis
+  ansible.builtin.copy:
+    content: "{{ base_clevis_empreinte_voulue }}\n"
+    dest: /etc/fullclear/clevis-regle.sha256
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Tester la phrase temporaire d'installation
+  ansible.builtin.command:
+    argv: [cryptsetup, open, --test-passphrase, --key-file=-, "{{ base_luks_dev }}"]
+    stdin: "{{ base_luks_phrase_installation }}"
+    stdin_add_newline: false
+  register: base_luks_installation_test
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Supprimer la phrase temporaire d'installation
+  ansible.builtin.command:
+    argv: [cryptsetup, luksRemoveKey, --key-file=-, "{{ base_luks_dev }}"]
+    stdin: "{{ base_luks_phrase_installation }}"
+    stdin_add_newline: false
+  when: base_luks_installation_test.rc == 0
+  changed_when: true
+  no_log: true

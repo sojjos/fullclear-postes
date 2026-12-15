@@ -1,0 +1,16 @@
+# Clés verrouillées : l'employé ne peut pas les modifier.
+/org/gnome/desktop/background/picture-uri
+/org/gnome/desktop/background/picture-uri-dark
+/org/gnome/desktop/background/picture-options
+/org/gnome/desktop/screensaver/picture-uri
+/org/gnome/desktop/screensaver/lock-enabled
+/org/gnome/desktop/screensaver/lock-delay
+/org/gnome/desktop/session/idle-delay
+/org/gnome/desktop/lockdown/disable-command-line
+/org/gnome/desktop/lockdown/user-administration-disabled
+/org/gnome/settings-daemon/plugins/media-keys/terminal
+/org/gnome/shell/favorite-apps
+/org/gnome/shell/allow-extension-installation
+/org/gnome/desktop/privacy/remove-old-trash-files
+/org/gnome/desktop/privacy/remove-old-temp-files
+/org/gnome/desktop/privacy/old-files-age

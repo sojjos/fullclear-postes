@@ -1,0 +1,101 @@
+---
+- name: Vérifier le mot de passe du compte de liaison
+  ansible.builtin.assert:
+    that:
+      - base_sssd_liaison_mot_de_passe is defined
+      - base_sssd_liaison_mot_de_passe | length > 0
+      - "'A_REMPLACER' not in base_sssd_liaison_mot_de_passe"
+    fail_msg: "Mot de passe du compte de liaison manquant ou d'exemple (coffre ou installer-poste.sh)."
+    quiet: true
+  no_log: true
+
+- name: Installer l'autorité interne de l'annuaire
+  ansible.builtin.copy:
+    src: "{{ base_ldap_ca_fichier }}"
+    dest: /usr/local/share/ca-certificates/fullclear-annuaire.crt
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_ldap_ca_fichier | length > 0
+  notify: Mettre à jour le magasin de certificats
+
+- name: Appliquer tout de suite le nouveau magasin de certificats
+  ansible.builtin.meta: flush_handlers
+
+- name: Installer SSSD
+  ansible.builtin.apt:
+    name:
+      - sssd-ldap
+      - sssd-tools
+      - libnss-sss
+      - libpam-sss
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Ubuntu 26.04 : SSSD tourne sous l'utilisateur « sssd » et son service remet root:sssd en lecture
+# de groupe sur /etc/sssd à chaque démarrage. Ubuntu 24.04 : SSSD tourne en root et exige root:root 0600.
+# On lit l'utilisateur du service et on aligne les droits (rôle idempotent sur les deux versions).
+- name: Lire l'utilisateur du service SSSD
+  ansible.builtin.systemd_service:
+    name: sssd
+  register: base_sssd_service
+
+- name: Choisir les droits des fichiers SSSD
+  ansible.builtin.set_fact:
+    base_sssd_groupe: "{{ 'sssd' if base_sssd_service.status.User | default('') == 'sssd' else 'root' }}"
+    base_sssd_mode: "{{ '0640' if base_sssd_service.status.User | default('') == 'sssd' else '0600' }}"
+    base_sssd_mode_dossier: "{{ '0751' if base_sssd_service.status.User | default('') == 'sssd' else '0711' }}"
+
+- name: Installer sssd.conf
+  ansible.builtin.template:
+    src: "{{ base_racine }}/sssd/sssd.conf.j2"
+    dest: /etc/sssd/sssd.conf
+    owner: root
+    group: "{{ base_sssd_groupe }}"
+    mode: "{{ base_sssd_mode }}"
+  notify: Redémarrer sssd
+
+- name: Créer le dossier conf.d de SSSD
+  ansible.builtin.file:
+    path: /etc/sssd/conf.d
+    state: directory
+    owner: root
+    group: "{{ base_sssd_groupe }}"
+    mode: "{{ base_sssd_mode_dossier }}"
+
+- name: Écrire le mot de passe du compte de liaison
+  ansible.builtin.template:
+    src: 90-liaison.conf.j2
+    dest: /etc/sssd/conf.d/90-liaison.conf
+    owner: root
+    group: "{{ base_sssd_groupe }}"
+    mode: "{{ base_sssd_mode }}"
+  no_log: true
+  notify: Redémarrer sssd
+
+- name: Vérifier la configuration SSSD
+  ansible.builtin.command: sssctl config-check
+  register: base_sssctl
+  changed_when: false
+  failed_when: >-
+    base_sssctl.rc != 0 or
+    'Issues identified by validators: 0' not in base_sssctl.stdout
+
+- name: Lire la configuration PAM de session
+  ansible.builtin.slurp:
+    src: /etc/pam.d/common-session
+  register: base_pam_session
+
+- name: Activer la création du dossier personnel à la première connexion
+  ansible.builtin.command: pam-auth-update --enable mkhomedir
+  when: "'pam_mkhomedir.so' not in (base_pam_session.content | b64decode)"
+  changed_when: true
+
+- name: Démarrer SSSD
+  ansible.builtin.systemd_service:
+    name: sssd
+    enabled: true
+    state: started
+  when: ansible_facts.service_mgr == 'systemd'

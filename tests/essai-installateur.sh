@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Essai de installer-poste.sh sur un Ubuntu « déjà installé » (conteneur avec systemd),
+# avec deux comptes locaux existants : marie (dans sudo) et paul (sans sudo).
+# Le téléchargement est simulé par un serveur HTTP local (conteneur « serveur-essai ») qui sert
+# le script et une archive au format de GitHub (dossier racine fullclear-postes-<version>/).
+# Les réponses au clavier passent par un pseudo-terminal (commande script), comme dans un vrai terminal.
+# À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, CA_PROXY, CGROUP_HOTE (voir lancer-essais.sh).
+set -euo pipefail
+racine="$PWD"
+image="${IMAGE_UBUNTU:-public.ecr.aws/ubuntu/ubuntu:26.04}"
+echecs=0
+ok() { echo "  OK    $1"; }
+ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
+travail="$(mktemp -d)"
+trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || docker rm -f poste-installe serveur-essai >/dev/null 2>&1 || true' EXIT
+dans() { docker exec -i poste-installe "$@"; }
+CLE="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEssaiEssaiEssaiEssaiEssaiEssaiEssaiEssai1 essai@poste"
+ADMIN_MDP="Essai-Admin-Factice-1"
+LIAISON="essai-liaison-factice"
+
+echo "Archive au format GitHub et serveur HTTP local"
+mkdir -p "$travail/www" "$travail/src/fullclear-postes-essai"
+tar -C "$racine" --exclude=./tests --exclude='./ansible/inventaire.ini' --exclude='./ansible/coffre.yml' -cf - . \
+  | tar -C "$travail/src/fullclear-postes-essai" -xf -
+tar -C "$travail/src" -czf "$travail/www/fullclear-postes-essai.tar.gz" fullclear-postes-essai
+cp "$racine/installer-poste.sh" "$travail/www/"
+sha="$(sha256sum "$travail/www/fullclear-postes-essai.tar.gz" | cut -d' ' -f1)"
+docker network inspect essai-postes >/dev/null 2>&1 || docker network create essai-postes >/dev/null
+docker rm -f serveur-essai poste-installe >/dev/null 2>&1 || true
+docker run -d --name serveur-essai --network essai-postes -v "$travail/www:/www:ro" fullclear/poste-essai \
+  python3 -m http.server 80 -d /www >/dev/null
+
+echo "Ubuntu « déjà installé » ($image) avec comptes existants"
+image_poste=fullclear/poste-essai
+if [ -n "${IMAGE_UBUNTU:-}" ]; then
+  image_poste=fullclear/poste-essai-variante
+  docker build -q -t "$image_poste" --build-arg IMAGE="$IMAGE_UBUNTU" -f tests/Dockerfile.poste-essai tests >/dev/null
+fi
+docker run -d --name poste-installe --hostname pc-existant --network essai-postes --privileged --cgroupns=host \
+  -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" --tmpfs /run --tmpfs /run/lock "$image_poste" >/dev/null
+sleep 4
+if [ -n "${CA_PROXY:-}" ]; then
+  docker cp "$CA_PROXY" poste-installe:/usr/local/share/ca-certificates/proxy-essai.crt
+  dans update-ca-certificates >/dev/null 2>&1
+fi
+dans bash -c 'apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl util-linux >/dev/null 2>&1
+  useradd -m -s /bin/bash -G sudo marie; echo "marie:Marie-1" | chpasswd
+  useradd -m -s /bin/bash paul; echo "paul:Paul-1" | chpasswd
+  echo "127.0.0.1 postes.fullclear.be" >> /etc/hosts'
+
+# Lance la commande publique, réponses au clavier dans $1, options dans $2.
+installer() {
+  local reponses="$1" opts="$2" n="$3"
+  printf '%b' "$reponses" | dans script -qec \
+    "curl -fsSL http://serveur-essai/installer-poste.sh | sudo bash -s -- --archive http://serveur-essai/fullclear-postes-essai.tar.gz --sha256 ${4:-$sha} $opts" \
+    /dev/null > "$travail/sortie-$n.txt" 2>&1
+}
+bilan() { grep -E 'localhost +: ok=' "$travail/sortie-$1.txt" | tail -1 | tr -s ' '; }
+
+echo "1er passage : pas de serveur d'annuaire (détecté), compte fcadmin créé"
+installer "\n$ADMIN_MDP\n$ADMIN_MDP\n$CLE\n" "" 1 || true
+if grep -q "failed=0" <(bilan 1); then ok "rôle appliqué ($(bilan 1))"; else ko "rôle appliqué"; tail -30 "$travail/sortie-1.txt"; fi
+grep -q "ne répond pas : mode sans serveur" "$travail/sortie-1.txt" && ok "serveur absent détecté, SSSD sauté" || ko "serveur absent détecté"
+grep -q "SAUTÉ    : connexion par l'annuaire" "$travail/sortie-1.txt" && ok "le bilan dit ce qui est sauté" || ko "le bilan dit ce qui est sauté"
+grep -q "Empreinte SHA256 vérifiée" "$travail/sortie-1.txt" && ok "empreinte de l'archive vérifiée" || ko "empreinte de l'archive vérifiée"
+
+echo "2e passage : même commande, rien ne doit changer"
+installer "\n$CLE\n" "" 2 || true
+if grep -Eq "changed=0 .*failed=0" <(bilan 2); then ok "second passage sans changement ($(bilan 2))"; else ko "second passage sans changement ($(bilan 2))"; grep -E "^changed:|^TASK" "$travail/sortie-2.txt" | grep -B1 "^changed" | head -20; fi
+
+echo "Comptes locaux"
+dans id -nG marie | grep -qw sudo && ok "marie garde sudo" || ko "marie garde sudo"
+dans id paul >/dev/null && ok "paul existe toujours" || ko "paul existe toujours"
+dans id -nG fcadmin | grep -qw sudo && ok "fcadmin créé, dans sudo" || ko "fcadmin créé, dans sudo"
+dans grep -qF "$CLE" /home/fcadmin/.ssh/authorized_keys && ok "clé SSH de l'administrateur installée" || ko "clé SSH installée"
+dans bash -c '[ "$(stat -c %a /home/fcadmin/.ssh/authorized_keys)" = 600 ]' && ok "authorized_keys en 0600" || ko "authorized_keys en 0600"
+dans bash -c 'getent shadow fcadmin | cut -d: -f2 | grep -q "^[\$]6[\$]"' && ok "mot de passe fcadmin haché (SHA-512)" || ko "mot de passe fcadmin haché"
+dans runuser -u marie -- /usr/bin/xterm -version >/dev/null 2>&1 && ok "marie (sudo) peut lancer le Terminal" || ko "marie peut lancer le Terminal"
+dans runuser -u paul -- /usr/bin/xterm -version >/dev/null 2>&1 && ko "paul (sans sudo) ne peut plus lancer le Terminal" || ok "paul (sans sudo) ne peut plus lancer le Terminal"
+if dans grep -rqF -e "$ADMIN_MDP" -e "$LIAISON" /var/log/fullclear-installation.log /root /tmp /run /etc 2>/dev/null; then ko "aucun secret en clair sur le disque"; else ok "aucun secret en clair sur le disque"; fi
+dans bash -c '[ "$(stat -c %a /var/log/fullclear-installation.log)" = 600 ]' && ok "journal en 0600" || ko "journal en 0600"
+dans bash -c '! ls -d /run/fullclear-installation.* >/dev/null 2>&1' && ok "fichiers temporaires effacés" || ko "fichiers temporaires effacés"
+
+echo "Contrôles du poste (sans SSSD)"
+docker cp tests/verifier-poste.sh poste-installe:/root/verifier-poste.sh
+dans env SANS_SSSD=1 bash /root/verifier-poste.sh > "$travail/verif-1.txt" 2>&1 && ok "verifier-poste.sh (sans SSSD) : tout passe" || { ko "verifier-poste.sh (sans SSSD)"; grep ÉCHEC "$travail/verif-1.txt" || true; }
+
+echo "Archive modifiée : refus"
+installer "\n" "" 3 "0000000000000000000000000000000000000000000000000000000000000000" || true
+grep -q "empreinte SHA256 de l'archive incorrecte" "$travail/sortie-3.txt" && ok "empreinte fausse : rien n'est appliqué" || { ko "empreinte fausse refusée"; tail -5 "$travail/sortie-3.txt"; }
+
+echo "3e passage : l'annuaire répond (essai OpenLDAP imitant authentik), SSSD ajouté"
+docker cp tests/essai-ldap.sh poste-installe:/root/essai-ldap.sh
+dans bash /root/essai-ldap.sh preparer > "$travail/ldap-prep.txt" 2>&1 || { ko "annuaire d'essai"; tail "$travail/ldap-prep.txt"; }
+installer "$LIAISON\n\n$CLE\n" "" 4 || true
+grep -q "répond : SSSD sera configuré" "$travail/sortie-4.txt" && ok "serveur détecté" || ko "serveur détecté"
+if grep -q "failed=0" <(bilan 4); then ok "SSSD ajouté ($(bilan 4))"; else ko "SSSD ajouté"; tail -30 "$travail/sortie-4.txt"; fi
+dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai LDAP : connexion, groupes, hors ligne 7 jours" || { ko "essai LDAP"; grep ÉCHEC "$travail/ldap.txt" || tail -15 "$travail/ldap.txt"; }
+dans bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
+dans id marie >/dev/null && ok "marie (compte local) existe toujours avec SSSD" || ko "marie existe avec SSSD"
+
+echo "Option --retirer-sudo"
+installer "\n$CLE\n" "--sans-serveur --retirer-sudo marie --retirer-sudo fcadmin" 5 || true
+dans id -nG marie | grep -qw sudo && ko "marie retirée de sudo" || ok "marie retirée de sudo (option explicite)"
+dans id -nG fcadmin | grep -qw sudo && ok "fcadmin jamais retiré" || ko "fcadmin jamais retiré"
+
+echo
+if [ "$echecs" -eq 0 ]; then echo "Essai installateur : tous les contrôles sont passés."; else echo "Essai installateur : $echecs contrôle(s) en échec."; fi
+exit "$echecs"

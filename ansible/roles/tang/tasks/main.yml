@@ -1,0 +1,31 @@
+---
+- name: Installer Tang
+  ansible.builtin.apt:
+    name:
+      - tang
+      - jose
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Démarrer Tang (activation par socket)
+  ansible.builtin.systemd_service:
+    name: tangd.socket
+    enabled: true
+    state: started
+
+- name: Lire l'empreinte des clés Tang
+  ansible.builtin.command:
+    argv: [tang-show-keys, "{{ tang_port }}"]
+  register: tang_empreinte
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: tang_empreinte.rc == 0
+
+- name: Afficher l'adresse et l'empreinte à mettre dans base_tang_serveurs
+  ansible.builtin.debug:
+    msg: "url: {{ tang_url }}  thp: {{ tang_empreinte.stdout_lines | first }}"
+  vars:
+    tang_adresse: "{{ ansible_facts.default_ipv4.address | default(inventory_hostname) }}"
+    tang_url: "http://{{ tang_adresse }}{{ '' if tang_port | int == 80 else ':' ~ tang_port }}"

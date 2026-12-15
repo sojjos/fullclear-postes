@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Odoo Full Clear
+Comment=Ouvrir Odoo dans le navigateur
+Exec=xdg-open https://fullclear.odoo.com/web
+Icon=/usr/share/fullclear/images/icone-odoo.png
+Terminal=false
+Categories=Office;Network;

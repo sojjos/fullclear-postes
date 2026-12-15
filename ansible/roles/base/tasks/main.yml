@@ -1,0 +1,35 @@
+---
+- name: Vérifier le système
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - base_annuaire in base_annuaires
+    fail_msg: "Ce rôle est prévu pour Ubuntu Desktop 26.04 LTS ; base_annuaire vaut authentik ou lldap."
+    quiet: true
+
+- name: Donner au poste son nom d'inventaire
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+  when: base_nom_hote_depuis_inventaire | bool
+
+- name: Inclure le compte d'administration local
+  ansible.builtin.include_tasks: admin.yml
+  when: base_admin_local | bool
+
+- name: Inclure le chiffrement du disque
+  ansible.builtin.include_tasks: chiffrement.yml
+  when: base_chiffrement | bool
+
+- name: Inclure SSSD
+  ansible.builtin.include_tasks: sssd.yml
+  when: base_sssd | bool
+
+- name: Inclure dconf et Terminal
+  ansible.builtin.include_tasks: bureau.yml
+
+- name: Inclure les mises à jour de sécurité
+  ansible.builtin.include_tasks: mises-a-jour.yml
+
+- name: Inclure RustDesk
+  ansible.builtin.include_tasks: rustdesk.yml
+  when: base_rustdesk | bool

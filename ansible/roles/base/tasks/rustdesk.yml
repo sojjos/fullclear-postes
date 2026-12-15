@@ -1,0 +1,70 @@
+---
+- name: Vérifier les réglages RustDesk
+  ansible.builtin.assert:
+    that:
+      - base_rustdesk_config is defined
+      - base_rustdesk_mot_de_passe is defined
+      - base_rustdesk_config | length > 0
+      - base_rustdesk_mot_de_passe | length > 0
+      - "'A_REMPLACER' not in base_rustdesk_config"
+      - "'A_REMPLACER' not in base_rustdesk_mot_de_passe"
+    fail_msg: "Réglages RustDesk manquants ou d'exemple (coffre ou installer-poste.sh)."
+    quiet: true
+  no_log: true
+  when: base_rustdesk_appliquer_reglages | bool
+
+- name: Lire la version de RustDesk installée
+  ansible.builtin.command: dpkg-query -W -f=${Version} rustdesk
+  register: base_rustdesk_installe
+  changed_when: false
+  failed_when: false
+
+- name: Installer l'agent RustDesk
+  when: base_rustdesk_installe.stdout != base_rustdesk_version
+  block:
+    - name: Créer le dossier de cache Full Clear
+      ansible.builtin.file:
+        path: /var/cache/fullclear
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Télécharger le paquet RustDesk (empreinte vérifiée)
+      ansible.builtin.get_url:
+        url: "{{ base_rustdesk_url }}"
+        dest: "/var/cache/fullclear/rustdesk-{{ base_rustdesk_version }}.deb"
+        checksum: "sha256:{{ base_rustdesk_sha256 }}"
+        mode: "0644"
+
+    - name: Installer le paquet RustDesk
+      ansible.builtin.apt:
+        deb: "/var/cache/fullclear/rustdesk-{{ base_rustdesk_version }}.deb"
+      notify: Appliquer les réglages RustDesk
+
+- name: Démarrer le service RustDesk
+  ansible.builtin.systemd_service:
+    name: rustdesk
+    enabled: true
+    state: started
+  when: ansible_facts.service_mgr == 'systemd'
+
+- name: Créer le dossier des empreintes Full Clear
+  ansible.builtin.file:
+    path: /etc/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# On ne garde que l'empreinte des réglages : les commandes ne sont relancées que s'ils changent.
+- name: Noter l'empreinte des réglages RustDesk
+  when: base_rustdesk_appliquer_reglages | bool
+  ansible.builtin.copy:
+    content: "{{ (base_rustdesk_config ~ '|' ~ base_rustdesk_mot_de_passe ~ '|drm=' ~ base_rustdesk_capture_drm) | hash('sha256') }}\n"
+    dest: /etc/fullclear/rustdesk-reglages.sha256
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Appliquer les réglages RustDesk

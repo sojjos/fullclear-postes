@@ -1,0 +1,39 @@
+# Réglages du bureau des postes Full Clear (base dconf « local »).
+# Les clés listées dans locks/00-fullclear ne peuvent pas être changées par les employés.
+# Images : fichiers à fournir plus tard dans images/ (voir images/LISEZMOI.md).
+
+[org/gnome/desktop/background]
+picture-uri='file:///usr/share/fullclear/images/fond-ecran.png'
+picture-uri-dark='file:///usr/share/fullclear/images/fond-ecran.png'
+picture-options='zoom'
+
+[org/gnome/desktop/screensaver]
+picture-uri='file:///usr/share/fullclear/images/fond-verrouillage.png'
+lock-enabled=true
+lock-delay=uint32 0
+
+[org/gnome/desktop/session]
+# Verrouillage après 10 minutes sans activité.
+idle-delay=uint32 600
+
+[org/gnome/desktop/lockdown]
+# Pas de fenêtre « Exécuter une commande » (Alt+F2).
+disable-command-line=true
+# Pas de gestion des comptes depuis les Paramètres.
+user-administration-disabled=true
+
+[org/gnome/settings-daemon/plugins/media-keys]
+# Pas de raccourci Ctrl+Alt+T vers le Terminal.
+terminal=['']
+
+[org/gnome/shell]
+favorite-apps=['firefox_firefox.desktop', 'fullclear-odoo.desktop', 'fullclear-google-drive.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-writer.desktop']
+# Pas d'installation d'extensions GNOME par les employés.
+allow-extension-installation=false
+
+[org/gnome/desktop/privacy]
+# Postes partagés : corbeille et fichiers temporaires vidés après 7 jours.
+remove-old-trash-files=true
+remove-old-temp-files=true
+old-files-age=uint32 7
+report-technical-problems=false

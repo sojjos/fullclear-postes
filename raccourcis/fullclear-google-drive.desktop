@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Drive
+Comment=Ouvrir Google Drive dans le navigateur
+Exec=xdg-open https://drive.google.com/
+Icon=/usr/share/fullclear/images/icone-google-drive.png
+Terminal=false
+Categories=Office;Network;

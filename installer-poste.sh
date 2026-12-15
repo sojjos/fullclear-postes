@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Configure un PC Ubuntu DÉJÀ INSTALLÉ en poste Full Clear, en une commande :
+#
+#   curl -fsSL https://raw.githubusercontent.com/sojjos/fullclear-postes/main/installer-poste.sh | sudo bash
+#
+# Options (après « bash -s -- ») :
+#   --sans-serveur        ne configure pas la connexion par l'annuaire (SSSD) ; à relancer plus tard
+#   --annuaire NOM        authentik (défaut) ou lldap
+#   --ca FICHIER          autorité de certification interne de l'annuaire (fichier PEM sur ce PC)
+#   --coffre FICHIER      coffre Ansible chiffré : les secrets sont lus dedans au lieu d'être demandés
+#   --retirer-sudo NOM    retire ce compte local du groupe sudo (répétable ; rien n'est retiré sans cette option)
+#   --archive URL         autre source de l'archive (par exemple le VPS), avec --sha256
+#   --sha256 EMPREINTE    empreinte SHA256 attendue de l'archive
+#   --forcer              accepte une version d'Ubuntu non prévue
+#   --aide                affiche cette aide
+#
+# Ce que fait le script : vérifie Ubuntu, installe Ansible (apt), télécharge une version FIXE de la
+# configuration et vérifie son empreinte, demande les secrets au clavier (sans les afficher, sans les
+# écrire sur le disque), puis applique le rôle « base » sur ce PC (connexion locale).
+# Pas de chiffrement du disque dans ce mode : on ne chiffre pas un disque déjà installé.
+set -euo pipefail
+
+# Tout le script est dans la fonction « principal », appelée à la dernière ligne : avec « curl | bash »,
+# bash a ainsi lu tout le script avant d'exécuter quoi que ce soit (pas d'exécution d'un script tronqué).
+principal() {
+
+# Version publiée : mise à jour par outils/publier-version.sh après chaque publication.
+DEPOT="sojjos/fullclear-postes"
+VERSION="A_PUBLIER"
+SHA256="A_PUBLIER"
+# Clé SSH publique de l'administrateur. VALEUR D'EXEMPLE : la remplacer par la vraie clé publique
+# (une clé publique n'est pas un secret). Tant qu'elle est d'exemple, le script la demande.
+CLE_SSH_ADMIN="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
+ADMIN="fcadmin"
+LDAP_HOTE="postes.fullclear.be"
+LDAP_PORT=636
+JOURNAL="/var/log/fullclear-installation.log"
+
+sans_serveur=0; annuaire="authentik"; ca=""; coffre=""; forcer=0
+archive_url=""; archive_sha=""; retirer_sudo=()
+
+dire()   { printf '\n== %s\n' "$*"; }
+info()   { printf '   %s\n' "$*"; }
+arreter() { printf '\nARRÊT : %s\n' "$*"; exit 1; }
+aide()   { sed -n '2,24p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sans-serveur) sans_serveur=1 ;;
+    --annuaire) annuaire="${2:?}"; shift ;;
+    --ca) ca="${2:?}"; shift ;;
+    --coffre) coffre="${2:?}"; shift ;;
+    --retirer-sudo) retirer_sudo+=("${2:?}"); shift ;;
+    --archive) archive_url="${2:?}"; shift ;;
+    --sha256) archive_sha="${2:?}"; shift ;;
+    --forcer) forcer=1 ;;
+    --aide|-h) aide; exit 0 ;;
+    *) arreter "option inconnue : $1 (voir --aide)" ;;
+  esac
+  shift
+done
+case "$annuaire" in authentik|lldap) ;; *) arreter "--annuaire vaut authentik ou lldap" ;; esac
+
+[ "$(id -u)" = 0 ] || arreter "lancer avec sudo : curl -fsSL ... | sudo bash"
+
+# Les questions passent par le terminal, même quand le script arrive par « curl | sudo bash ».
+exec 3</dev/tty 2>/dev/null || arreter "pas de terminal : lancer la commande dans un terminal ouvert sur ce PC"
+lire_secret() {
+  local valeur
+  printf '%s' "$1" >/dev/tty
+  IFS= read -rs valeur <&3 || arreter "plus de réponse au clavier"
+  printf '\n' >/dev/tty
+  printf '%s' "$valeur"
+}
+lire() {
+  local valeur
+  printf '%s' "$1" >/dev/tty
+  IFS= read -r valeur <&3 || arreter "plus de réponse au clavier"
+  printf '%s' "$valeur"
+}
+lire_mot_de_passe_nouveau() {
+  local a b
+  while true; do
+    a="$(lire_secret "$1 : ")" || exit 1
+    b="$(lire_secret "Confirmer : ")" || exit 1
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then printf '%s' "$a"; return; fi
+    printf 'Vide ou différent, recommencer.\n' >/dev/tty
+  done
+}
+
+dire "1. Système"
+. /etc/os-release
+info "$PRETTY_NAME"
+case "${ID:-}:${VERSION_ID:-}" in
+  ubuntu:26.04) info "Version prévue." ;;
+  ubuntu:24.04) info "Ubuntu 24.04 : accepté (essayé en conteneur, voir README.md, section « PC déjà installé »)." ;;
+  *) [ "$forcer" = 1 ] || arreter "Ubuntu 26.04 attendu (ou 24.04). Ajouter --forcer pour essayer quand même." ;;
+esac
+
+dire "2. Ansible et outils (apt)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq </dev/null
+apt-get install -y -qq ansible-core curl ca-certificates openssl </dev/null >/dev/null
+info "$(ansible --version | head -1)"
+
+dire "3. Configuration Full Clear"
+travail="$(mktemp -d /run/fullclear-installation.XXXXXX)"
+trap 'rm -rf "$travail"' EXIT
+source_locale=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/ansible/poste-local.yml" ]; then
+  source_locale="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+if [ -n "$archive_url" ] || [ -z "$source_locale" ]; then
+  if [ -z "$archive_url" ]; then
+    [ "$VERSION" != "A_PUBLIER" ] || arreter "aucune version publiée dans ce script (voir outils/publier-version.sh)"
+    archive_url="https://github.com/$DEPOT/archive/$VERSION.tar.gz"
+    archive_sha="$SHA256"
+  fi
+  [ -n "$archive_sha" ] || arreter "--archive demande aussi --sha256"
+  info "Téléchargement : $archive_url"
+  curl -fsSL -o "$travail/config.tar.gz" "$archive_url" </dev/null
+  echo "$archive_sha  $travail/config.tar.gz" | sha256sum -c --quiet - \
+    || arreter "empreinte SHA256 de l'archive incorrecte : rien n'est appliqué"
+  info "Empreinte SHA256 vérifiée."
+  mkdir "$travail/config"
+  tar -xzf "$travail/config.tar.gz" -C "$travail/config" </dev/null
+  playbook="$(find "$travail/config" -maxdepth 3 -path '*/ansible/poste-local.yml' | head -1)"
+  [ -n "$playbook" ] || arreter "archive inattendue : ansible/poste-local.yml absent"
+  racine="$(dirname "$(dirname "$playbook")")"
+else
+  racine="$source_locale"
+  info "Fichiers locaux : $racine"
+fi
+
+dire "4. Annuaire ($annuaire)"
+sssd=true
+if [ "$sans_serveur" = 1 ]; then
+  sssd=false; info "Mode sans serveur demandé : SSSD sauté."
+elif timeout 5 bash -c "exec 9<>/dev/tcp/$LDAP_HOTE/$LDAP_PORT" 2>/dev/null; then
+  info "$LDAP_HOTE:$LDAP_PORT répond : SSSD sera configuré."
+else
+  sssd=false; info "$LDAP_HOTE:$LDAP_PORT ne répond pas : mode sans serveur, SSSD sauté."
+fi
+extra_ca=()
+if [ -n "$ca" ]; then
+  [ -f "$ca" ] || arreter "fichier CA introuvable : $ca"
+  extra_ca=(-e "base_ldap_ca_fichier=$(readlink -f "$ca")")
+fi
+
+dire "5. Secrets (rien n'est affiché ni écrit sur le disque)"
+liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""
+if [ -z "$coffre" ]; then
+  if [ "$sssd" = true ]; then
+    liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
+    [ -n "$liaison" ] || arreter "mot de passe de liaison vide"
+  fi
+  rustdesk_config="$(lire_secret "Configuration du serveur RustDesk (chaîne exportée ; vide = plus tard) : ")"
+  if [ -n "$rustdesk_config" ]; then
+    rustdesk_mdp="$(lire_mot_de_passe_nouveau "Mot de passe permanent RustDesk")"
+  fi
+else
+  [ -f "$coffre" ] || arreter "coffre introuvable : $coffre"
+  info "Secrets lus dans le coffre $coffre (le mot de passe du coffre sera demandé)."
+fi
+if ! getent passwd "$ADMIN" >/dev/null; then
+  info "Le compte $ADMIN n'existe pas : il va être créé (groupe sudo)."
+  admin_hache="$(lire_mot_de_passe_nouveau "Mot de passe du compte $ADMIN" | openssl passwd -6 -stdin)"
+fi
+cle_ssh="$CLE_SSH_ADMIN"
+if printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
+  cle_ssh="$(lire "Clé SSH publique de l'administrateur (ssh-ed25519 ... ; vide = aucune) : ")"
+  [ -z "$cle_ssh" ] || printf '%s' "$cle_ssh" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/=]+' \
+    || arreter "ce n'est pas une clé SSH publique"
+fi
+rustdesk_reglages=false
+if [ -n "$rustdesk_config" ] || [ -n "$coffre" ]; then rustdesk_reglages=true; fi
+
+dire "6. Comptes locaux existants"
+info "Membres du groupe sudo avant : $(getent group sudo | cut -d: -f4)"
+for compte in "${retirer_sudo[@]}"; do
+  if [ "$compte" = "$ADMIN" ] || [ "$compte" = "${SUDO_USER:-}" ]; then
+    info "Refus : $compte n'est pas retiré de sudo (compte $ADMIN ou compte qui lance le script)."
+  elif id -nG "$compte" 2>/dev/null | tr ' ' '\n' | grep -qx sudo; then
+    gpasswd -d "$compte" sudo >/dev/null && info "$compte retiré du groupe sudo (option --retirer-sudo)."
+  else
+    info "$compte n'est pas dans le groupe sudo."
+  fi
+done
+
+dire "7. Application du rôle « base » sur ce PC"
+touch "$JOURNAL" && chmod 600 "$JOURNAL"
+coffre_opts=()
+[ -z "$coffre" ] || coffre_opts=(-e "@$(readlink -f "$coffre")" --ask-vault-pass)
+set +e
+( cd "$racine/ansible" && \
+  FC_LIAISON="$liaison" FC_RUSTDESK_CONFIG="$rustdesk_config" FC_RUSTDESK_MDP="$rustdesk_mdp" \
+  FC_ADMIN_HACHE="$admin_hache" FC_CLE_SSH="$cle_ssh" \
+  ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
+  ansible-playbook -i localhost, -c local poste-local.yml \
+    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
+    "${extra_ca[@]}" "${coffre_opts[@]}" <&3 ) 2>&1 | tee -a "$JOURNAL"
+code=${PIPESTATUS[0]}
+set -e
+unset liaison rustdesk_config rustdesk_mdp admin_hache
+
+dire "8. Bilan"
+info "Membres du groupe sudo après : $(getent group sudo | cut -d: -f4)"
+if [ "$code" != 0 ]; then
+  arreter "Ansible a échoué (code $code). Journal : $JOURNAL"
+fi
+info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages verrouillés, Terminal réservé au groupe sudo,"
+info "           mises à jour de sécurité automatiques, agent RustDesk, compte $ADMIN."
+[ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 7 jours." \
+                    || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."
+[ "$rustdesk_reglages" = true ] || info "SAUTÉ    : réglages RustDesk (serveur et mot de passe). Relancer avec la chaîne de configuration."
+[ -n "$cle_ssh" ] || info "SAUTÉ    : clé SSH de l'administrateur."
+info "SAUTÉ    : chiffrement du disque (impossible sur un disque déjà installé ; réinstaller avec la clé USB)."
+info "Journal : $JOURNAL"
+}
+
+principal "$@"

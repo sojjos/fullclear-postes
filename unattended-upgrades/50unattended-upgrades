@@ -1,0 +1,26 @@
+// Postes Full Clear : mises à jour automatiques limitées aux correctifs de sécurité.
+// Ce fichier remplace /etc/apt/apt.conf.d/50unattended-upgrades fourni par Ubuntu.
+// Les autres mises à jour (non sécurité) se font à la main, avec Ansible.
+
+Unattended-Upgrade::Allowed-Origins {
+	"${distro_id}:${distro_codename}-security";
+	"${distro_id}ESMApps:${distro_codename}-apps-security";
+	"${distro_id}ESM:${distro_codename}-infra-security";
+};
+
+Unattended-Upgrade::Package-Blacklist {
+};
+
+Unattended-Upgrade::DevRelease "auto";
+Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+
+// Redémarrage automatique si une mise à jour l'exige, à 3 h, seulement si personne n'est connecté.
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+
+Unattended-Upgrade::SyslogEnable "true";

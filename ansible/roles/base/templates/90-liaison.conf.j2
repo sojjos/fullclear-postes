@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Mot de passe du compte de liaison LDAP. Fichier root:sssd, droits 0640.
+[domain/fullclear]
+ldap_default_authtok_type = password
+ldap_default_authtok = {{ base_sssd_liaison_mot_de_passe }}

@@ -1,0 +1,113 @@
+---
+# Dossier postes/poste du dépôt : source unique des fichiers de configuration
+# (sssd/, dconf/, unattended-upgrades/, raccourcis/, images/).
+base_racine: "{{ playbook_dir }}/.."
+
+# Secrets : à fournir par le coffre Ansible (voir coffre.exemple.yml) ou par installer-poste.sh,
+# qui les demande au clavier. Pas de valeur par défaut.
+# base_sssd_liaison_mot_de_passe:
+# base_rustdesk_config:
+# base_rustdesk_mot_de_passe:
+
+# Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
+# base_sssd à false en mode sans serveur, et base_admin_local à true.
+base_sssd: true
+base_rustdesk: true
+base_admin_local: false
+
+# Annuaire : « authentik » (par défaut) ou « lldap » (variante légère, en option).
+# Valeurs données par l'équipe serveur. base_ldap_surcharges permet d'en changer une seule.
+base_annuaire: authentik
+base_annuaires:
+  authentik:
+    uri: "ldaps://postes.fullclear.be:636"
+    base_dn: "dc=ldap,dc=goauthentik,dc=io"
+    utilisateurs: "ou=users,dc=ldap,dc=goauthentik,dc=io"
+    groupes: "ou=groups,dc=ldap,dc=goauthentik,dc=io"
+    classe_utilisateur: user
+    attribut_nom: cn
+    classe_groupe: group
+    attribut_membre: member
+    attribut_shell: ""
+    liaison_dn: "cn=liaison-postes,ou=users,dc=ldap,dc=goauthentik,dc=io"
+    filtre_acces: >-
+      (|(memberOf=cn=employes,ou=groups,dc=ldap,dc=goauthentik,dc=io)(memberOf=cn=administrateurs,ou=groups,dc=ldap,dc=goauthentik,dc=io))
+  # LLDAP : les attributs Unix (uidNumber, gidNumber, unixShell) sont des attributs personnalisés à créer
+  # dans LLDAP ; le compte de liaison est membre de lldap_strict_readonly.
+  lldap:
+    uri: "ldaps://postes.fullclear.be:636"
+    base_dn: "dc=fullclear,dc=be"
+    utilisateurs: "ou=people,dc=fullclear,dc=be?subtree?(uidNumber=*)"
+    groupes: "ou=groups,dc=fullclear,dc=be"
+    classe_utilisateur: posixAccount
+    attribut_nom: uid
+    classe_groupe: groupOfUniqueNames
+    attribut_membre: uniqueMember
+    attribut_shell: unixShell
+    liaison_dn: "uid=liaison-postes,ou=people,dc=fullclear,dc=be"
+    filtre_acces: >-
+      (|(memberOf=cn=employes,ou=groups,dc=fullclear,dc=be)(memberOf=cn=administrateurs,ou=groups,dc=fullclear,dc=be))
+base_ldap_surcharges: {}
+base_ldap: "{{ base_annuaires[base_annuaire] | combine(base_ldap_surcharges) }}"
+# Autorité de certification interne de l'annuaire (fichier PEM sur la machine qui lance Ansible).
+# Vide : le certificat LDAPS est signé par une autorité publique déjà connue d'Ubuntu.
+base_ldap_ca_fichier: ""
+
+# Compte d'administration local (créé par autoinstall.yaml, ou par le rôle si base_admin_local).
+base_admin_utilisateur: fcadmin
+# Clé(s) SSH publique(s) de l'administrateur. VALEUR D'EXEMPLE : remplacer par la vraie clé publique.
+base_admin_cles_ssh:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
+# Hachage du mot de passe (openssl passwd -6), utilisé seulement à la création du compte.
+# base_admin_mot_de_passe_hache:
+
+# Agent RustDesk : version et empreinte SHA-256 du paquet officiel (github.com/rustdesk/rustdesk/releases).
+# Empreinte relevée le 15 décembre 2026. À mettre à jour en même temps que la version.
+base_rustdesk_version: "1.5.5"
+base_rustdesk_sha256: "351ad84e10042e061170287ef5332c9fd8d2c8a41596441ea1fefbc452f4f26f"
+base_rustdesk_url: "https://github.com/rustdesk/rustdesk/releases/download/{{ base_rustdesk_version }}/rustdesk-{{ base_rustdesk_version }}-x86_64.deb"
+# Mettre à false pour ne pas lancer les commandes de réglage de RustDesk (essais en conteneur).
+base_rustdesk_appliquer_reglages: true
+
+# Terminaux réservés au groupe des administrateurs locaux (les employés ne peuvent pas les lancer).
+base_terminaux:
+  - /usr/bin/ptyxis
+  - /usr/bin/gnome-terminal
+  - /usr/bin/gnome-terminal.real
+  - /usr/bin/xterm
+base_groupe_admin: sudo
+
+# Nom d'hôte : true pour donner au poste le nom qu'il a dans l'inventaire.
+base_nom_hote_depuis_inventaire: false
+
+# Chiffrement du disque : LUKS posé par autoinstall.yaml, puis déverrouillage réseau Clevis + Tang.
+# Mettre à false seulement pour un poste sans LUKS (essais en conteneur).
+base_chiffrement: true
+# Volume LUKS. Vide : lu dans /etc/crypttab (première ligne), comme l'a écrit l'installateur.
+base_luks_peripherique: ""
+# Serveur Tang : sur le VPS, en HTTPS derrière Traefik (valeurs de l'équipe serveur).
+# clevis-decrypt-tang appelle curl sans suivre les redirections : l'url doit être exacte.
+# Repli possible sans TLS (Tang n'en a pas besoin) : http://postes.fullclear.be:7500
+# L'empreinte « thp » se lit sur le serveur avec `tang-show-keys`. VALEUR D'EXEMPLE pour thp.
+# Variante sans VPS : petite machine du bureau (rôle « tang », playbook tang.yml), voir README.md.
+base_tang_serveurs:
+  - url: "https://postes.fullclear.be/tang"
+    thp: "EMPREINTE_A_REMPLACER"
+# Nombre de « morceaux » nécessaires pour ouvrir le disque (règle sss de Clevis) :
+# 1 = un seul Tang suffit (avec 2 Tang au bureau : l'un peut tomber en panne).
+base_clevis_seuil: 1
+# Option « TPM + Tang » : base_clevis_tpm2: true ET base_clevis_seuil: 2, avec UN seul Tang.
+# Il faut alors le Tang ET le TPM de ce PC : un disque sorti du PC reste fermé.
+# Une mise à jour du firmware ou de Secure Boot fait demander la clé de secours. Désactivée par défaut.
+base_clevis_tpm2: false
+base_clevis_tpm2_pcr: "7"
+# Reconstruire l'initramfs (false seulement en conteneur, où il n'y a pas de noyau).
+base_chiffrement_initramfs: true
+# Secrets du coffre (pas de valeur par défaut) :
+# base_luks_phrase_installation: phrase temporaire mise dans la copie locale d'autoinstall.yaml
+# base_luks_cle_secours: clé de secours, à garder aussi hors des postes (gestionnaire de mots de passe)
+
+# Capture d'écran DRM de RustDesk (1.5.4 et plus) : accès sans présence de l'employé sous Wayland,
+# y compris sur l'écran de connexion. Validée par la direction le 15 décembre 2026. Mettre à false pour la couper
+# (par exemple sur un poste à carte NVIDIA avec pilote propriétaire, voir README.md).
+base_rustdesk_capture_drm: true

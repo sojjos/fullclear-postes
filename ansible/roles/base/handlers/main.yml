@@ -1,0 +1,55 @@
+---
+- name: Mettre à jour dconf
+  ansible.builtin.command: dconf update
+  changed_when: true
+
+- name: Mettre à jour le magasin de certificats
+  ansible.builtin.command: update-ca-certificates
+  changed_when: true
+
+- name: Redémarrer sssd
+  ansible.builtin.systemd_service:
+    name: sssd
+    state: restarted
+  when: ansible_facts.service_mgr == 'systemd'
+
+- name: Régler le serveur RustDesk
+  ansible.builtin.command:
+    argv: [rustdesk, --config, "{{ base_rustdesk_config }}"]
+  changed_when: true
+  no_log: true
+  when: base_rustdesk_appliquer_reglages | bool
+  listen: Appliquer les réglages RustDesk
+
+- name: Régler le mot de passe permanent RustDesk
+  ansible.builtin.command:
+    argv: [rustdesk, --password, "{{ base_rustdesk_mot_de_passe }}"]
+  changed_when: true
+  no_log: true
+  when: base_rustdesk_appliquer_reglages | bool
+  listen: Appliquer les réglages RustDesk
+
+- name: Activer la capture d'écran DRM de RustDesk
+  ansible.builtin.command:
+    argv: [rustdesk, --option, allow-drm-capture, "Y"]
+  changed_when: true
+  when:
+    - base_rustdesk_appliquer_reglages | bool
+    - base_rustdesk_capture_drm | bool
+  listen: Appliquer les réglages RustDesk
+
+- name: Reconstruire l'initramfs avec dracut
+  ansible.builtin.command: dracut --force --regenerate-all
+  changed_when: true
+  when:
+    - base_chiffrement_initramfs | bool
+    - base_dracut.stat.exists
+  listen: Reconstruire l'initramfs
+
+- name: Reconstruire l'initramfs avec initramfs-tools
+  ansible.builtin.command: update-initramfs -u -k all
+  changed_when: true
+  when:
+    - base_chiffrement_initramfs | bool
+    - not base_dracut.stat.exists
+  listen: Reconstruire l'initramfs

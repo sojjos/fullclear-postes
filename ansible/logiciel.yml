@@ -1,0 +1,40 @@
+---
+# Installer (ou retirer) un logiciel sur un poste, un groupe ou tous les postes.
+#
+# Exemples :
+#   un poste :    ansible-playbook logiciel.yml --ask-become-pass -e cible=fc-poste-a1b2c3 -e '{"paquets": ["vlc"]}'
+#   un groupe :   ansible-playbook logiciel.yml --ask-become-pass -e cible=bureau -e '{"paquets": ["gimp"]}'
+#   tous :        ansible-playbook logiciel.yml --ask-become-pass -e cible=postes -e '{"snaps": ["zoom-client"]}'
+#   retirer :     ajouter -e etat=absent
+#
+# paquets : paquets apt (dépôts Ubuntu) ; snaps : paquets snap (Snap Store).
+- name: Installer ou retirer un logiciel
+  hosts: "{{ cible | default('aucune_cible') }}"
+  become: true
+  vars:
+    paquets: []
+    snaps: []
+    etat: present
+  pre_tasks:
+    - name: Vérifier les paramètres
+      ansible.builtin.assert:
+        that:
+          - cible is defined
+          - (paquets | length > 0) or (snaps | length > 0)
+          - etat in ['present', 'absent']
+        fail_msg: "Indiquer -e cible=<poste|groupe|postes> et au moins un paquet (paquets ou snaps). etat vaut present ou absent."
+        quiet: true
+  tasks:
+    - name: Paquets apt
+      when: paquets | length > 0
+      ansible.builtin.apt:
+        name: "{{ paquets }}"
+        state: "{{ etat }}"
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Paquets snap
+      when: snaps | length > 0
+      community.general.snap:
+        name: "{{ snaps }}"
+        state: "{{ etat }}"

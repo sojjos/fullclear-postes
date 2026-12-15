@@ -1,0 +1,4 @@
+---
+# Port d'écoute de Tang (celui du paquet Ubuntu/Debian). Ne JAMAIS le rediriger sur le routeur :
+# Tang ne doit répondre qu'aux postes du réseau local.
+tang_port: 80

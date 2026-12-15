@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Essai de bout en bout de SSSD dans le conteneur d'essai, avec un annuaire OpenLDAP local
+# qui imite l'avant-poste LDAP d'authentik (même base DN, classes « user » et « group »,
+# attribut memberOf, LDAPS sur 636 avec certificat vérifié).
+# Schéma relevé sur un vrai authentik 2026.11 : objectClass user, nom dans cn, uid haché, memberOf direct,
+# gidNumber personnel égal à uidNumber, homeDirectory /home/<cn>, pas de loginShell.
+# Ce n'est PAS authentik : le vrai avant-poste reste à essayer avec l'équipe serveur.
+# Tous les mots de passe ici sont factices.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+BASE=dc=ldap,dc=goauthentik,dc=io
+ADMIN_MDP=essai-admin-factice
+echecs=0
+# Usage : essai-ldap.sh [tout|preparer|controler]
+#   preparer  : annuaire d'essai seulement (avant installer-poste.sh, qui détecte alors le serveur)
+#   controler : contrôles seulement (SSSD déjà configuré)
+mode="${1:-tout}"
+ok() { echo "  OK    $1"; }
+ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
+
+if [ "$mode" != controler ]; then
+echo "Préparation de l'annuaire d'essai"
+echo "slapd slapd/domain string ldap.goauthentik.io" | debconf-set-selections
+echo "slapd shared/organization string Essai" | debconf-set-selections
+echo "slapd slapd/password1 password $ADMIN_MDP" | debconf-set-selections
+echo "slapd slapd/password2 password $ADMIN_MDP" | debconf-set-selections
+apt-get update -qq && apt-get install -y -qq slapd ldap-utils pamtester ldb-tools openssl >/dev/null
+
+# Certificat : une autorité d'essai, ajoutée au magasin du système (comme une vraie autorité).
+mkdir -p /etc/ldap/essai && cd /etc/ldap/essai
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Autorite essai" -keyout ca.key -out ca.crt 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=postes.fullclear.be" -keyout srv.key -out srv.csr 2>/dev/null
+printf "subjectAltName=DNS:postes.fullclear.be\n" > ext.cnf
+openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext.cnf -out srv.crt 2>/dev/null
+chown openldap:openldap srv.key && chmod 600 srv.key
+cp ca.crt /usr/local/share/ca-certificates/essai-ldap.crt && update-ca-certificates >/dev/null 2>&1
+grep -q postes.fullclear.be /etc/hosts || echo "127.0.0.1 postes.fullclear.be" >> /etc/hosts
+
+sed -i 's|^SLAPD_SERVICES=.*|SLAPD_SERVICES="ldapi:/// ldaps:///"|' /etc/default/slapd
+systemctl restart slapd
+ldapmodify -Q -Y EXTERNAL -H ldapi:/// >/dev/null <<LDIF
+dn: cn=config
+changetype: modify
+replace: olcTLSCACertificateFile
+olcTLSCACertificateFile: /etc/ldap/essai/ca.crt
+-
+replace: olcTLSCertificateFile
+olcTLSCertificateFile: /etc/ldap/essai/srv.crt
+-
+replace: olcTLSCertificateKeyFile
+olcTLSCertificateKeyFile: /etc/ldap/essai/srv.key
+LDIF
+# Classes « user » et « group » et attribut memberOf, comme l'avant-poste authentik.
+ldapadd -Q -Y EXTERNAL -H ldapi:/// >/dev/null <<'LDIF'
+dn: cn=essai-authentik,cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: essai-authentik
+olcAttributeTypes: ( 1.3.6.1.4.1.99999.1.1 NAME 'memberOf' EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
+olcObjectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'user' SUP top STRUCTURAL MUST cn MAY ( uid $ uidNumber $ gidNumber $ homeDirectory $ loginShell $ userPassword $ memberOf $ displayName ) )
+olcObjectClasses: ( 1.3.6.1.4.1.99999.2.2 NAME 'group' SUP top STRUCTURAL MUST cn MAY ( gidNumber $ member $ memberOf ) )
+LDIF
+mdp() { slappasswd -s "$1"; }
+ldapadd -x -D "cn=admin,$BASE" -w "$ADMIN_MDP" -H ldapi:/// >/dev/null <<LDIF
+dn: ou=users,$BASE
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,$BASE
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=liaison-postes,ou=users,$BASE
+objectClass: user
+cn: liaison-postes
+userPassword: $(mdp essai-liaison-factice)
+
+dn: cn=alice,ou=users,$BASE
+objectClass: user
+cn: alice
+# Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
+uid: 8b1a9953c4611296a827abf8c47804d7a3f0c2e1b5d6e7f8a9b0c1d2e3f4a5b6
+uidNumber: 2001
+gidNumber: 2001
+homeDirectory: /home/alice
+userPassword: $(mdp Essai-Alice-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+dn: cn=carole,ou=users,$BASE
+objectClass: user
+cn: carole
+# Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
+uid: 1f2e3d4c5b6a79880716253443526170e9d8c7b6a5f4e3d2c1b0a99887766554
+uidNumber: 2003
+gidNumber: 2003
+homeDirectory: /home/carole
+userPassword: $(mdp Essai-Carole-1)
+memberOf: cn=administrateurs,ou=groups,$BASE
+
+dn: cn=bob,ou=users,$BASE
+objectClass: user
+cn: bob
+# Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
+uid: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9
+uidNumber: 2002
+gidNumber: 2002
+homeDirectory: /home/bob
+userPassword: $(mdp Essai-Bob-1)
+
+dn: cn=employes,ou=groups,$BASE
+objectClass: group
+cn: employes
+gidNumber: 3001
+member: cn=alice,ou=users,$BASE
+
+dn: cn=administrateurs,ou=groups,$BASE
+objectClass: group
+cn: administrateurs
+gidNumber: 3002
+member: cn=carole,ou=users,$BASE
+LDIF
+
+fi
+[ "$mode" = preparer ] && { echo "Annuaire d'essai prêt sur postes.fullclear.be:636."; exit 0; }
+
+printf 'auth include common-auth\naccount include common-account\nsession include common-session\n' > /etc/pam.d/essai
+connexion() { printf '%s\n' "$2" | pamtester essai "$1" authenticate acct_mgmt open_session >/dev/null 2>&1; }
+
+systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
+
+echo "En ligne (LDAPS, certificat vérifié)"
+if getent passwd alice | grep -q '^alice:\*:2001:2001:[^:]*:/home/alice:/bin/bash$'; then ok "compte alice vu par le système"; else ko "compte alice vu par le système ($(getent passwd alice))"; fi
+rm -rf /home/alice
+if connexion alice Essai-Alice-1; then ok "connexion d'alice (groupe employes)"; else ko "connexion d'alice"; fi
+if [ -d /home/alice ] && [ "$(stat -c %u /home/alice)" = 2001 ]; then ok "dossier personnel créé à la première connexion"; else ko "dossier personnel créé à la première connexion"; fi
+if connexion alice mauvais; then ko "mauvais mot de passe refusé"; else ok "mauvais mot de passe refusé"; fi
+if connexion carole Essai-Carole-1; then ok "carole (groupe administrateurs) acceptée"; else ko "carole (groupe administrateurs) acceptée"; fi
+if connexion bob Essai-Bob-1; then ko "bob (ni employes ni administrateurs) refusé"; else ok "bob (ni employes ni administrateurs) refusé"; fi
+
+echo "Certificat non reconnu : connexion refusée"
+mv /usr/local/share/ca-certificates/essai-ldap.crt /root/ && update-ca-certificates --fresh >/dev/null 2>&1
+systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
+if connexion alice Essai-Alice-1; then ko "LDAPS refuse un certificat non vérifié"; else ok "LDAPS refuse un certificat non vérifié"; fi
+mv /root/essai-ldap.crt /usr/local/share/ca-certificates/ && update-ca-certificates >/dev/null 2>&1
+systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
+connexion alice Essai-Alice-1 || ko "reconnexion en ligne après remise du certificat"
+
+echo "Hors ligne (annuaire arrêté)"
+systemctl stop slapd
+sssctl domain-status fullclear --active-server >/dev/null 2>&1 || true
+if connexion alice Essai-Alice-1; then ok "connexion hors ligne d'alice"; else ko "connexion hors ligne d'alice"; fi
+if connexion alice mauvais; then ko "mauvais mot de passe refusé hors ligne"; else ok "mauvais mot de passe refusé hors ligne"; fi
+etat="$(sssctl domain-status fullclear -o 2>/dev/null | tr -d '\n')"; echo "        état SSSD : $etat"
+
+echo "Hors ligne après 8 jours sans connexion en ligne : refus attendu"
+systemctl stop sssd
+cache="$(ls /var/lib/sss/db/cache_fullclear.ldb)"
+dn="$(ldbsearch -H "$cache" 2>/dev/null '(name=alice@fullclear)' dn | sed -n 's/^dn: //p' | head -1)"
+il_y_a_8_jours=$(( $(date +%s) - 8 * 86400 ))
+ldbmodify -H "$cache" >/dev/null 2>&1 <<LDIF
+dn: $dn
+changetype: modify
+replace: lastOnlineAuth
+lastOnlineAuth: $il_y_a_8_jours
+-
+replace: lastOnlineAuthWithCurrentToken
+lastOnlineAuthWithCurrentToken: $il_y_a_8_jours
+LDIF
+systemctl reset-failed sssd; systemctl start sssd; sleep 2
+if connexion alice Essai-Alice-1; then ko "connexion hors ligne refusée après 8 jours"; else ok "connexion hors ligne refusée après 8 jours"; fi
+
+echo "Hors ligne après 6 jours : connexion encore possible"
+systemctl stop sssd
+il_y_a_6_jours=$(( $(date +%s) - 6 * 86400 ))
+ldbmodify -H "$cache" >/dev/null 2>&1 <<LDIF
+dn: $dn
+changetype: modify
+replace: lastOnlineAuth
+lastOnlineAuth: $il_y_a_6_jours
+-
+replace: lastOnlineAuthWithCurrentToken
+lastOnlineAuthWithCurrentToken: $il_y_a_6_jours
+LDIF
+systemctl reset-failed sssd; systemctl start sssd; sleep 2
+if connexion alice Essai-Alice-1; then ok "connexion hors ligne acceptée à 6 jours"; else ko "connexion hors ligne acceptée à 6 jours"; fi
+
+echo
+if [ "$echecs" -eq 0 ]; then echo "Essai LDAP : tous les contrôles sont passés."; else echo "Essai LDAP : $echecs contrôle(s) en échec."; fi
+exit "$echecs"

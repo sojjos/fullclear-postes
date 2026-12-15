@@ -1,0 +1,274 @@
+# Postes Ubuntu Full Clear
+
+Installation et configuration des 5 à 6 PC partagés sous Ubuntu Desktop 26.04 LTS.
+Les employés se connectent avec leur compte de l'annuaire (authentik, ou LLDAP en option ; SSSD en LDAPS),
+sans droits d'administration. Le serveur (annuaire, RustDesk, Tang) est préparé à part.
+
+Deux chemins :
+- **PC déjà installé** : une commande dans le terminal (section suivante). Pas de chiffrement du disque.
+- **PC neuf ou réinstallé** : clé USB d'installation automatique, disque chiffré (sections « Préparer la clé USB » et suivantes).
+
+## PC déjà installé : une commande
+
+Dans un terminal du PC, avec un compte qui a `sudo` :
+
+```
+curl -fsSL https://raw.githubusercontent.com/sojjos/fullclear-postes/main/installer-poste.sh | sudo bash
+```
+
+Si `curl` n'est pas installé : `wget -qO- https://raw.githubusercontent.com/sojjos/fullclear-postes/main/installer-poste.sh | sudo bash`.
+Options après `bash -s --`, par exemple `... | sudo bash -s -- --sans-serveur` (liste : `--aide`).
+
+Ce que fait `installer-poste.sh` :
+1. vérifie Ubuntu : 26.04 prévue ; **24.04 passe aussi** (essayé en conteneur : rôle, second passage sans changement,
+   SSSD et connexions) ; une autre version est refusée sauf `--forcer` ;
+2. installe Ansible depuis apt (`ansible-core`) ;
+3. télécharge une **version fixe** de ce dépôt (archive GitHub d'un tag ou d'un commit) et vérifie son **SHA256** ;
+   rien n'est appliqué si l'empreinte ne correspond pas ;
+4. teste l'annuaire (`postes.fullclear.be:636`). S'il ne répond pas, ou avec `--sans-serveur`, il saute SSSD et le dit ;
+5. demande au clavier, sans les afficher ni les écrire sur le disque : le mot de passe du compte de liaison (si SSSD),
+   la configuration et le mot de passe RustDesk (vide = plus tard), le mot de passe de `fcadmin` (seulement s'il faut
+   créer ce compte) et la clé SSH publique de l'administrateur (tant que celle du script est d'exemple).
+   Les questions passent par le terminal (`/dev/tty`), même avec `curl | sudo bash`. Avec `--coffre FICHIER`, les secrets
+   sont lus dans un coffre Ansible chiffré ;
+6. applique le rôle `base` sur ce PC (connexion locale), sans dépôt git sur le poste : fond et logo, raccourcis,
+   réglages verrouillés, Terminal réservé au groupe sudo, mises à jour de sécurité, RustDesk, compte `fcadmin` + clé SSH,
+   et SSSD si l'annuaire répond. Journal : `/var/log/fullclear-installation.log` (0600, sans secret) ;
+7. affiche ce qui a été appliqué et ce qui a été **sauté**. On relance la même commande plus tard (par exemple quand
+   l'annuaire existe) : un second passage ne change rien d'autre.
+
+**Pas de chiffrement dans ce mode** (`base_chiffrement: false`) : on ne chiffre pas un disque déjà installé.
+Pour un disque chiffré, réinstaller avec la clé USB.
+
+**Comptes locaux existants** : rien n'est retiré ni modifié (mot de passe, dossier, groupes). Ils peuvent toujours se
+connecter (SSSD s'ajoute à côté des comptes locaux ; les comptes de l'annuaire commencent à 2000). Ce qui change pour eux :
+les réglages verrouillés du bureau (fond, veille, Alt+F2...) s'appliquent à tous, et le Terminal n'est plus utilisable
+que par les membres du groupe `sudo`. Les membres actuels de `sudo` le restent ; le script les affiche avant et après.
+Pour en retirer un : `--retirer-sudo NOM` (répétable). Il refuse de retirer `fcadmin` et le compte qui lance la commande.
+Attention : si un compte local porte le même nom qu'un compte de l'annuaire, c'est le compte local qui l'emporte.
+
+**Publication** (ce dossier est la racine du dépôt public `sojjos/fullclear-postes`) :
+1. pousser le contenu sur GitHub (commit ou tag, par exemple `v1`) ;
+2. `outils/publier-version.sh v1` : télécharge l'archive de cette version, calcule son SHA256 et l'écrit dans
+   `installer-poste.sh` (`VERSION=`, `SHA256=`) ; commiter et pousser ce changement sur `main`.
+   Tant que `VERSION="A_PUBLIER"`, le script refuse de télécharger ;
+3. pour servir plus tard l'archive depuis le VPS : la copier sur le VPS et lancer
+   `... | sudo bash -s -- --archive https://<vps>/fullclear-postes-v1.tar.gz --sha256 <empreinte>`.
+GitHub a déjà changé une fois l'empreinte de ses archives (2023) avant de revenir en arrière : si l'empreinte ne
+correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
+
+## Contenu
+
+| Chemin | Rôle |
+|---|---|
+| `autoinstall.yaml` | installation automatique : disque chiffré (LUKS sous LVM), compte d'administration local `fcadmin`, SSH par clé, logo et fonds, raccourcis, agent RustDesk |
+| `installer-poste.sh` | une commande pour configurer un PC déjà installé (voir plus haut) |
+| `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
+| `dconf/` | réglages verrouillés du bureau et de l'écran de connexion |
+| `unattended-upgrades/` | mises à jour automatiques limitées aux correctifs de sécurité |
+| `raccourcis/` | raccourcis Odoo et Google Drive |
+| `images/` | logo et fonds Full Clear (à fournir, voir `images/LISEZMOI.md`) |
+| `outils/preparer-iso.sh` | fabrique l'image de la clé USB |
+| `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
+| `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
+| `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
+
+Aucun secret dans le dépôt. Les vraies valeurs vont dans deux fichiers locaux, jamais commités :
+la copie locale de `autoinstall.yaml` (hachage du mot de passe `fcadmin`, clé SSH publique)
+et `ansible/coffre.yml` chiffré par `ansible-vault` (voir `ansible/coffre.exemple.yml`).
+
+## Préparer la clé USB
+
+Sur le PC de l'administrateur (Ubuntu), avec `xorriso` et `curl` :
+
+1. Déposer les images dans `images/` (noms exacts dans `images/LISEZMOI.md`).
+2. Copier `autoinstall.yaml` hors du dépôt, par exemple `~/fullclear/autoinstall.yaml`, et y remplacer :
+   le hachage du mot de passe (`openssl passwd -6`), la clé SSH publique de l'administrateur, et la phrase
+   temporaire de chiffrement (la même que `base_luks_phrase_installation` dans le coffre).
+3. Télécharger l'ISO officielle d'Ubuntu Desktop 26.04 LTS et vérifier son SHA256 (site ubuntu.com).
+4. Fabriquer l'image :
+   `outils/preparer-iso.sh ubuntu-26.04-desktop-amd64.iso fullclear-postes.iso ~/fullclear/autoinstall.yaml`
+   (le script télécharge le paquet RustDesk et vérifie son empreinte ; il refuse le mot de passe d'exemple).
+5. Écrire l'image sur la clé, après avoir repéré la clé avec `lsblk` :
+   `sudo dd if=fullclear-postes.iso of=/dev/sdX bs=4M status=progress oflag=sync`
+
+La clé se réutilise pour tous les postes. On la refait seulement quand un fichier change.
+L'installateur demande une confirmation avant d'effacer le disque : on la garde volontairement.
+
+## Ordre des étapes
+
+1. **Serveur prêt** : annuaire joignable en LDAPS sur `postes.fullclear.be:636` (certificat au nom
+   `postes.fullclear.be`), compte de liaison `liaison-postes`, groupes `employes` et `administrateurs`, serveur RustDesk.
+   **Tang sur le VPS**, en HTTPS : `https://postes.fullclear.be/tang` ; recopier son empreinte (`tang-show-keys`)
+   dans `base_tang_serveurs`.
+   **Postes branchés en Ethernet** : le disque se déverrouille au démarrage par le réseau filaire seulement.
+2. **Installer chaque PC** : démarrer sur la clé (touche du menu de démarrage), confirmer l'effacement.
+   Au premier démarrage, taper la phrase temporaire de chiffrement (une seule fois, avant Ansible).
+   Son nom est `fc-poste-` suivi de 6 caractères (numéro de série).
+3. **Inventaire** : `cd ansible && cp inventaire.exemple.ini inventaire.ini`, y mettre le nom et l'adresse IP de chaque poste.
+4. **Coffre** : `cp coffre.exemple.yml coffre.yml`, remplir, puis `ansible-vault encrypt coffre.yml`.
+5. **Configurer les postes** (chiffrement Clevis + Tang et clé de secours, SSSD, dconf, mises à jour, RustDesk) :
+   `ansible-galaxy collection install -r requirements.yml`
+   `ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass`
+6. **Première connexion de chaque employé, en ligne**, sur chaque poste qu'il utilisera. Son dossier personnel est créé.
+   Ensuite il peut se connecter hors ligne pendant 7 jours après sa dernière connexion en ligne réussie.
+7. **Mots de passe** : ils se changent dans authentik, pas sur le poste.
+8. **Installer un logiciel** sur un poste, un groupe ou tous :
+   `ansible-playbook logiciel.yml --ask-become-pass -e cible=bureau -e '{"paquets": ["vlc"]}'`
+   (`cible` = nom d'un poste, d'un groupe de l'inventaire, ou `postes` ; `snaps` pour le Snap Store ; `-e etat=absent` pour retirer).
+
+## Essais
+
+`tests/lancer-essais.sh` (depuis ce dossier) enchaîne : `ansible-lint` (profil production), `--syntax-check`,
+validation de `autoinstall.yaml` avec le schéma JSON de subiquity, la commande de nom d'hôte, la fabrication
+d'une ISO factice, puis le rôle `base` deux fois sur un conteneur Ubuntu 26.04 avec systemd (le second passage
+ne doit rien changer), 35 contrôles dans le conteneur, le playbook `logiciel.yml`, et un essai SSSD de bout en bout
+contre un annuaire OpenLDAP qui imite l'avant-poste authentik (connexion, dossier personnel, groupe refusé,
+certificat refusé, hors ligne, refus après 8 jours, accepté à 6 jours), et le chiffrement sur un volume LUKS
+factice avec un Tang en conteneur derrière HTTPS (clé de secours ajoutée, liaison Tang, phrase d'installation supprimée,
+clé délivrée par Tang acceptée, initramfs dracut contenant Clevis, curl, les certificats, le DNS et le réseau,
+scénario « PC volé » avec rotation des clés, rien sans Tang, clé de secours toujours valable, aucun secret dans la sortie).
+
+Puis `installer-poste.sh` sur un Ubuntu 26.04 « déjà installé » avec deux comptes existants (commande publique
+simulée par un serveur HTTP local : deux passages, le second sans changement, comptes et sudo préservés, empreinte
+fausse refusée, aucun secret sur le disque, SSSD ajouté au passage suivant, `--retirer-sudo`), la variante LLDAP contre
+la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'installateur sur Ubuntu 24.04.
+
+Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation complète (dont la disposition `lvm`
+chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
+volume (pas de device-mapper en conteneur), bureau GNOME sous Wayland, écran de connexion GDM, capture DRM de
+RustDesk, agent RustDesk relié au serveur, avant-poste LDAP réel d'authentik.
+
+## Annuaire : authentik (par défaut) ou LLDAP
+
+Les valeurs sont dans `base_annuaires` (`ansible/roles/base/defaults/main.yml`) ; `base_annuaire` choisit la variante,
+`base_ldap_surcharges` change une valeur, `base_ldap_ca_fichier` (ou `--ca` de `installer-poste.sh`) installe une autorité
+de certification interne.
+
+| | authentik (défaut) | LLDAP (option, `--annuaire lldap`) |
+|---|---|---|
+| adresse | `ldaps://postes.fullclear.be:636` | `ldaps://postes.fullclear.be:636` |
+| base | `dc=ldap,dc=goauthentik,dc=io` | `dc=fullclear,dc=be` (`ou=people`, `ou=groups`) |
+| liaison | `cn=liaison-postes,ou=users,...` | `uid=liaison-postes,ou=people,...`, membre de `lldap_strict_readonly` |
+| classes | `user`, `group`, `member` | `posixAccount`, `groupOfUniqueNames`, `uniqueMember` |
+| accès | `memberOf` employes ou administrateurs | idem |
+
+LLDAP : les attributs Unix ne sont pas créés d'office. Créer les attributs utilisateur `uidNumber` et `gidNumber`
+(entiers) et `unixShell` (texte), puis les remplir pour chaque employé ; seuls les comptes qui ont un `uidNumber` sont vus
+par les postes ([guide SSSD de LLDAP](https://github.com/lldap/lldap/blob/main/example_configs/pam/README.md)).
+Essayé ici avec la **vraie image LLDAP v0.6.4** en LDAPS avec une autorité interne : LLDAP renvoie bien
+`posixAccount` et `memberOf` ; connexion, dossier personnel, groupes, refus et hors ligne passent.
+
+## Chiffrement du disque
+
+Décision de la direction : **tout sur le VPS, Tang compris**. Le disque est chiffré par LUKS (posé par l'installateur) et
+déverrouillé au démarrage par le serveur Tang du VPS, en HTTPS. Une clé de secours du coffre ouvre le disque si Tang
+est injoignable.
+
+Fonctionnement : l'installateur chiffre avec une phrase temporaire ; Ansible ajoute la clé de secours du coffre, lie
+le volume à Tang (empreinte `thp` vérifiée), met dans l'initramfs dracut le réseau filaire (`rd.neednet=1 ip=dhcp`),
+le DNS (`systemd-resolved`) et les autorités de certification (`/etc/ssl/certs/ca-certificates.crt`), puis supprime
+la phrase temporaire.
+
+HTTPS : la broche Tang de Clevis appelle `curl -sfg`, qui accepte une url `https://` et vérifie le certificat, mais
+**ne suit pas les redirections** : l'url doit être exacte. Le crochet `clevis` de l'initramfs copie `curl` mais pas le
+magasin de certificats : sans lui, la connexion échoue au démarrage (doc de Clevis, `clevis-encrypt-tang`,
+[ticket 175](https://github.com/latchset/clevis/issues/175)). Le rôle l'ajoute donc dans la configuration de dracut
+(`/etc/dracut.conf.d/90-fullclear-clevis.conf` : `install_items+=" /etc/ssl/certs/ca-certificates.crt "`, plus le module
+`systemd-resolved` pour le DNS). Vérifié sur 26.04 en conteneur avec `lsinitrd` : l'initramfs contient
+`clevis-decrypt-tang`, `curl`, `ca-certificates.crt`, `systemd-resolved`, `systemd-networkd` et `rd.neednet=1 ip=dhcp`.
+Le paquet `systemd-cryptsetup` est nécessaire, sinon dracut n'inclut pas Clevis : le rôle l'installe.
+Repli si HTTPS ou le DNS posent problème au démarrage sur un vrai PC : `http://postes.fullclear.be:7500`
+(Tang n'a pas besoin de TLS : son échange ne transporte pas la clé, et `thp` fixe la clé du serveur).
+
+**Limite assumée : Tang est joignable depuis tout Internet.** Un PC volé et démarré sur Internet se déverrouille,
+tant que les clés Tang n'ont pas été changées (voir « PC volé » ci-dessous). Le disque reste protégé contre une copie
+faite après la rotation, et le PC ne s'ouvre pas sans réseau filaire.
+
+**Ethernet obligatoire au démarrage.** dracut monte le réseau filaire, pas le Wi-Fi (pas de `wpa_supplicant` par défaut,
+voir [Fedora](https://discussion.fedoraproject.org/t/using-tang-clevis-via-wifi-connection-wifi-via-initrd/156439)).
+Un poste en Wi-Fi seulement demandera la clé de secours à chaque démarrage.
+
+### Option TPM + Tang (désactivée, au choix de la direction)
+
+`base_clevis_tpm2: true` et `base_clevis_seuil: 2`, avec un seul serveur Tang : il faut **le Tang et le TPM de ce PC**.
+- Protège : un disque sorti du PC (ou copié) ne s'ouvre nulle part, même avec Tang joignable.
+- Ne protège pas : le PC volé entier, démarré sur Internet avant la rotation des clés Tang (il a son TPM avec lui).
+- Coûte : une mise à jour du firmware, de Secure Boot ou un changement de carte mère fait demander la clé de secours.
+
+Non essayée ici (pas de TPM en conteneur). Avec deux Tang, TPM et seuil 2, les deux Tang suffisent sans le TPM :
+garder un seul Tang pour cette option.
+
+### PC volé : procédure côté poste
+
+1. **Tout de suite, sur le serveur** : créer une nouvelle clé Tang (`/usr/libexec/tangd-keygen`) et cacher l'ancienne
+   (renommer `<clé>.jwk` en `.<clé>.jwk`) : elle sert encore aux postes restants mais n'est plus proposée.
+   **Cacher ne suffit pas** : une clé cachée déverrouille encore le PC volé. Il faut la **supprimer** (étape 3).
+   Donner la nouvelle empreinte (`tang-show-keys`).
+2. **Postes restants** (tous allumés, en Ethernet) : mettre la nouvelle empreinte dans `base_tang_serveurs`, puis
+   `ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass --limit postes`.
+   Le rôle lie chaque disque à la nouvelle clé puis retire l'ancienne liaison (une seule liaison Clevis à la fin).
+3. **Sur le serveur, dès que tous les postes restants sont reliés** : **supprimer** l'ancienne clé (le fichier caché).
+   Si le temps presse, on peut la supprimer tout de suite : les postes restants demanderont alors la clé de secours
+   à leur prochain démarrage, jusqu'à l'étape 2.
+   À partir de là, le PC volé ne se déverrouille plus par Tang. Un poste éteint pendant l'étape 2 demandera la clé
+   de secours à son prochain démarrage ; relancer `site.yml` sur lui.
+4. **Secrets qui étaient sur le disque volé**, à changer dans le coffre puis `site.yml` sur les postes restants :
+   mot de passe du compte de liaison LDAP (d'abord dans authentik), mot de passe permanent RustDesk. Changer aussi le mot
+   de passe local `fcadmin` des postes restants, et demander aux employés qui se sont connectés sur ce PC de changer leur
+   mot de passe dans authentik (le cache SSSD hors ligne est sur le disque). La clé de secours n'est pas sur le disque :
+   pas besoin de la changer.
+5. Retirer le PC de `inventaire.ini` et son identifiant du serveur RustDesk.
+
+Limite : **entre le vol et l'étape 3, un PC volé démarré sur Internet (en Ethernet) se déverrouille.** Plus l'étape 1
+est rapide, plus la fenêtre est courte. Essayé ici en conteneur : avant la rotation, une copie du disque « volé »
+s'ouvre ; après l'étape 3 elle ne s'ouvre plus, et le poste restant s'ouvre avec la nouvelle clé.
+
+### Variante sans VPS (non retenue)
+
+Le rôle `tang` et `tang.yml` installent Tang sur une petite machine du réseau local (Raspberry Pi ou mini PC) : un PC
+emporté hors du bureau ne voit plus Tang et reste fermé, sans rotation à faire. Coût : la machine (environ 60 à 150 euros),
+toujours allumée ; en panne, les postes demandent la clé de secours. La direction a préféré le VPS.
+
+### Écarté
+
+Chiffrement par TPM de l'installateur seul (`layout: hybrid`) : le bogue d'autoinstall qui ne posait pas le TPM
+([2130293](https://bugs.launchpad.net/subiquity/+bug/2130293)) a expiré sans correction, la clé de secours est tirée au
+hasard, pas de pilotes DKMS hors NVIDIA, et un PC volé entier démarre. Phrase à taper à chaque démarrage : bloque le
+redémarrage de 3 h et la prise en main.
+
+Le schéma JSON de subiquity ne détaille pas la section `storage` : la disposition `lvm` avec `password` suit la
+référence ci-dessous mais n'est vraiment vérifiée qu'à la première installation sur un PC.
+
+Sources : référence autoinstall de subiquity ([lien](https://canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html)) ;
+Clevis, broche Tang et HTTPS ([clevis-encrypt-tang](https://github.com/latchset/clevis/blob/master/src/pins/tang/clevis-encrypt-tang.1.adoc), [ticket 175](https://github.com/latchset/clevis/issues/175)) ;
+règle `sss`, TPM + Tang, rotation des clés Tang ([Red Hat](https://docs.redhat.com/en/documentation/Red_Hat_Enterprise_Linux/10/html/security_hardening/configuring-automated-unlocking-of-encrypted-volumes-by-using-policy-based-decryption)) ;
+Tang en IP publique ([Oracle](https://docs.oracle.com/en/learn/nbde-oracle-linux/index.html)) ;
+manuel de Clevis ([Arch](https://man.archlinux.org/man/clevis.1.en)).
+
+## RustDesk sans personne devant l'écran
+
+- Ubuntu 26.04 n'a plus de session GNOME sur Xorg : « All sessions based on GNOME Shell and Mutter are now Wayland-only »
+  ([annonce Ubuntu 25.10](https://discourse.ubuntu.com/t/ubuntu-25-10-drops-support-for-gnome-on-xorg/62538)), et GNOME 50 a retiré la session X11.
+- RustDesk, en version normale, capture sous Wayland par le portail de GNOME : fenêtre d'accord, et rien sur l'écran de connexion.
+- Depuis RustDesk 1.5.4, le paquet natif peut capturer directement la carte graphique (« Use DRM screen capture »,
+  option `allow-drm-capture`), « without the dialog, including at the login screen »
+  ([doc Linux de RustDesk](https://rustdesk.com/docs/en/manual/linux/), [annonce](https://rustdesk.com/blog/unattended-remote-access-wayland)).
+  L'option est présente dans le paquet 1.5.5 utilisé ici.
+
+**Activée** (`base_rustdesk_capture_drm: true`, validé par la direction le 15 décembre 2026). Pas de connexion automatique,
+pas de Xorg ; la sécurité repose sur le mot de passe permanent (coffre) et le serveur RustDesk privé.
+
+**Risque NVIDIA** : la doc RustDesk signale que la capture DRM ne marche pas avec certains pilotes NVIDIA propriétaires
+(ni dans les machines virtuelles sans « kernel mode setting »). Sur un tel poste, mettre `base_rustdesk_capture_drm: false`
+pour ce poste dans l'inventaire (`fc-poste-xxxxxx base_rustdesk_capture_drm=false`) : RustDesk revient au portail
+(accord de la personne devant l'écran). Non essayé ici : il faut un écran et une carte graphique.
+
+## Limites connues
+
+- **Terminal** : les binaires `ptyxis` (terminal par défaut d'Ubuntu 26.04), `gnome-terminal` et `xterm` sont réservés
+  au groupe `sudo` (`dpkg-statoverride`, conservé aux mises à jour), Ctrl+Alt+T et Alt+F2 sont désactivés.
+  C'est un frein, pas une barrière : un employé sans sudo ne peut de toute façon rien casser hors de son dossier.
+- **Droits SSSD** : sur Ubuntu 26.04, SSSD tourne sous l'utilisateur `sssd` ; ses fichiers sont donc `root:sssd 0640`
+  (le service les remet ainsi à chaque démarrage). Sur 24.04, SSSD tourne en root et exige `root:root 0600`.
+  Le rôle lit l'utilisateur du service et choisit. Les employés ne peuvent pas lire ces fichiers.

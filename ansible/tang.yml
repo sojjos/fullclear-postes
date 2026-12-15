@@ -1,0 +1,10 @@
+---
+# VARIANTE NON RETENUE : Tang sur une petite machine du bureau (le chemin principal est Tang sur le VPS).
+# Petite machine du réseau local toujours allumée (Raspberry Pi, mini PC).
+# Usage : ansible-playbook tang.yml --ask-become-pass
+# À la fin, recopier l'url et l'empreinte affichées dans base_tang_serveurs (group_vars ou -e).
+- name: Installer le serveur Tang du bureau
+  hosts: tang
+  become: true
+  roles:
+    - role: tang

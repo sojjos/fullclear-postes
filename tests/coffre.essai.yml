@@ -1,0 +1,8 @@
+# Valeurs factices pour les essais en conteneur uniquement. Aucune n'est un vrai secret.
+base_sssd_liaison_mot_de_passe: "essai-liaison-factice"
+base_rustdesk_config: "essai-config-factice"
+base_rustdesk_mot_de_passe: "essai-mdp-factice"
+# Pas de serveur RustDesk ni d'écran dans le conteneur : on n'applique pas les réglages.
+base_rustdesk_appliquer_reglages: false
+# Le conteneur n'a pas de disque chiffré : le chiffrement est essayé à part (essai-chiffrement.sh).
+base_chiffrement: false

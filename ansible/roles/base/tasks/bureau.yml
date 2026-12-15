@@ -1,0 +1,84 @@
+---
+- name: Installer dconf
+  ansible.builtin.apt:
+    name: dconf-cli
+    state: present
+
+- name: Créer les dossiers Full Clear et dconf
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /usr/share/fullclear/images
+    - /etc/dconf/profile
+    - /etc/dconf/db/local.d/locks
+    - /etc/dconf/db/gdm.d/locks
+
+- name: Copier le logo et les fonds d'écran
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/images/"
+    dest: /usr/share/fullclear/images/
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+
+- name: Installer les raccourcis Odoo et Google Drive
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/raccourcis/{{ item }}"
+    dest: "/usr/share/applications/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - fullclear-odoo.desktop
+    - fullclear-google-drive.desktop
+
+- name: Installer les profils et réglages dconf
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/dconf/{{ item }}"
+    dest: "/etc/dconf/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - profile/user
+    - profile/gdm
+    - db/local.d/00-fullclear
+    - db/local.d/locks/00-fullclear
+    - db/gdm.d/00-fullclear-connexion
+    - db/gdm.d/locks/00-fullclear-connexion
+  notify: Mettre à jour dconf
+
+- name: Repérer les terminaux installés
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ base_terminaux }}"
+  register: base_terminaux_stat
+
+- name: Lire les restrictions déjà en place
+  ansible.builtin.command: dpkg-statoverride --list
+  register: base_statoverride
+  changed_when: false
+  failed_when: base_statoverride.rc not in [0, 1]
+
+- name: Réserver les terminaux au groupe des administrateurs locaux
+  ansible.builtin.command:
+    argv:
+      - dpkg-statoverride
+      - --update
+      - --add
+      - root
+      - "{{ base_groupe_admin }}"
+      - "0750"
+      - "{{ item.item }}"
+  loop: "{{ base_terminaux_stat.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.stat.exists
+    - (' ' ~ item.item) not in base_statoverride.stdout
+  changed_when: true

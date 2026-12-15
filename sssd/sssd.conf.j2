@@ -1,0 +1,69 @@
+# {{ ansible_managed }}
+# SSSD des postes Full Clear : connexion avec les comptes de l'annuaire ({{ base_annuaire }}), en LDAPS.
+#
+# Modèle Ansible : les valeurs viennent de base_annuaires (ansible/roles/base/defaults/main.yml),
+# variante « {{ base_annuaire }} ». Installé dans /etc/sssd/sssd.conf (root:sssd, 0640 : sur Ubuntu 26.04,
+# SSSD tourne sous l'utilisateur « sssd »). Aucun secret ici : le mot de passe du compte de liaison est dans
+# /etc/sssd/conf.d/90-liaison.conf (root:sssd, 0640), écrit par Ansible.
+
+[sssd]
+services = nss, pam
+domains = fullclear
+
+[nss]
+filter_users = root
+filter_groups = root
+
+[pam]
+# Connexion hors ligne : possible pendant 7 jours après la dernière connexion en ligne réussie.
+offline_credentials_expiration = 7
+# Après 5 erreurs hors ligne, attendre 5 minutes.
+offline_failed_login_attempts = 5
+offline_failed_login_delay = 5
+
+[domain/fullclear]
+id_provider = ldap
+auth_provider = ldap
+access_provider = ldap
+# Les mots de passe se changent dans l'annuaire, pas sur le poste.
+chpass_provider = none
+
+# Garde l'empreinte du mot de passe pour la connexion hors ligne.
+cache_credentials = true
+enumerate = false
+
+ldap_uri = {{ base_ldap.uri }}
+ldap_schema = rfc2307bis
+ldap_search_base = {{ base_ldap.base_dn }}
+ldap_user_search_base = {{ base_ldap.utilisateurs }}
+ldap_group_search_base = {{ base_ldap.groupes }}
+
+ldap_user_object_class = {{ base_ldap.classe_utilisateur }}
+ldap_user_name = {{ base_ldap.attribut_nom }}
+ldap_user_uid_number = uidNumber
+ldap_user_gid_number = gidNumber
+{% if base_ldap.attribut_shell | default('') %}
+ldap_user_shell = {{ base_ldap.attribut_shell }}
+{% endif %}
+ldap_group_object_class = {{ base_ldap.classe_groupe }}
+ldap_group_name = cn
+ldap_group_member = {{ base_ldap.attribut_membre }}
+
+# Compte de liaison (lecture seule). Son mot de passe est dans conf.d/90-liaison.conf.
+ldap_default_bind_dn = {{ base_ldap.liaison_dn }}
+
+# Certificat vérifié (LDAPS obligatoire, pas de repli en clair).
+ldap_tls_reqcert = demand
+ldap_tls_cacert = /etc/ssl/certs/ca-certificates.crt
+ldap_id_use_start_tls = false
+
+# Seuls les membres des groupes autorisés (employes, administrateurs) ouvrent une session.
+ldap_access_order = filter
+ldap_access_filter = {{ base_ldap.filtre_acces }}
+
+# Comptes de l'annuaire au-dessus de 2000 : pas de collision avec les comptes locaux.
+min_id = 2000
+
+# Dossier personnel local, créé à la première connexion (pam_mkhomedir).
+override_homedir = /home/%u
+default_shell = /bin/bash

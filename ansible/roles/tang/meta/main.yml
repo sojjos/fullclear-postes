@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: tang
+  author: Full Clear
+  description: Serveur Tang du bureau (déverrouillage réseau des disques des postes)
+  license: proprietary
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all
+    - name: Debian
+      versions:
+        - all
+dependencies: []

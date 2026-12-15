@@ -1,0 +1,68 @@
+---
+# Compte d'administration local pour un PC déjà installé (installer-poste.sh).
+# Les comptes locaux existants ne sont pas modifiés : ni leur mot de passe, ni leurs groupes.
+- name: Vérifier la clé SSH de l'administrateur
+  ansible.builtin.assert:
+    that:
+      - base_admin_cles_ssh | select('search', 'EXEMPLE') | list | length == 0
+    fail_msg: "base_admin_cles_ssh contient encore la clé d'exemple."
+    quiet: true
+
+- name: Installer le serveur SSH
+  ansible.builtin.apt:
+    name: openssh-server
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Chercher le compte d'administration
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ base_admin_utilisateur }}"
+    fail_key: false
+
+- name: Exiger un mot de passe pour créer le compte d'administration
+  ansible.builtin.assert:
+    that:
+      - base_admin_mot_de_passe_hache is defined
+      - base_admin_mot_de_passe_hache is match('^\$6\$')
+    fail_msg: "Le compte {{ base_admin_utilisateur }} n'existe pas : il faut le hachage de son mot de passe."
+    quiet: true
+  no_log: true
+  when: ansible_facts.getent_passwd[base_admin_utilisateur] is none
+
+- name: Créer le compte d'administration
+  ansible.builtin.user:
+    name: "{{ base_admin_utilisateur }}"
+    comment: Administration Full Clear
+    shell: /bin/bash
+    groups: "{{ base_groupe_admin }}"
+    append: true
+    password: "{{ base_admin_mot_de_passe_hache }}"
+    create_home: true
+  no_log: true
+  when: ansible_facts.getent_passwd[base_admin_utilisateur] is none
+
+- name: Mettre le compte d'administration dans le groupe sudo
+  ansible.builtin.user:
+    name: "{{ base_admin_utilisateur }}"
+    groups: "{{ base_groupe_admin }}"
+    append: true
+
+- name: Créer le dossier .ssh de l'administrateur
+  ansible.builtin.file:
+    path: "/home/{{ base_admin_utilisateur }}/.ssh"
+    state: directory
+    owner: "{{ base_admin_utilisateur }}"
+    group: "{{ base_admin_utilisateur }}"
+    mode: "0700"
+
+- name: Installer la clé SSH publique de l'administrateur
+  ansible.builtin.lineinfile:
+    path: "/home/{{ base_admin_utilisateur }}/.ssh/authorized_keys"
+    line: "{{ item }}"
+    create: true
+    owner: "{{ base_admin_utilisateur }}"
+    group: "{{ base_admin_utilisateur }}"
+    mode: "0600"
+  loop: "{{ base_admin_cles_ssh }}"
