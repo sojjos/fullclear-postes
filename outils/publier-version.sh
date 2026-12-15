@@ -17,6 +17,6 @@ depot="$(sed -n 's/^DEPOT="\(.*\)"$/\1/p' "$racine/installer-poste.sh")"
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 curl -fsSL -o "$travail/a.tar.gz" "https://github.com/$depot/archive/$ref.tar.gz"
 empreinte="$(sha256sum "$travail/a.tar.gz" | cut -d' ' -f1)"
-tar -tzf "$travail/a.tar.gz" | grep -q '/ansible/poste-local.yml$' || { echo "archive sans ansible/poste-local.yml" >&2; exit 1; }
+tar -tzf "$travail/a.tar.gz" | grep '/ansible/poste-local.yml$' >/dev/null || { echo "archive sans ansible/poste-local.yml" >&2; exit 1; }
 sed -i -e "s/^VERSION=\".*\"$/VERSION=\"$ref\"/" -e "s/^SHA256=\".*\"$/SHA256=\"$empreinte\"/" "$racine/installer-poste.sh"
 echo "installer-poste.sh : VERSION=$ref SHA256=$empreinte"

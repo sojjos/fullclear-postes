@@ -26,8 +26,8 @@ principal() {
 
 # Version publiée : mise à jour par outils/publier-version.sh après chaque publication.
 DEPOT="sojjos/fullclear-postes"
-VERSION="A_PUBLIER"
-SHA256="A_PUBLIER"
+VERSION="94a1e9b30c52811991d107f9eec62faee66af79a"
+SHA256="4cb1b7a6e820d9b3a7a133d06daaf9c1c1a440312fa9d8972b5ce75d1c0feb74"
 # Clé SSH publique de l'administrateur. VALEUR D'EXEMPLE : la remplacer par la vraie clé publique
 # (une clé publique n'est pas un secret). Tant qu'elle est d'exemple, le script la demande.
 CLE_SSH_ADMIN="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
