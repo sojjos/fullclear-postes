@@ -13,6 +13,13 @@ base_racine: "{{ playbook_dir }}/.."
 # existe ; sinon GNOME), gnome ou xfce pour forcer.
 base_bureau: auto
 
+# Google Chrome (dépôt officiel de Google, pas de snap), mis à jour automatiquement par son dépôt.
+# Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
+# (relevée le 16 décembre 2026 sur https://dl.google.com/linux/linux_signing_key.pub et dans le paquet Chrome).
+base_chrome: true
+base_chrome_cle_url: "https://dl.google.com/linux/linux_signing_key.pub"
+base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
+
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.
 base_sssd: true

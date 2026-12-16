@@ -87,8 +87,33 @@ sortie="$(unattended-upgrade --dry-run --debug 2>&1)"
 origines="$(printf '%s\n' "$sortie" | grep -i 'Allowed origins are' || true)"
 echo "        $origines"
 test_ "origine sécurité autorisée" sh -c "printf '%s' \"$origines\" | grep -q -- '-security'"
-test_ "aucune origine hors sécurité" sh -c "! printf '%s' \"$origines\" | tr ',' '\n' | grep -E 'a=[a-z]+(-updates|-backports|-proposed)?(\$|,| )' | grep -v security | grep -q ."
+test_ "aucune origine hors sécurité (sauf Google Chrome)" sh -c "! printf '%s' \"$origines\" | sed 's/^.*are: //' | tr ',' '\\n' | grep -E '^ ?a=' | grep -v -e security -e 'a=stable' | grep -q ."
+test_ "Google Chrome mis à jour automatiquement (o=Google LLC,a=stable)" sh -c "printf '%s' \"$origines\" | grep -q 'o=Google LLC,a=stable'"
 test_ "mises à jour quotidiennes" grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades
+
+echo "Google Chrome"
+test_ "paquet google-chrome-stable installé" dpkg -s google-chrome-stable
+test_ "Chrome se lance (--version)" sh -c 'google-chrome-stable --version | grep -q "Google Chrome"'
+test_ "clé du dépôt : empreinte de Google" sh -c 'gpg --show-keys --with-colons /usr/share/keyrings/google-chrome.gpg 2>/dev/null | grep -q "^fpr:::::::::EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796:"'
+test_ "un seul dépôt Google (pas de doublon)" sh -c '[ "$(grep -rl "dl.google.com/linux/chrome" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | wc -l)" = 1 ]'
+test_ "apt connaît Chrome depuis le dépôt de Google" sh -c 'apt-cache policy google-chrome-stable | grep -q "dl.google.com/linux/chrome-stable"'
+
+echo "Images Full Clear"
+taille_png() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
+verif_png() { [ "$(taille_png "$1")" = "$2" ]; }
+for f in fond-ecran:3840x2160 fond-verrouillage:3840x2160 icone-odoo:256x256 icone-google-drive:256x256; do
+  test_ "${f%%:*}.png : PNG ${f##*:}" verif_png "/usr/share/fullclear/images/${f%%:*}.png" "${f##*:}"
+done
+test_ "logo de connexion présent (PNG)" sh -c 'head -c 4 /usr/share/fullclear/images/logo-connexion.png | grep -q PNG'
+for d in /usr/share/applications/fullclear-odoo.desktop /usr/share/applications/fullclear-google-drive.desktop; do
+  test_ "icône de $(basename $d .desktop) présente" sh -c "test -s \"\$(sed -n 's/^Icon=//p' $d)\""
+done
+if [ "$BUREAU" = gnome ]; then
+  test_ "GNOME : le fond configuré existe" sh -c 'test -s "$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri | tr -d "'"'"'" | sed "s|^file://||")"'
+else
+  test_ "XFCE : le fond configuré existe" sh -c 'test -s "$(sed -n "s/.*name=\"image-path\" type=\"string\" value=\"\([^\"]*\)\".*/\1/p" /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml | head -1)"'
+  test_ "LightDM : le fond du greeter existe" sh -c 'test -s "$(sed -n "s/^background=//p" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf)"'
+fi
 
 echo "RustDesk"
 test_ "paquet rustdesk installé" dpkg -s rustdesk

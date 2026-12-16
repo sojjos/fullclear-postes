@@ -67,9 +67,9 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
-| `unattended-upgrades/` | mises à jour automatiques limitées aux correctifs de sécurité |
+| `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
 | `raccourcis/` | raccourcis Odoo et Google Drive |
-| `images/` | logo et fonds Full Clear (à fournir, voir `images/LISEZMOI.md`) |
+| `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
 | `outils/preparer-iso.sh` | fabrique l'image de la clé USB |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
@@ -84,7 +84,7 @@ et `ansible/coffre.yml` chiffré par `ansible-vault` (voir `ansible/coffre.exemp
 
 Sur le PC de l'administrateur (Ubuntu), avec `xorriso` et `curl` :
 
-1. Déposer les images dans `images/` (noms exacts dans `images/LISEZMOI.md`).
+1. Les images sont dans `images/` (refaites par `outils/generer-images.sh` si le logo change).
 2. Copier `autoinstall.yaml` hors du dépôt, par exemple `~/fullclear/autoinstall.yaml`, et y remplacer :
    le hachage du mot de passe (`openssl passwd -6`), la clé SSH publique de l'administrateur, et la phrase
    temporaire de chiffrement (la même que `base_luks_phrase_installation` dans le coffre).
@@ -143,6 +143,18 @@ Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
 volume (pas de device-mapper en conteneur), bureau GNOME sous Wayland, écran de connexion GDM, capture DRM de
 RustDesk, agent RustDesk relié au serveur, avant-poste LDAP réel d'authentik.
+
+## Logiciels
+
+**Google Chrome** (paquet `google-chrome-stable`) est installé sur tous les postes, GNOME et XFCE, depuis le dépôt
+officiel de Google (pas de snap). La clé de Google est téléchargée et son empreinte principale vérifiée
+(`EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796`, `base_chrome_cle_empreinte`). La clé et la source sont écrites aux
+mêmes endroits et avec le même contenu que ceux du paquet Chrome lui-même (`/usr/share/keyrings/google-chrome.gpg`,
+`/etc/apt/sources.list.d/google-chrome.sources`) : pas de dépôt en double, et chaque mise à jour de Chrome rafraîchit
+la clé (Google ajoute une sous-clé de signature chaque année). Les mises à jour automatiques autorisent l'origine
+`Google LLC:stable` en plus des correctifs de sécurité d'Ubuntu. `base_chrome: false` pour ne pas l'installer.
+
+D'autres logiciels sont à confirmer ; en attendant, `logiciel.yml` installe un paquet sur un poste ou un groupe.
 
 ## Annuaire : authentik (par défaut) ou LLDAP
 
