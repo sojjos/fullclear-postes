@@ -40,8 +40,12 @@
     - base_bureau_effectif == 'gnome'
   listen: Appliquer les réglages RustDesk
 
+# Sans noyau installé (conteneur d'essai), il n'y a aucun initramfs à reconstruire.
 - name: Reconstruire l'initramfs avec dracut
-  ansible.builtin.command: dracut --force --regenerate-all
+  ansible.builtin.shell: |
+    if [ -d /lib/modules ] && [ -n "$(ls -A /lib/modules)" ]; then dracut --force --regenerate-all; else echo "aucun noyau"; fi
+  args:
+    executable: /bin/bash
   changed_when: true
   when:
     - base_chiffrement_initramfs | bool

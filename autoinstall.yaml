@@ -1,99 +1,67 @@
 #cloud-config
-# Installation automatique d'un poste Full Clear : Ubuntu Desktop 26.04 LTS.
+# Installation automatique d'un poste Full Clear : Ubuntu Desktop ou Xubuntu 26.04 LTS.
+# Placé à la racine de l'ISO par outils/preparer-iso.sh, avec /fullclear/poste (ce dossier, sans les essais).
 #
-# Ce fichier est placé à la racine de la clé USB (voir README.md, outils/preparer-iso.sh).
-# Le dossier /fullclear de la clé contient les fichiers copiés sur le poste :
-#   /fullclear/images      logo et fonds d'écran (fichiers fournis plus tard)
-#   /fullclear/raccourcis  raccourcis Odoo et Google Drive
-#   /fullclear/dconf       réglages verrouillés du bureau
-#   /fullclear/unattended-upgrades  mises à jour de sécurité automatiques
-#   /fullclear/rustdesk    paquet de l'agent RustDesk (téléchargé au moment de préparer la clé)
+# AUCUN SECRET dans ce fichier ni dans l'ISO :
+#  - le compte d'administration (nom, mot de passe) est demandé par l'installateur (interactive-sections) ;
+#  - le disque est chiffré (LUKS sous LVM) avec une phrase TEMPORAIRE PUBLIQUE, connue de tous et donc pas un
+#    secret : au premier démarrage, le service fullclear-premier-demarrage demande la clé de secours, lie le disque
+#    au serveur Tang puis supprime cette phrase. Tant que ce premier démarrage n'est pas fait, le disque ne contient
+#    qu'un système neuf ;
+#  - mot de passe de liaison de l'annuaire, RustDesk, clé SSH : demandés au premier démarrage.
 #
-# Rien ici n'est secret : le mot de passe ci-dessous est une valeur d'exemple.
-# La connexion SSSD (qui demande le mot de passe du compte de liaison) est faite ensuite par Ansible.
-#
-# Sécurité : l'installateur demande une confirmation avant d'effacer le disque, car le mot
-# « autoinstall » n'est pas sur la ligne de démarrage. On garde cette confirmation : une clé
-# qui efface sans demander peut détruire n'importe quel PC sur lequel on la branche.
+# L'installateur demande une confirmation avant d'effacer le disque (pas de mot « autoinstall » au démarrage) :
+# une clé qui efface sans demander peut détruire n'importe quel PC sur lequel on la branche.
 autoinstall:
   version: 1
+
+  # Écran de l'installateur pour le compte d'administration : saisir « fcadmin » et son mot de passe.
+  interactive-sections:
+    - identity
 
   locale: fr_BE.UTF-8
   keyboard:
     layout: be
   timezone: Europe/Brussels
 
-  # Compte d'administration local (dans le groupe sudo). Les employés n'ont pas ce compte.
-  # VALEUR D'EXEMPLE : le hachage ci-dessous correspond à « exemple-a-changer ».
-  # Vraie valeur : générer sur le PC de l'administrateur avec `openssl passwd -6`
-  # et la coller ici seulement dans la copie locale servant à fabriquer la clé
-  # (ne pas la commiter). Le mot de passe en clair va dans le gestionnaire de mots de passe.
-  identity:
-    realname: Administration Full Clear
-    username: fcadmin
-    hostname: fc-poste
-    password: "$6$exempleFC$JTd8fIjNQnPeV3rUMTU.Zty2HJ4lFOwHlmtdq2XzH5s.9VknGpWSV2fOAbqvUbJ4VuKTNBH8DyPImbhi2Owbj0"
-
-  # Accès SSH pour Ansible, par clé seulement.
-  # VALEUR D'EXEMPLE : remplacer par la clé publique de l'administrateur (~/.ssh/id_ed25519.pub).
+  # Accès SSH pour Ansible, par clé seulement (la clé est installée au premier démarrage).
   ssh:
     install-server: true
     allow-pw: false
-    authorized-keys:
-      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
 
-  # Disque entier chiffré : LUKS sous LVM (disposition « lvm » de subiquity).
-  # La phrase ci-dessous est une phrase d'INSTALLATION, temporaire : Ansible ajoute ensuite
-  # la clé de secours (coffre) et le déverrouillage réseau Clevis + Tang, puis la supprime.
-  # Elle n'est à taper qu'au premier démarrage, avant le passage d'Ansible.
-  # VALEUR D'EXEMPLE : la vraie phrase va seulement dans la copie locale de ce fichier
-  # et dans le coffre Ansible (base_luks_phrase_installation). Voir README.md, « Chiffrement ».
+  # Disque entier chiffré : LUKS sous LVM. Phrase temporaire publique, remplacée au premier démarrage.
   storage:
     layout:
       name: lvm
-      password: "phrase-installation-exemple"
+      password: "fullclear-installation-temporaire"
 
-  updates: security
+  # Toutes les mises à jour pendant l'installation ; ensuite, unattended-upgrades (sécurité et Chrome).
+  updates: all
   drivers:
     install: true
   codecs:
     install: true
 
-  # Paquets posés dès l'installation pour que le poste soit prêt pour Ansible.
   packages:
     - openssh-server
-    - python3-apt
-    - sssd-ldap
-    - sssd-tools
-    - libnss-sss
-    - libpam-sss
-    - dconf-cli
-    - unattended-upgrades
+    - ansible-core
+    - curl
+    - ca-certificates
 
   late-commands:
     # Nom unique du poste : fc-poste- suivi de la fin du numéro de série (ou de l'identifiant machine).
     - >-
-      sh -c 'n=$(tr "A-Z" "a-z" < /sys/class/dmi/id/product_serial 2>/dev/null | tr -dc "a-z0-9" | tail -c 6);
+      sh -c 'n=$(tr "A-Z" "a-z" 2>/dev/null < /sys/class/dmi/id/product_serial | tr -dc "a-z0-9" | tail -c 6);
       [ -n "$n" ] || n=$(head -c 6 /target/etc/machine-id);
       echo "fc-poste-$n" > /target/etc/hostname;
-      sed -i "s/\bfc-poste\b/fc-poste-$n/g" /target/etc/hosts'
-    # Logo et fonds d'écran.
-    - mkdir -p /target/usr/share/fullclear/images
-    - cp -r /cdrom/fullclear/images/. /target/usr/share/fullclear/images/
-    # Raccourcis Odoo, Google Drive et Assistant IA (menu des applications et barre latérale).
-    - cp /cdrom/fullclear/raccourcis/fullclear-odoo.desktop /target/usr/share/applications/
-    - cp /cdrom/fullclear/raccourcis/fullclear-google-drive.desktop /target/usr/share/applications/
-    - cp /cdrom/fullclear/raccourcis/fullclear-assistant-ia.desktop /target/usr/share/applications/
-    # Réglages du bureau verrouillés (fond, logo de connexion, Terminal, écran de veille).
-    - mkdir -p /target/etc/dconf
-    - cp -r /cdrom/fullclear/dconf/. /target/etc/dconf/
-    - curtin in-target -- dconf update
-    # Mises à jour automatiques limitées aux correctifs de sécurité.
-    - cp /cdrom/fullclear/unattended-upgrades/50unattended-upgrades /target/etc/apt/apt.conf.d/50unattended-upgrades
-    - cp /cdrom/fullclear/unattended-upgrades/20auto-upgrades /target/etc/apt/apt.conf.d/20auto-upgrades
-    # Agent RustDesk (le réglage du serveur et du mot de passe est fait par Ansible).
-    - mkdir -p /target/var/cache/fullclear
-    - cp /cdrom/fullclear/rustdesk/rustdesk.deb /target/var/cache/fullclear/rustdesk.deb
-    - curtin in-target -- apt-get install -y /var/cache/fullclear/rustdesk.deb
+      sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1 fc-poste-$n/" /target/etc/hosts'
+    # Configuration Full Clear sur le poste (rôle Ansible, images, installer-poste.sh).
+    - mkdir -p /target/usr/share/fullclear /target/etc/fullclear
+    - cp -r /cdrom/fullclear/poste /target/usr/share/fullclear/poste
+    - chmod 700 /target/etc/fullclear
+    # Premier démarrage : écran texte avant l'écran de connexion, qui demande les secrets et termine l'installation.
+    - cp /cdrom/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /target/etc/systemd/system/
+    - touch /target/etc/fullclear/premier-demarrage
+    - curtin in-target -- systemctl enable fullclear-premier-demarrage.service
 
   shutdown: reboot

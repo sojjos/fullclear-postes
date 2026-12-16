@@ -8,6 +8,8 @@
 #   --annuaire NOM        authentik (défaut) ou lldap
 #   --bureau NOM          gnome ou xfce (défaut : détecté ; XFCE si Xubuntu ou xfce4-session est installé)
 #   --sans-artcraft       n'installe pas les applications ArtCraft (et les retire si elles sont installées)
+#   --chiffrement         poste installé par la clé USB : lie le disque à Tang (avec --tang-thp), clé de secours demandée
+#   --tang-thp EMPREINTE  empreinte du serveur Tang (tang-show-keys) ; --tang-url URL (défaut https://tang.fullclear.be)
 #   --ca FICHIER          autorité de certification interne de l'annuaire (fichier PEM sur ce PC)
 #   --coffre FICHIER      coffre Ansible chiffré : les secrets sont lus dedans au lieu d'être demandés
 #   --retirer-sudo NOM    retire ce compte local du groupe sudo (répétable ; rien n'est retiré sans cette option)
@@ -34,11 +36,13 @@ SHA256="2ea9bac5a911f8e6cb0ac0837ac4621898a5ed839c4d66fe96b344c91adc6f43"
 # (une clé publique n'est pas un secret). Tant qu'elle est d'exemple, le script la demande.
 CLE_SSH_ADMIN="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
 ADMIN="fcadmin"
+# Phrase temporaire PUBLIQUE posée par autoinstall.yaml (clé USB) : pas un secret, supprimée par --chiffrement.
+PHRASE_INSTALLATION_ISO="fullclear-installation-temporaire"
 LDAP_HOTE="postes.fullclear.be"
 LDAP_PORT=636
 JOURNAL="/var/log/fullclear-installation.log"
 
-sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; ca=""; coffre=""; forcer=0
+sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
 archive_url=""; archive_sha=""; retirer_sudo=()
 
 dire()   { printf '\n== %s\n' "$*"; }
@@ -56,7 +60,7 @@ echec_inattendu() {
 }
 set -E
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-aide()   { sed -n '2,26p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+aide()   { sed -n '2,28p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -64,6 +68,9 @@ while [ $# -gt 0 ]; do
     --annuaire) annuaire="${2:?}"; shift ;;
     --bureau) bureau="${2:?}"; shift ;;
     --sans-artcraft) artcraft=false ;;
+    --chiffrement) chiffrement=true ;;
+    --tang-thp) tang_thp="${2:?}"; shift ;;
+    --tang-url) tang_url="${2:?}"; shift ;;
     --ca) ca="${2:?}"; shift ;;
     --coffre) coffre="${2:?}"; shift ;;
     --retirer-sudo) retirer_sudo+=("${2:?}"); shift ;;
@@ -77,6 +84,10 @@ while [ $# -gt 0 ]; do
 done
 case "$annuaire" in authentik|lldap) ;; *) arreter "--annuaire vaut authentik ou lldap" ;; esac
 case "$bureau" in auto|gnome|xfce) ;; *) arreter "--bureau vaut gnome ou xfce" ;; esac
+if [ "$chiffrement" = true ]; then
+  [ -n "$tang_thp" ] || arreter "--chiffrement demande --tang-thp (empreinte du serveur Tang)"
+  printf '%s' "$tang_thp" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || arreter "--tang-thp : empreinte Tang invalide"
+fi
 
 [ "$(id -u)" = 0 ] || arreter "lancer avec sudo : curl -fsSL ... | sudo bash"
 
@@ -169,7 +180,16 @@ if [ -n "$ca" ]; then
 fi
 
 dire "5. Secrets (rien n'est affiché ni écrit sur le disque)"
-liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""
+liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""; secours=""
+if [ "$chiffrement" = true ]; then
+  [ -s /etc/crypttab ] || arreter "--chiffrement : aucun disque chiffré (/etc/crypttab vide)"
+  info "Clé de secours du disque : celle du gestionnaire de mots de passe (au moins 20 caractères)."
+  while true; do
+    secours="$(lire_mot_de_passe_nouveau "Clé de secours du disque")"
+    [ "${#secours}" -ge 20 ] && break
+    printf 'Trop courte (20 caractères au moins).\n' >/dev/tty
+  done
+fi
 if [ -z "$coffre" ]; then
   if [ "$sssd" = true ]; then
     liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
@@ -210,6 +230,11 @@ done
 
 dire "7. Application du rôle « base » sur ce PC"
 touch "$JOURNAL" && chmod 600 "$JOURNAL"
+chiffrement_opts=()
+if [ "$chiffrement" = true ]; then
+  chiffrement_opts=(-e base_chiffrement=true -e base_chiffrement_initramfs=true
+    -e "{\"base_tang_serveurs\": [{\"url\": \"$tang_url\", \"thp\": \"$tang_thp\"}]}")
+fi
 coffre_opts=()
 [ -z "$coffre" ] || coffre_opts=(-e "@$(readlink -f "$coffre")" --ask-vault-pass)
 set +e
@@ -217,14 +242,15 @@ trap - ERR
 ( cd "$racine/ansible" && \
   FC_LIAISON="$liaison" FC_RUSTDESK_CONFIG="$rustdesk_config" FC_RUSTDESK_MDP="$rustdesk_mdp" \
   FC_ADMIN_HACHE="$admin_hache" FC_CLE_SSH="$cle_ssh" \
+  FC_LUKS_INSTALL="$PHRASE_INSTALLATION_ISO" FC_LUKS_SECOURS="$secours" \
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
-    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
+    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
     "${extra_ca[@]}" "${coffre_opts[@]}" <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-unset liaison rustdesk_config rustdesk_mdp admin_hache
+unset liaison rustdesk_config rustdesk_mdp admin_hache secours
 
 dire "8. Bilan"
 info "Membres du groupe sudo après : $(getent group sudo | cut -d: -f4)"
@@ -241,7 +267,8 @@ else info "Appliqué : Google Chrome. SAUTÉ    : applications ArtCraft (--sans-
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."
 [ "$rustdesk_reglages" = true ] || info "SAUTÉ    : réglages RustDesk (serveur et mot de passe). Relancer avec la chaîne de configuration."
 [ -n "$cle_ssh" ] || info "SAUTÉ    : clé SSH de l'administrateur."
-info "SAUTÉ    : chiffrement du disque (impossible sur un disque déjà installé ; réinstaller avec la clé USB)."
+if [ "$chiffrement" = true ]; then info "Appliqué : disque lié au serveur Tang ($tang_url), clé de secours ajoutée, phrase temporaire supprimée."
+else info "SAUTÉ    : chiffrement du disque (impossible sur un disque déjà installé ; réinstaller avec la clé USB)."; fi
 info "Journal : $JOURNAL"
 }
 

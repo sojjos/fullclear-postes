@@ -39,6 +39,11 @@ for commande in config.get("late-commands", []):
     texte = commande if isinstance(commande, str) else " ".join(commande)
     for chemin in re.findall(r"/cdrom/fullclear/([^\s]+)", texte):
         chemin = chemin.rstrip("/.")
+        # /cdrom/fullclear/poste est ce dossier lui-même (copié par outils/preparer-iso.sh).
+        if chemin == "poste":
+            continue
+        if chemin.startswith("poste/"):
+            chemin = chemin[len("poste/"):]
         if chemin.startswith("rustdesk/"):
             continue
         if not (racine / chemin).exists():

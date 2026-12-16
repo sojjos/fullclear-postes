@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Essai de outils/preparer-iso.sh.
+#  1. Toujours : refus sans TANG_THP ; refus d'un miroir dont SHA256SUMS n'est pas signé par Ubuntu.
+#  2. ISO_REEL=1 : fabrique les deux vraies ISO (Ubuntu et Xubuntu 26.04) et contrôle leur contenu.
+#     CACHE_ISO=<dossier> évite de retélécharger les ISO officielles (environ 10,5 Go).
+# À lancer depuis postes/poste.
+set -euo pipefail
+racine="$PWD"
+echecs=0
+ok() { echo "  OK    $1"; }
+ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
+travail="$(mktemp -d)"
+trap 'rm -rf "$travail"; [ -n "${serveur:-}" ] && kill "$serveur" 2>/dev/null || true' EXIT
+THP_ESSAI="EssaiEmpreinteTangFactice0123456789abcd"
+
+echo "1. Refus"
+if SORTIE_ISO="$travail/s0" bash outils/preparer-iso.sh >"$travail/r0.txt" 2>&1; then ko "refus sans TANG_THP"; else
+  grep -q "TANG_THP manquant" "$travail/r0.txt" && ok "refus sans TANG_THP" || ko "message sans TANG_THP"; fi
+mkdir -p "$travail/miroir/iso"; echo factice > "$travail/miroir/iso/LISEZMOI.txt"
+xorriso -as mkisofs -quiet -o "$travail/miroir/ubuntu-26.04.1-desktop-amd64.iso" "$travail/miroir/iso"
+(cd "$travail/miroir" && sha256sum ubuntu-26.04.1-desktop-amd64.iso | sed 's/  / */' > SHA256SUMS && echo "signature factice" > SHA256SUMS.gpg)
+port=18080; (cd "$travail/miroir" && exec python3 -m http.server "$port" --bind 127.0.0.1 >/dev/null 2>&1) & serveur=$!
+sleep 1
+if SORTIE_ISO="$travail/s1" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
+   bash outils/preparer-iso.sh >"$travail/r1.txt" 2>&1; then ko "refus d'un SHA256SUMS non signé par Ubuntu"; else
+  grep -q "signature de SHA256SUMS invalide" "$travail/r1.txt" && ok "refus d'un SHA256SUMS non signé par Ubuntu" || { ko "message signature"; tail -3 "$travail/r1.txt"; }; fi
+[ -z "$(ls "$travail/s1" 2>/dev/null | grep '\.iso$')" ] && ok "aucune ISO produite après un refus" || ko "ISO produite malgré le refus"
+# Garde-fou : une clé privée oubliée dans le dépôt doit bloquer la fabrication, avant tout téléchargement.
+rsync -a --exclude tests/ "$racine/" "$travail/copie/"
+openssl genpkey -algorithm ed25519 -out "$travail/copie/images/oubli.pem" 2>/dev/null
+if SORTIE_ISO="$travail/s2" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
+   bash "$travail/copie/outils/preparer-iso.sh" >"$travail/r3.txt" 2>&1; then ko "refus d'une clé privée dans le contenu"; else
+  grep -q "ressemble à un secret" "$travail/r3.txt" && ok "refus d'une clé privée oubliée dans le dépôt" || { ko "message clé privée"; tail -3 "$travail/r3.txt"; }; fi
+
+if [ "${ISO_REEL:-0}" = 1 ]; then
+  echo "2. Fabrication des deux ISO réelles"
+  sortie="${SORTIE_ESSAI:-$travail/sortie}"
+  mkdir -p "$sortie"
+  if SORTIE_ISO="$sortie" TANG_THP="$THP_ESSAI" CACHE_ISO="${CACHE_ISO:-$travail/cache}" MOIS=202612 \
+     bash outils/preparer-iso.sh > "$travail/r2.txt" 2>&1; then ok "preparer-iso.sh terminé"; else ko "preparer-iso.sh"; tail -15 "$travail/r2.txt"; fi
+  grep -E "vérifiés|fabrication" "$travail/r2.txt" | sed 's/^/        /'
+  for s in ubuntu xubuntu; do
+    iso="$sortie/fullclear-$s-26.04-202612.iso"
+    [ -s "$iso" ] && ok "$(basename "$iso") ($(du -h "$iso" | cut -f1))" || { ko "$s : ISO absente"; continue; }
+    xorriso -indev "$iso" -find / -type f 2>/dev/null | tr -d "'" | sort > "$travail/$s.txt"
+    for f in /autoinstall.yaml /fullclear/poste/installer-poste.sh /fullclear/poste/premier-demarrage/premier-demarrage.sh \
+             /fullclear/poste/premier-demarrage/tang.conf /fullclear/poste/ansible/roles/base/tasks/main.yml /fullclear/poste/images/fond-ecran.png; do
+      grep -qx "$f" "$travail/$s.txt" || ko "$s : $f absent"
+    done
+    ok "$s : autoinstall.yaml, installer-poste.sh, premier démarrage, rôle et images présents"
+    grep -qE '^/fullclear/poste/(tests/|ansible/coffre\.yml|ansible/inventaire\.ini)' "$travail/$s.txt" \
+      && ko "$s : essais ou fichiers locaux dans l'ISO" || ok "$s : ni essais, ni coffre, ni inventaire dans l'ISO"
+    rm -rf "$travail/x-$s"; mkdir -p "$travail/x-$s"
+    xorriso -osirrox on -indev "$iso" -extract /fullclear "$travail/x-$s/fullclear" -extract /autoinstall.yaml "$travail/x-$s/autoinstall.yaml" >/dev/null 2>&1
+    cmp -s "$travail/x-$s/autoinstall.yaml" autoinstall.yaml && ok "$s : autoinstall.yaml identique à celui du dépôt" || ko "$s : autoinstall.yaml"
+    grep -q "TANG_THP=\"$THP_ESSAI\"" "$travail/x-$s/fullclear/poste/premier-demarrage/tang.conf" && ok "$s : empreinte Tang écrite" || ko "$s : tang.conf"
+    if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -e '\$6\$[A-Za-z0-9./]{8,}\$' -e 'ssh-(ed25519|rsa) AAAA' "$travail/x-$s" | grep -vE '/(installer-poste\.sh|coffre\.exemple\.yml|defaults/main\.yml)$' | grep -q .; then
+      ko "$s : secret trouvé dans l'ISO"
+    else ok "$s : aucun secret (clé privée, hachage de mot de passe, clé SSH réelle) dans l'ISO"; fi
+    xorriso -indev "$iso" -report_el_torito plain 2>/dev/null | grep -qiE "El Torito boot img|Boot record" && ok "$s : démarrage El Torito conservé" || ko "$s : démarrage"
+  done
+  (cd "$sortie" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS des deux ISO vérifié" || ko "SHA256SUMS"
+fi
+
+echo
+if [ "$echecs" -eq 0 ]; then echo "Essai ISO : tous les contrôles sont passés."; else echo "Essai ISO : $echecs contrôle(s) en échec."; fi
+exit "$echecs"

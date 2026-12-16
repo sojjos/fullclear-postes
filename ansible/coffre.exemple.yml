@@ -19,8 +19,8 @@ base_rustdesk_config: "A_REMPLACER"
 base_rustdesk_mot_de_passe: "A_REMPLACER"
 
 # Chiffrement du disque.
-# Phrase temporaire d'installation : la même que dans la copie locale d'autoinstall.yaml
-# (storage > layout > password). Ansible la supprime du disque une fois Clevis en place.
+# Phrase temporaire d'installation : celle d'autoinstall.yaml (storage > layout > password), publique
+# (« fullclear-installation-temporaire » pour les ISO Full Clear). Le rôle la supprime une fois Clevis en place.
 base_luks_phrase_installation: "A_REMPLACER"
 # Clé de secours (au moins 20 caractères, par exemple `openssl rand -base64 30`) : à taper si le
 # serveur Tang est injoignable. Une copie aussi dans le gestionnaire de mots de passe.

@@ -84,8 +84,9 @@ for f in "$travail"/sortie-*.txt; do sed -n '/== 1. Système/,$p' "$f" | grep -q
 if [ "$fuite" = 1 ]; then ko "aucun mot de passe dans la sortie"; else ok "aucun mot de passe dans la sortie d'Ansible ni de l'installateur"; fi
 if dans grep -qF -e "$LIAISON" -e "$FAUX" /var/log/fullclear-installation.log; then ko "aucun mot de passe dans le journal"; else ok "aucun mot de passe dans le journal"; fi
 echo "Script de diagnostic (mauvais mot de passe saisi)"
-printf '%s\n' "$FAUX" | dans script -qec "bash /root/poste/outils/diagnostic-annuaire.sh" /dev/null > "$travail/diag.txt" 2>&1 || true
+printf '%s\nalice\n' "$FAUX" | dans script -qec "bash /root/poste/outils/diagnostic-annuaire.sh" /dev/null > "$travail/diag.txt" 2>&1 || true
 grep -q "TLS accepté" "$travail/diag.txt" && grep -q "Liaison REFUSÉE" "$travail/diag.txt" && ok "diagnostic : TLS accepté, liaison refusée" || { ko "diagnostic"; tail -20 "$travail/diag.txt"; }
+grep -q "getent trouve alice" "$travail/diag.txt" && ok "diagnostic : employé précis trouvé" || { ko "diagnostic employé"; grep -A2 "Un employé" "$travail/diag.txt"; }
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai contrôles annuaire : tous les contrôles sont passés."; else echo "Essai contrôles annuaire : $echecs contrôle(s) en échec."; fi
