@@ -1,0 +1,6 @@
+# Full Clear (XFCE) : réglages système Full Clear en tête de XDG_CONFIG_DIRS, avant ceux de Xubuntu.
+# Lu par /etc/X11/Xsession (LightDM) après 60x11-common_xdg_path, avant 95dbus_update-activation-env.
+case ":${XDG_CONFIG_DIRS:-}:" in
+  *:/etc/xdg/xdg-fullclear:*) ;;
+  *) XDG_CONFIG_DIRS="/etc/xdg/xdg-fullclear${XDG_CONFIG_DIRS:+:$XDG_CONFIG_DIRS}"; export XDG_CONFIG_DIRS ;;
+esac

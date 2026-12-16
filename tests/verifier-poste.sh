@@ -2,6 +2,8 @@
 # Vérifie, à l'intérieur du conteneur d'essai, ce que le rôle « base » a posé.
 # Lancé par lancer-essais.sh. Sort en erreur au premier contrôle raté.
 set -uo pipefail
+# BUREAU=gnome (défaut) ou xfce : contrôles du bureau correspondants.
+BUREAU="${BUREAU:-gnome}"
 echecs=0
 ok()   { echo "  OK    $1"; }
 ko()   { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
@@ -25,24 +27,57 @@ test_ "PAM : mkhomedir à l'ouverture de session" grep -q pam_mkhomedir.so /etc/
 test_ "service sssd actif" systemctl is-active sssd
 fi
 
-echo "Bureau (dconf)"
-test_ "base dconf locale compilée" test -f /etc/dconf/db/local
-test_ "base dconf de l'écran de connexion compilée" test -f /etc/dconf/db/gdm
+echo "Bureau ($BUREAU)"
 id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
 en_testeur() { runuser -u testeur -- env HOME=/home/testeur "$@"; }
-test_ "fond d'écran imposé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri)\" = \"'file:///usr/share/fullclear/images/fond-ecran.png'\" ]"
-test_ "fond d'écran verrouillé" sh -c '[ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.background picture-uri)" = false ]'
-test_ "Alt+F2 désactivé et verrouillé" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.lockdown disable-command-line)" = true ] && [ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.lockdown disable-command-line)" = false ]'
-test_ "verrouillage d'écran imposé" sh -c '[ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.screensaver lock-enabled)" = false ]'
-test_ "délai d'inactivité 600 s" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.session idle-delay)" = "uint32 600" ]'
-test_ "raccourci Ctrl+Alt+T vidé (lu dans dconf)" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/settings-daemon/plugins/media-keys/terminal)\" = \"['']\" ]"
-test_ "favoris : Odoo et Google Drive (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q fullclear-odoo.desktop'
-test_ "verrous enregistrés (shell, media-keys)" sh -c 'dconf list-locks /org/gnome/ 2>/dev/null | grep -q favorite-apps || grep -q favorite-apps /etc/dconf/db/local.d/locks/00-fullclear'
-test_ "logo de l'écran de connexion" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /org/gnome/login-screen/logo)\" = \"'/usr/share/fullclear/images/logo-connexion.png'\" ]"
 test_ "raccourci Odoo valide" desktop-file-validate /usr/share/applications/fullclear-odoo.desktop
 test_ "raccourci Google Drive valide" desktop-file-validate /usr/share/applications/fullclear-google-drive.desktop
+if [ "$BUREAU" = gnome ]; then
+  test_ "base dconf locale compilée" test -f /etc/dconf/db/local
+  test_ "base dconf de l'écran de connexion compilée" test -f /etc/dconf/db/gdm
+  id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
+  en_testeur() { runuser -u testeur -- env HOME=/home/testeur "$@"; }
+  test_ "fond d'écran imposé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri)\" = \"'file:///usr/share/fullclear/images/fond-ecran.png'\" ]"
+  test_ "fond d'écran verrouillé" sh -c '[ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.background picture-uri)" = false ]'
+  test_ "Alt+F2 désactivé et verrouillé" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.lockdown disable-command-line)" = true ] && [ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.lockdown disable-command-line)" = false ]'
+  test_ "verrouillage d'écran imposé" sh -c '[ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.screensaver lock-enabled)" = false ]'
+  test_ "délai d'inactivité 600 s" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.session idle-delay)" = "uint32 600" ]'
+  test_ "raccourci Ctrl+Alt+T vidé (lu dans dconf)" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/settings-daemon/plugins/media-keys/terminal)\" = \"['']\" ]"
+  test_ "favoris : Odoo et Google Drive (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q fullclear-odoo.desktop'
+  test_ "verrous enregistrés (shell, media-keys)" sh -c 'dconf list-locks /org/gnome/ 2>/dev/null | grep -q favorite-apps || grep -q favorite-apps /etc/dconf/db/local.d/locks/00-fullclear'
+  test_ "logo de l'écran de connexion" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /org/gnome/login-screen/logo)\" = \"'/usr/share/fullclear/images/logo-connexion.png'\" ]"
+else
+  lightdm_conf="$(lightdm --show-config 2>&1)"
+  test_ "LightDM : saisie manuelle de l'identifiant" sh -c "printf '%s' \"\$1\" | grep -q 'greeter-show-manual-login=true'" _ "$lightdm_conf"
+  test_ "LightDM : liste des comptes masquée" sh -c "printf '%s' \"\$1\" | grep -q 'greeter-hide-users=true'" _ "$lightdm_conf"
+  test_ "LightDM : pas de session invité" sh -c "printf '%s' \"\$1\" | grep -q 'allow-guest=false'" _ "$lightdm_conf"
+  test_ "LightDM : réglages lus depuis 50-fullclear.conf" sh -c "printf '%s' \"\$1\" | grep -q '/etc/lightdm/lightdm.conf.d/50-fullclear.conf'" _ "$lightdm_conf"
+  test_ "greeter : fond Full Clear" grep -q "background=/usr/share/fullclear/images/fond-ecran.png" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf
+  test_ "PAM LightDM : passe par common-session" grep -q "^@include common-session" /etc/pam.d/lightdm
+  if [ "${SANS_SSSD:-0}" != 1 ]; then
+    test_ "PAM LightDM : mkhomedir actif (dossier créé à la 1re connexion)" grep -q pam_mkhomedir.so /etc/pam.d/common-session
+  fi
+  xdg="$(sh -c 'DESKTOP_SESSION=xubuntu; unset XDG_CONFIG_DIRS; . /etc/X11/Xsession.d/60x11-common_xdg_path; . /etc/X11/Xsession.d/61fullclear-xdg; echo "$XDG_CONFIG_DIRS"')"
+  test_ "XDG_CONFIG_DIRS : Full Clear en tête ($xdg)" sh -c "[ \"\${1%%:*}\" = /etc/xdg/xdg-fullclear ]" _ "$xdg"
+  rm -rf /home/testeur/Bureau /home/testeur/Desktop /home/testeur/.config/xfce4 /tmp/fond-apres.txt
+  en_testeur env XDG_CONFIG_DIRS="$xdg" dbus-run-session -- sh -c '
+    xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/image-path -s /tmp/fond-perso.png
+    /usr/local/bin/fullclear-session-xfce
+    xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/image-path > /tmp/fond-apres.txt' >/dev/null 2>&1
+  test_ "fond remis à chaque session (réglage personnel effacé)" grep -qx /usr/share/fullclear/images/fond-ecran.png /tmp/fond-apres.txt
+  sur_bureau() { for d in /home/testeur/Bureau /home/testeur/Desktop; do [ -x "$d/$1" ] && [ "$(stat -c %U "$d/$1")" = testeur ] && return 0; done; return 1; }
+  test_ "raccourci Odoo posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-odoo.desktop
+  test_ "raccourci Google Drive posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-google-drive.desktop
+  test_ "lancement automatique réservé à XFCE" grep -qx "OnlyShowIn=XFCE;" /etc/xdg/autostart/fullclear-session-xfce.desktop
+  test_ "kiosque : enregistrement de session réservé à sudo" grep -qx "SaveSession=%sudo" /etc/xdg/xfce4/kiosk/kioskrc
+  test_ "pas de dconf GNOME posé sous XFCE" test ! -e /etc/dconf/db/local.d/00-fullclear
+fi
 
 echo "Terminal"
+if [ -e /usr/bin/xfce4-terminal ]; then
+  test_ "xfce4-terminal réservé à root:sudo 0750" sh -c '[ "$(stat -c %U:%G:%a /usr/bin/xfce4-terminal)" = root:sudo:750 ]'
+  test_ "un employé ne peut pas lancer xfce4-terminal" sh -c '! runuser -u testeur -- /usr/bin/xfce4-terminal --version'
+fi
 test_ "xterm réservé à root:sudo 0750" sh -c '[ "$(stat -c %U:%G:%a /usr/bin/xterm)" = root:sudo:750 ]'
 test_ "un employé ne peut pas lancer xterm" sh -c '! runuser -u testeur -- /usr/bin/xterm -version'
 test_ "restriction conservée par dpkg" sh -c 'dpkg-statoverride --list /usr/bin/xterm | grep -Eq "root sudo 0?750"'

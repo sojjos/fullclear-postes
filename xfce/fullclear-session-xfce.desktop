@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Réglages Full Clear
+Comment=Fond d'écran et raccourcis Full Clear
+Exec=/usr/local/bin/fullclear-session-xfce
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

@@ -6,7 +6,7 @@
 #   IMAGE_UBUNTU  image de base (défaut public.ecr.aws/ubuntu/ubuntu:26.04, Docker Hub limite les téléchargements)
 #   CA_PROXY      certificat à faire confiance dans le conteneur (si un proxy HTTPS intercepte le trafic)
 #   CGROUP_HOTE   dossier cgroup v2 de l'hôte (défaut /sys/fs/cgroup ; /sys/fs/cgroup/unified sur un hôte hybride)
-#   IMAGE_UBUNTU_2404  image Ubuntu 24.04 : ajoute l'essai de installer-poste.sh sur 24.04
+#   IMAGE_UBUNTU_2404  image Ubuntu 24.04 : ajoute l'essai de installer-poste.sh sur Ubuntu 24.04 et sur Xubuntu 24.04
 #   IMAGE_LLDAP   image LLDAP (défaut ghcr.io/lldap/lldap:v0.6.4)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -111,6 +111,9 @@ tests/essai-lldap.sh
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   etape "16. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
+
+  etape "17. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
+  BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 fi
 
 printf '\nTous les essais ont réussi.\n'

@@ -36,6 +36,8 @@
   when:
     - base_rustdesk_appliquer_reglages | bool
     - base_rustdesk_capture_drm | bool
+    # XFCE tourne sous X11 : RustDesk capture l'écran sans le portail, la capture DRM ne sert pas.
+    - base_bureau_effectif == 'gnome'
   listen: Appliquer les réglages RustDesk
 
 - name: Reconstruire l'initramfs avec dracut

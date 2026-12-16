@@ -6,6 +6,7 @@
 # Options (après « bash -s -- ») :
 #   --sans-serveur        ne configure pas la connexion par l'annuaire (SSSD) ; à relancer plus tard
 #   --annuaire NOM        authentik (défaut) ou lldap
+#   --bureau NOM          gnome ou xfce (défaut : détecté ; XFCE si Xubuntu ou xfce4-session est installé)
 #   --ca FICHIER          autorité de certification interne de l'annuaire (fichier PEM sur ce PC)
 #   --coffre FICHIER      coffre Ansible chiffré : les secrets sont lus dedans au lieu d'être demandés
 #   --retirer-sudo NOM    retire ce compte local du groupe sudo (répétable ; rien n'est retiré sans cette option)
@@ -36,7 +37,7 @@ LDAP_HOTE="postes.fullclear.be"
 LDAP_PORT=636
 JOURNAL="/var/log/fullclear-installation.log"
 
-sans_serveur=0; annuaire="authentik"; ca=""; coffre=""; forcer=0
+sans_serveur=0; annuaire="authentik"; bureau="auto"; ca=""; coffre=""; forcer=0
 archive_url=""; archive_sha=""; retirer_sudo=()
 
 dire()   { printf '\n== %s\n' "$*"; }
@@ -54,12 +55,13 @@ echec_inattendu() {
 }
 set -E
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-aide()   { sed -n '2,24p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+aide()   { sed -n '2,25p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --sans-serveur) sans_serveur=1 ;;
     --annuaire) annuaire="${2:?}"; shift ;;
+    --bureau) bureau="${2:?}"; shift ;;
     --ca) ca="${2:?}"; shift ;;
     --coffre) coffre="${2:?}"; shift ;;
     --retirer-sudo) retirer_sudo+=("${2:?}"); shift ;;
@@ -72,6 +74,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$annuaire" in authentik|lldap) ;; *) arreter "--annuaire vaut authentik ou lldap" ;; esac
+case "$bureau" in auto|gnome|xfce) ;; *) arreter "--bureau vaut gnome ou xfce" ;; esac
 
 [ "$(id -u)" = 0 ] || arreter "lancer avec sudo : curl -fsSL ... | sudo bash"
 
@@ -214,7 +217,7 @@ trap - ERR
   FC_ADMIN_HACHE="$admin_hache" FC_CLE_SSH="$cle_ssh" \
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
-    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
+    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
     "${extra_ca[@]}" "${coffre_opts[@]}" <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
@@ -226,7 +229,9 @@ info "Membres du groupe sudo après : $(getent group sudo | cut -d: -f4)"
 if [ "$code" != 0 ]; then
   arreter "Ansible a échoué (code $code). Journal : $JOURNAL"
 fi
-info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages verrouillés, Terminal réservé au groupe sudo,"
+bureau_retenu="$(grep -o '"msg": "Bureau : [^"]*"' "$JOURNAL" | tail -1 | sed 's/.*Bureau : //; s/"$//' || true)"
+info "Bureau : ${bureau_retenu:-inconnu}"
+info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages du bureau, Terminal réservé au groupe sudo,"
 info "           mises à jour de sécurité automatiques, agent RustDesk, compte $ADMIN."
 [ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 7 jours." \
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."

@@ -42,11 +42,16 @@ docker run -d --name serveur-essai --network essai-postes -v "$travail/www:/www:
   python3 -m http.server 80 -d /www >/dev/null
 
 echo "Ubuntu « déjà installé » ($image) avec comptes existants"
+# BUREAU_ESSAI=xfce : image avec XFCE et LightDM (simulation de Xubuntu).
+bureau="${BUREAU_ESSAI:-gnome}"
+paquets=""
+[ "$bureau" = xfce ] && paquets="xfce4-session xfdesktop4 xfce4-panel xfce4-terminal xfconf lightdm lightdm-gtk-greeter xubuntu-default-settings xdg-user-dirs dbus dbus-x11"
 image_poste=fullclear/poste-essai
-if [ -n "${IMAGE_UBUNTU:-}" ]; then
-  image_poste=fullclear/poste-essai-variante
-  docker build -q -t "$image_poste" --build-arg IMAGE="$IMAGE_UBUNTU" -f tests/Dockerfile.poste-essai tests >/dev/null
+if [ -n "${IMAGE_UBUNTU:-}" ] || [ -n "$paquets" ]; then
+  image_poste="fullclear/poste-essai-variante-$bureau"
+  docker build -q -t "$image_poste" --build-arg IMAGE="$image" --build-arg PAQUETS="$paquets" -f tests/Dockerfile.poste-essai tests >/dev/null
 fi
+echo "  bureau simulé : $bureau"
 docker run -d --name poste-installe --hostname pc-existant --network essai-postes --privileged --cgroupns=host \
   -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" --tmpfs /run --tmpfs /run/lock "$image_poste" >/dev/null
 sleep 4
@@ -77,6 +82,7 @@ grep -q "Téléchargement : http://serveur-essai/archive/essai-v1.tar.gz" "$trav
   && ok "chemin par défaut : version figée, /etc/os-release réel lu sans écraser la version ($(dans sh -c '. /etc/os-release; echo $VERSION'))" \
   || { ko "chemin par défaut (version figée)"; grep -E "Télécharg|ARRÊT" "$travail/sortie-1.txt" || tail -5 "$travail/sortie-1.txt"; }
 if grep -q "failed=0" <(bilan 1); then ok "rôle appliqué ($(bilan 1))"; else ko "rôle appliqué"; tail -30 "$travail/sortie-1.txt"; fi
+grep -q "Bureau : $bureau (détecté)" "$travail/sortie-1.txt" && ok "bureau détecté : $bureau" || ko "bureau détecté : $bureau"
 grep -q "ne répond pas : mode sans serveur" "$travail/sortie-1.txt" && ok "serveur absent détecté, SSSD sauté" || ko "serveur absent détecté"
 grep -q "SAUTÉ    : connexion par l'annuaire" "$travail/sortie-1.txt" && ok "le bilan dit ce qui est sauté" || ko "le bilan dit ce qui est sauté"
 grep -q "Empreinte SHA256 vérifiée" "$travail/sortie-1.txt" && ok "empreinte de l'archive vérifiée" || ko "empreinte de l'archive vérifiée"
@@ -100,7 +106,7 @@ dans bash -c '! ls -d /run/fullclear-installation.* >/dev/null 2>&1' && ok "fich
 
 echo "Contrôles du poste (sans SSSD)"
 docker cp tests/verifier-poste.sh poste-installe:/root/verifier-poste.sh
-dans env SANS_SSSD=1 bash /root/verifier-poste.sh > "$travail/verif-1.txt" 2>&1 && ok "verifier-poste.sh (sans SSSD) : tout passe" || { ko "verifier-poste.sh (sans SSSD)"; grep ÉCHEC "$travail/verif-1.txt" || true; }
+dans env SANS_SSSD=1 BUREAU="$bureau" bash /root/verifier-poste.sh > "$travail/verif-1.txt" 2>&1 && ok "verifier-poste.sh (sans SSSD) : tout passe" || { ko "verifier-poste.sh (sans SSSD)"; grep ÉCHEC "$travail/verif-1.txt" || true; }
 
 echo "Archive modifiée : refus"
 installer "\n" "" 3 "0000000000000000000000000000000000000000000000000000000000000000" || true
@@ -119,7 +125,7 @@ installer "$LIAISON\n\n$CLE\n" "" 4 || true
 grep -q "répond : SSSD sera configuré" "$travail/sortie-4.txt" && ok "serveur détecté" || ko "serveur détecté"
 if grep -q "failed=0" <(bilan 4); then ok "SSSD ajouté ($(bilan 4))"; else ko "SSSD ajouté"; tail -30 "$travail/sortie-4.txt"; fi
 dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai LDAP : connexion, groupes, hors ligne 7 jours" || { ko "essai LDAP"; grep ÉCHEC "$travail/ldap.txt" || tail -15 "$travail/ldap.txt"; }
-dans bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
+dans env BUREAU="$bureau" bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
 dans id marie >/dev/null && ok "marie (compte local) existe toujours avec SSSD" || ko "marie existe avec SSSD"
 
 echo "Option --retirer-sudo"

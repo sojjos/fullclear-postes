@@ -4,6 +4,7 @@
     that:
       - ansible_facts.distribution == 'Ubuntu'
       - base_annuaire in base_annuaires
+      - base_bureau in ['auto', 'gnome', 'xfce']
     fail_msg: "Ce rôle est prévu pour Ubuntu Desktop 26.04 LTS ; base_annuaire vaut authentik ou lldap."
     quiet: true
 
@@ -24,7 +25,33 @@
   ansible.builtin.include_tasks: sssd.yml
   when: base_sssd | bool
 
-- name: Inclure dconf et Terminal
+- name: Repérer une session XFCE
+  ansible.builtin.stat:
+    path: /usr/share/xsessions/xfce.desktop
+  register: base_xfce_session
+
+- name: Repérer les paquets XFCE
+  ansible.builtin.command: dpkg-query -W -f=${db:Status-Status} xubuntu-desktop xfce4-session
+  register: base_xfce_paquets
+  changed_when: false
+  failed_when: false
+
+- name: Repérer LightDM
+  ansible.builtin.stat:
+    path: /usr/sbin/lightdm
+  register: base_lightdm
+
+- name: Choisir le bureau (GNOME ou XFCE)
+  ansible.builtin.set_fact:
+    base_bureau_effectif: >-
+      {{ base_bureau if base_bureau in ['gnome', 'xfce']
+         else ('xfce' if (base_xfce_session.stat.exists or 'installed' in base_xfce_paquets.stdout) else 'gnome') }}
+
+- name: Afficher le bureau retenu
+  ansible.builtin.debug:
+    msg: "Bureau : {{ base_bureau_effectif }}{{ ' (forcé)' if base_bureau in ['gnome', 'xfce'] else ' (détecté)' }}"
+
+- name: Inclure le bureau et le Terminal
   ansible.builtin.include_tasks: bureau.yml
 
 - name: Inclure les mises à jour de sécurité

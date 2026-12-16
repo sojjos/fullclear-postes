@@ -18,6 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/sojjos/fullclear-postes/main/instal
 
 Si `curl` n'est pas installé : `wget -qO- https://raw.githubusercontent.com/sojjos/fullclear-postes/main/installer-poste.sh | sudo bash`.
 Options après `bash -s --`, par exemple `... | sudo bash -s -- --sans-serveur` (liste : `--aide`).
+Le bureau est détecté (GNOME pour Ubuntu, XFCE pour Xubuntu) ; `--bureau gnome` ou `--bureau xfce` le force.
 
 Ce que fait `installer-poste.sh` :
 1. vérifie Ubuntu : 26.04 prévue ; **24.04 passe aussi** (essayé en conteneur : rôle, second passage sans changement,
@@ -64,7 +65,8 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `autoinstall.yaml` | installation automatique : disque chiffré (LUKS sous LVM), compte d'administration local `fcadmin`, SSH par clé, logo et fonds, raccourcis, agent RustDesk |
 | `installer-poste.sh` | une commande pour configurer un PC déjà installé (voir plus haut) |
 | `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
-| `dconf/` | réglages verrouillés du bureau et de l'écran de connexion |
+| `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
+| `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques limitées aux correctifs de sécurité |
 | `raccourcis/` | raccourcis Odoo et Google Drive |
 | `images/` | logo et fonds Full Clear (à fournir, voir `images/LISEZMOI.md`) |
@@ -132,7 +134,8 @@ scénario « PC volé » avec rotation des clés, rien sans Tang, clé de secour
 Puis `installer-poste.sh` sur un Ubuntu 26.04 « déjà installé » avec deux comptes existants (commande publique
 simulée par un serveur HTTP local : deux passages, le second sans changement, comptes et sudo préservés, empreinte
 fausse refusée, aucun secret sur le disque, SSSD ajouté au passage suivant, `--retirer-sudo`), la variante LLDAP contre
-la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'installateur sur Ubuntu 24.04.
+la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'installateur sur Ubuntu 24.04
+et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`).
 
 Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation complète (dont la disposition `lvm`
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
@@ -158,6 +161,43 @@ LLDAP : les attributs Unix ne sont pas créés d'office. Créer les attributs ut
 par les postes ([guide SSSD de LLDAP](https://github.com/lldap/lldap/blob/main/example_configs/pam/README.md)).
 Essayé ici avec la **vraie image LLDAP v0.6.4** en LDAPS avec une autorité interne : LLDAP renvoie bien
 `posixAccount` et `memberOf` ; connexion, dossier personnel, groupes, refus et hors ligne passent.
+
+## Xubuntu (XFCE et LightDM)
+
+Le rôle choisit le bureau : **XFCE** si `xubuntu-desktop` ou `xfce4-session` est installé, ou si
+`/usr/share/xsessions/xfce.desktop` existe ; sinon **GNOME**. `base_bureau: gnome|xfce` (ou `--bureau`) le force.
+Le bureau retenu est affiché par Ansible et dans le bilan de `installer-poste.sh`.
+
+| | GNOME (Ubuntu) | XFCE (Xubuntu) |
+|---|---|---|
+| écran de connexion | GDM (dconf) : liste masquée, logo, bannière | LightDM : `greeter-hide-users=true`, `greeter-show-manual-login=true`, `allow-guest=false` (`/etc/lightdm/lightdm.conf.d/50-fullclear.conf`) ; fond Full Clear dans lightdm-gtk-greeter |
+| fond d'écran | imposé et verrouillé (dconf) | valeur système Full Clear, **remise à chaque ouverture de session** |
+| raccourcis Odoo et Drive | menu et favoris | menu, et posés sur le bureau de chaque employé à l'ouverture de session (marqués sûrs) |
+| Terminal | réservé au groupe sudo (Ptyxis, gnome-terminal) | réservé au groupe sudo (xfce4-terminal) |
+| RustDesk | capture DRM (Wayland) | capture X11 classique, pas de capture DRM |
+
+**Saisie manuelle de l'identifiant** : c'est le point vital. Sans elle, LightDM ne montre que les comptes locaux et
+les comptes de l'annuaire ne peuvent pas se connecter. Le rôle vérifie avec `lightdm --show-config` que les trois
+réglages sont bien lus, et échoue sinon. `pam_mkhomedir` s'applique aussi sous LightDM (`/etc/pam.d/lightdm` inclut
+`common-session`).
+
+Comment le fond est imposé sous XFCE : `/etc/X11/Xsession.d/61fullclear-xdg` met `/etc/xdg/xdg-fullclear` en tête de
+`XDG_CONFIG_DIRS` (avant les réglages de Xubuntu) ; ce dossier contient le fond par défaut (`xfce4-desktop.xml`,
+écrans `monitor0` à `monitor3`, que xfdesktop recopie vers le vrai nom de l'écran). À chaque ouverture de session,
+`/usr/local/bin/fullclear-session-xfce` (lancé par `/etc/xdg/autostart`, seulement sous XFCE) efface les réglages
+personnels du fond et pose les raccourcis sur le bureau.
+
+Pourquoi pas un vrai verrou : l'attribut `locked` de xfconf ne prend pas effet (essayé avec xfconf 4.18.1 :
+`IsPropertyLocked` reste faux, l'employé peut écrire), et XFCE 4.18 ne lit plus les clés kiosque de xfdesktop et du
+panneau (vérifié dans les binaires : seul xfce4-session lit encore `SaveSession` et `Shutdown`). Un employé peut donc
+changer son fond pendant sa session ; il revient au fond Full Clear à la connexion suivante. Le kiosque garde
+seulement `SaveSession` pour le groupe sudo.
+
+Essayé en conteneur Xubuntu 24.04 (XFCE 4.18, LightDM, lightdm-gtk-greeter, xubuntu-default-settings) : détection,
+deux passages (le second sans changement), configuration LightDM lue, PAM, ordre de `XDG_CONFIG_DIRS`, fond remis
+après un changement personnel (xfconf réel), raccourcis posés pour un employé, Terminal refusé, SSSD et connexions.
+Non essayé : un vrai écran LightDM (saisie au clavier), l'affichage réel du fond (sous Xvfb, xfdesktop lit bien le
+fond Full Clear mais l'écran capturé reste noir), RustDesk sur un vrai X11.
 
 ## Chiffrement du disque
 
@@ -269,6 +309,9 @@ pour ce poste dans l'inventaire (`fc-poste-xxxxxx base_rustdesk_capture_drm=fals
 - **Terminal** : les binaires `ptyxis` (terminal par défaut d'Ubuntu 26.04), `gnome-terminal` et `xterm` sont réservés
   au groupe `sudo` (`dpkg-statoverride`, conservé aux mises à jour), Ctrl+Alt+T et Alt+F2 sont désactivés.
   C'est un frein, pas une barrière : un employé sans sudo ne peut de toute façon rien casser hors de son dossier.
+- **XFCE** : le fond n'est pas verrouillé, il est remis à chaque connexion (voir « Xubuntu »). « Exécuter un
+  programme » (Alt+F2, xfce4-appfinder) reste disponible : comme le Terminal, il ne donne pas plus de droits que le
+  compte de l'employé. Le verrouillage d'écran de Xubuntu (light-locker ou xfce4-screensaver) garde ses réglages d'origine.
 - **Droits SSSD** : sur Ubuntu 26.04, SSSD tourne sous l'utilisateur `sssd` ; ses fichiers sont donc `root:sssd 0640`
   (le service les remet ainsi à chaque démarrage). Sur 24.04, SSSD tourne en root et exige `root:root 0600`.
   Le rôle lit l'utilisateur du service et choisit. Les employés ne peuvent pas lire ces fichiers.

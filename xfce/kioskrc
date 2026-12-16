@@ -1,0 +1,5 @@
+# Full Clear (XFCE) : mode kiosque. Seules les clés lues par XFCE 4.18 sont mises (vérifié dans les binaires :
+# xfce4-session lit SaveSession ; xfdesktop et xfce4-panel ne lisent plus de clés kiosque).
+# Les employés ne peuvent pas enregistrer une session personnalisée ; le groupe sudo garde la main.
+[xfce4-session]
+SaveSession=%sudo

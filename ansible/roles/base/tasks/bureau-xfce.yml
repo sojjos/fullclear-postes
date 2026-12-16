@@ -1,0 +1,52 @@
+---
+# Bureau XFCE (Xubuntu) : fond et raccourcis par réglages système xfconf + script d'ouverture de session,
+# écran de connexion LightDM avec saisie manuelle de l'identifiant (indispensable pour l'annuaire).
+- name: Créer les dossiers XFCE et LightDM
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml
+    - /etc/xdg/xfce4/kiosk
+    - /etc/X11/Xsession.d
+    - /etc/xdg/autostart
+    - /etc/lightdm/lightdm.conf.d
+    - /usr/share/lightdm/lightdm-gtk-greeter.conf.d
+
+- name: Installer les réglages XFCE et LightDM
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - { src: xfce/xfce4-desktop.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml }
+    - { src: xfce/61fullclear-xdg, dest: /etc/X11/Xsession.d/61fullclear-xdg }
+    - { src: xfce/kioskrc, dest: /etc/xdg/xfce4/kiosk/kioskrc }
+    - { src: xfce/fullclear-session-xfce, dest: /usr/local/bin/fullclear-session-xfce, mode: "0755" }
+    - { src: xfce/fullclear-session-xfce.desktop, dest: /etc/xdg/autostart/fullclear-session-xfce.desktop }
+    - { src: lightdm/50-fullclear.conf, dest: /etc/lightdm/lightdm.conf.d/50-fullclear.conf }
+    - { src: lightdm/90-fullclear-greeter.conf, dest: /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf }
+  loop_control:
+    label: "{{ item.dest }}"
+
+# lightdm --show-config écrit la configuration fusionnée sur la sortie d'erreur.
+- name: Vérifier que LightDM lit la saisie manuelle et la liste masquée
+  ansible.builtin.command: lightdm --show-config
+  register: base_lightdm_config
+  changed_when: false
+  failed_when: >-
+    base_lightdm_config.rc != 0
+    or 'greeter-show-manual-login=true' not in (base_lightdm_config.stdout ~ base_lightdm_config.stderr)
+    or 'greeter-hide-users=true' not in (base_lightdm_config.stdout ~ base_lightdm_config.stderr)
+    or 'allow-guest=false' not in (base_lightdm_config.stdout ~ base_lightdm_config.stderr)
+  when: base_lightdm.stat.exists
+
+- name: Signaler l'absence de LightDM
+  ansible.builtin.debug:
+    msg: "LightDM n'est pas installé : réglages écrits, mais l'écran de connexion n'utilise pas LightDM."
+  when: not base_lightdm.stat.exists

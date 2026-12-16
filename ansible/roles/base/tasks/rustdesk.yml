@@ -61,10 +61,12 @@
 - name: Noter l'empreinte des réglages RustDesk
   when: base_rustdesk_appliquer_reglages | bool
   ansible.builtin.copy:
-    content: "{{ (base_rustdesk_config ~ '|' ~ base_rustdesk_mot_de_passe ~ '|drm=' ~ base_rustdesk_capture_drm) | hash('sha256') }}\n"
+    content: "{{ (base_rustdesk_config ~ '|' ~ base_rustdesk_mot_de_passe ~ '|drm=' ~ base_rustdesk_drm) | hash('sha256') }}\n"
     dest: /etc/fullclear/rustdesk-reglages.sha256
     owner: root
     group: root
     mode: "0600"
+  vars:
+    base_rustdesk_drm: "{{ base_rustdesk_capture_drm and base_bureau_effectif == 'gnome' }}"
   no_log: true
   notify: Appliquer les réglages RustDesk

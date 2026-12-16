@@ -9,6 +9,10 @@ base_racine: "{{ playbook_dir }}/.."
 # base_rustdesk_config:
 # base_rustdesk_mot_de_passe:
 
+# Bureau : auto (XFCE si xubuntu-desktop ou xfce4-session est installé, ou si /usr/share/xsessions/xfce.desktop
+# existe ; sinon GNOME), gnome ou xfce pour forcer.
+base_bureau: auto
+
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.
 base_sssd: true
@@ -71,6 +75,7 @@ base_rustdesk_appliquer_reglages: true
 
 # Terminaux réservés au groupe des administrateurs locaux (les employés ne peuvent pas les lancer).
 base_terminaux:
+  - /usr/bin/xfce4-terminal
   - /usr/bin/ptyxis
   - /usr/bin/gnome-terminal
   - /usr/bin/gnome-terminal.real
