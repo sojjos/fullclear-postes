@@ -26,8 +26,8 @@ principal() {
 
 # Version publiée : mise à jour par outils/publier-version.sh après chaque publication.
 DEPOT="sojjos/fullclear-postes"
-VERSION="94a1e9b30c52811991d107f9eec62faee66af79a"
-SHA256="4cb1b7a6e820d9b3a7a133d06daaf9c1c1a440312fa9d8972b5ce75d1c0feb74"
+VERSION_CONFIG="A_PUBLIER"
+SHA256="A_PUBLIER"
 # Clé SSH publique de l'administrateur. VALEUR D'EXEMPLE : la remplacer par la vraie clé publique
 # (une clé publique n'est pas un secret). Tant qu'elle est d'exemple, le script la demande.
 CLE_SSH_ADMIN="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
@@ -41,7 +41,19 @@ archive_url=""; archive_sha=""; retirer_sudo=()
 
 dire()   { printf '\n== %s\n' "$*"; }
 info()   { printf '   %s\n' "$*"; }
-arreter() { printf '\nARRÊT : %s\n' "$*"; exit 1; }
+# Code 3 : arrêt voulu, déjà expliqué par arreter (le piège ERR ne répète pas de message).
+arreter() { printf '\nARRÊT : %s\n' "$*"; exit 3; }
+# Tout échec inattendu affiche la ligne et la commande, au lieu de s'arrêter en silence.
+# (Sur la sortie normale : la sortie d'erreur peut se perdre quand sudo ferme son terminal.)
+echec_inattendu() {
+  local code=$? ligne="$1" commande="$2"
+  [ "$code" = 3 ] && exit 3
+  printf '\nARRÊT : échec inattendu (code %s) à la ligne %s : %s\n' "$code" "$ligne" "$commande"
+  printf 'Rien n'"'"'a été appliqué après cette ligne. Relancer la commande, ou transmettre ce message.\n'
+  exit "$code"
+}
+set -E
+trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
 aide()   { sed -n '2,24p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
 
 while [ $# -gt 0 ]; do
@@ -81,17 +93,17 @@ lire() {
 lire_mot_de_passe_nouveau() {
   local a b
   while true; do
-    a="$(lire_secret "$1 : ")" || exit 1
-    b="$(lire_secret "Confirmer : ")" || exit 1
+    a="$(lire_secret "$1 : ")" || exit 3
+    b="$(lire_secret "Confirmer : ")" || exit 3
     if [ -n "$a" ] && [ "$a" = "$b" ]; then printf '%s' "$a"; return; fi
     printf 'Vide ou différent, recommencer.\n' >/dev/tty
   done
 }
 
 dire "1. Système"
-# Lu dans un sous-shell : /etc/os-release définit VERSION, qui écraserait la version publiée.
-os_nom="$(. /etc/os-release; printf %s "${PRETTY_NAME:-}")"
-os_cle="$(. /etc/os-release; printf %s "${ID:-}:${VERSION_ID:-}")"
+# os-release est lu dans un sous-shell : ses variables (VERSION, ID...) n'écrasent pas celles du script.
+os_nom="$(. /etc/os-release && printf '%s' "${PRETTY_NAME:-inconnu}")"
+os_cle="$(. /etc/os-release && printf '%s:%s' "${ID:-}" "${VERSION_ID:-}")"
 info "$os_nom"
 case "$os_cle" in
   ubuntu:26.04) info "Version prévue." ;;
@@ -104,6 +116,8 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq </dev/null
 apt-get install -y -qq ansible-core curl ca-certificates openssl </dev/null >/dev/null
 info "$(ansible --version | head -1)"
+# La suite appelle /usr/bin/curl (paquet apt) : sur certains postes, « curl » est un snap qui affiche un avertissement.
+[ -x /usr/bin/curl ] || arreter "/usr/bin/curl absent après l'installation par apt"
 
 dire "3. Configuration Full Clear"
 travail="$(mktemp -d /run/fullclear-installation.XXXXXX)"
@@ -114,13 +128,13 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && [ -f "$(dirname
 fi
 if [ -n "$archive_url" ] || [ -z "$source_locale" ]; then
   if [ -z "$archive_url" ]; then
-    [ "$VERSION" != "A_PUBLIER" ] || arreter "aucune version publiée dans ce script (voir outils/publier-version.sh)"
-    archive_url="https://github.com/$DEPOT/archive/$VERSION.tar.gz"
+    [ "$VERSION_CONFIG" != "A_PUBLIER" ] || arreter "aucune version publiée dans ce script (voir outils/publier-version.sh)"
+    archive_url="https://github.com/$DEPOT/archive/$VERSION_CONFIG.tar.gz"
     archive_sha="$SHA256"
   fi
   [ -n "$archive_sha" ] || arreter "--archive demande aussi --sha256"
   info "Téléchargement : $archive_url"
-  curl -fsSL -o "$travail/config.tar.gz" "$archive_url" </dev/null
+  /usr/bin/curl -fsSL -o "$travail/config.tar.gz" "$archive_url" </dev/null
   echo "$archive_sha  $travail/config.tar.gz" | sha256sum -c --quiet - \
     || arreter "empreinte SHA256 de l'archive incorrecte : rien n'est appliqué"
   info "Empreinte SHA256 vérifiée."
@@ -194,6 +208,7 @@ touch "$JOURNAL" && chmod 600 "$JOURNAL"
 coffre_opts=()
 [ -z "$coffre" ] || coffre_opts=(-e "@$(readlink -f "$coffre")" --ask-vault-pass)
 set +e
+trap - ERR
 ( cd "$racine/ansible" && \
   FC_LIAISON="$liaison" FC_RUSTDESK_CONFIG="$rustdesk_config" FC_RUSTDESK_MDP="$rustdesk_mdp" \
   FC_ADMIN_HACHE="$admin_hache" FC_CLE_SSH="$cle_ssh" \
@@ -203,6 +218,7 @@ set +e
     "${extra_ca[@]}" "${coffre_opts[@]}" <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
+trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
 unset liaison rustdesk_config rustdesk_mdp admin_hache
 
 dire "8. Bilan"

@@ -50,8 +50,8 @@ Attention : si un compte local porte le même nom qu'un compte de l'annuaire, c'
 **Publication** (ce dossier est la racine du dépôt public `sojjos/fullclear-postes`) :
 1. pousser le contenu sur GitHub (commit ou tag, par exemple `v1`) ;
 2. `outils/publier-version.sh v1` : télécharge l'archive de cette version, calcule son SHA256 et l'écrit dans
-   `installer-poste.sh` (`VERSION=`, `SHA256=`) ; commiter et pousser ce changement sur `main`.
-   Tant que `VERSION="A_PUBLIER"`, le script refuse de télécharger ;
+   `installer-poste.sh` (`VERSION_CONFIG=`, `SHA256=`) ; commiter et pousser ce changement sur `main`.
+   Tant que `VERSION_CONFIG="A_PUBLIER"`, le script refuse de télécharger ;
 3. pour servir plus tard l'archive depuis le VPS : la copier sur le VPS et lancer
    `... | sudo bash -s -- --archive https://<vps>/fullclear-postes-v1.tar.gz --sha256 <empreinte>`.
 GitHub a déjà changé une fois l'empreinte de ses archives (2023) avant de revenir en arrière : si l'empreinte ne

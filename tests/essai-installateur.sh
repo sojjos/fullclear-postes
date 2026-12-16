@@ -25,6 +25,17 @@ tar -C "$racine" --exclude=./tests --exclude='./ansible/inventaire.ini' --exclud
 tar -C "$travail/src" -czf "$travail/www/fullclear-postes-essai.tar.gz" fullclear-postes-essai
 cp "$racine/installer-poste.sh" "$travail/www/"
 sha="$(sha256sum "$travail/www/fullclear-postes-essai.tar.gz" | cut -d' ' -f1)"
+# Chemin par défaut, comme après outils/publier-version.sh : version et empreinte figées dans le script,
+# archive à l'adresse GitHub (ici réécrite vers le serveur local).
+mkdir -p "$travail/www/archive" && cp "$travail/www/fullclear-postes-essai.tar.gz" "$travail/www/archive/essai-v1.tar.gz"
+publier() {
+  sed -e 's#https://github.com/$DEPOT/archive/#http://serveur-essai/archive/#' \
+      -e "s/^VERSION_CONFIG=\".*\"$/VERSION_CONFIG=\"$1\"/" -e "s/^SHA256=\".*\"$/SHA256=\"$sha\"/" \
+      "$racine/installer-poste.sh" > "$travail/www/$2"
+  grep -q "http://serveur-essai/archive/" "$travail/www/$2" || { echo "réécriture de l'adresse impossible"; exit 1; }
+}
+publier essai-v1 installer-publie.sh
+publier version-absente installer-casse.sh
 docker network inspect essai-postes >/dev/null 2>&1 || docker network create essai-postes >/dev/null
 docker rm -f serveur-essai poste-installe >/dev/null 2>&1 || true
 docker run -d --name serveur-essai --network essai-postes -v "$travail/www:/www:ro" fullclear/poste-essai \
@@ -55,10 +66,16 @@ installer() {
     "curl -fsSL http://serveur-essai/installer-poste.sh | sudo bash -s -- --archive http://serveur-essai/fullclear-postes-essai.tar.gz --sha256 ${4:-$sha} $opts" \
     /dev/null > "$travail/sortie-$n.txt" 2>&1
 }
+installer_publie() {
+  printf '%b' "$1" | dans script -qec "curl -fsSL http://serveur-essai/$2 | sudo bash" /dev/null > "$travail/sortie-$3.txt" 2>&1
+}
 bilan() { grep -E 'localhost +: ok=' "$travail/sortie-$1.txt" | tail -1 | tr -s ' '; }
 
 echo "1er passage : pas de serveur d'annuaire (détecté), compte fcadmin créé"
-installer "\n$ADMIN_MDP\n$ADMIN_MDP\n$CLE\n" "" 1 || true
+installer_publie "\n$ADMIN_MDP\n$ADMIN_MDP\n$CLE\n" installer-publie.sh 1 || true
+grep -q "Téléchargement : http://serveur-essai/archive/essai-v1.tar.gz" "$travail/sortie-1.txt" \
+  && ok "chemin par défaut : version figée, /etc/os-release réel lu sans écraser la version ($(dans sh -c '. /etc/os-release; echo $VERSION'))" \
+  || { ko "chemin par défaut (version figée)"; grep -E "Télécharg|ARRÊT" "$travail/sortie-1.txt" || tail -5 "$travail/sortie-1.txt"; }
 if grep -q "failed=0" <(bilan 1); then ok "rôle appliqué ($(bilan 1))"; else ko "rôle appliqué"; tail -30 "$travail/sortie-1.txt"; fi
 grep -q "ne répond pas : mode sans serveur" "$travail/sortie-1.txt" && ok "serveur absent détecté, SSSD sauté" || ko "serveur absent détecté"
 grep -q "SAUTÉ    : connexion par l'annuaire" "$travail/sortie-1.txt" && ok "le bilan dit ce qui est sauté" || ko "le bilan dit ce qui est sauté"
@@ -88,6 +105,12 @@ dans env SANS_SSSD=1 bash /root/verifier-poste.sh > "$travail/verif-1.txt" 2>&1 
 echo "Archive modifiée : refus"
 installer "\n" "" 3 "0000000000000000000000000000000000000000000000000000000000000000" || true
 grep -q "empreinte SHA256 de l'archive incorrecte" "$travail/sortie-3.txt" && ok "empreinte fausse : rien n'est appliqué" || { ko "empreinte fausse refusée"; tail -5 "$travail/sortie-3.txt"; }
+
+echo "Échec de téléchargement : message clair, pas d'arrêt silencieux"
+installer_publie "\n" installer-casse.sh 7 || true
+if grep -q "ARRÊT : échec inattendu (code [0-9]*) à la ligne [0-9]* : /usr/bin/curl" "$travail/sortie-7.txt"; then
+  ok "message clair avec la ligne et la commande ($(grep -o 'à la ligne [0-9]*' "$travail/sortie-7.txt" | head -1))"
+else ko "message clair en cas d'échec"; tail -5 "$travail/sortie-7.txt"; fi
 
 echo "3e passage : l'annuaire répond (essai OpenLDAP imitant authentik), SSSD ajouté"
 docker cp tests/essai-ldap.sh poste-installe:/root/essai-ldap.sh
