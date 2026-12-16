@@ -1,0 +1,82 @@
+---
+# Google Chrome depuis le dépôt officiel de Google (pas de snap), sur GNOME et XFCE.
+# On écrit la clé et la source exactement là où le paquet Chrome les écrit lui-même
+# (/usr/share/keyrings/google-chrome.gpg, /etc/apt/sources.list.d/google-chrome.sources) : pas de doublon,
+# et chaque mise à jour de Chrome rafraîchit la clé (nouvelles sous-clés de signature).
+- name: Installer les outils de vérification de clé
+  ansible.builtin.apt:
+    name:
+      - gpg
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Chercher la clé du dépôt Google
+  ansible.builtin.stat:
+    path: /usr/share/keyrings/google-chrome.gpg
+  register: base_chrome_cle
+
+- name: Installer la clé du dépôt Google (empreinte vérifiée)
+  when: not base_chrome_cle.stat.exists
+  block:
+    - name: Télécharger la clé de signature de Google
+      ansible.builtin.get_url:
+        url: "{{ base_chrome_cle_url }}"
+        dest: /run/fullclear-google.asc
+        mode: "0644"
+
+    - name: Lire l'empreinte de la clé téléchargée
+      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-google.asc
+      register: base_chrome_cle_infos
+      changed_when: false
+
+    - name: Vérifier l'empreinte principale de la clé
+      ansible.builtin.assert:
+        that:
+          - ('fpr:::::::::' ~ base_chrome_cle_empreinte ~ ':') in base_chrome_cle_infos.stdout
+        fail_msg: "La clé téléchargée n'a pas l'empreinte attendue ({{ base_chrome_cle_empreinte }}) : rien n'est installé."
+        quiet: true
+
+    - name: Écrire la clé au format apt
+      ansible.builtin.command: gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg /run/fullclear-google.asc
+      changed_when: true
+  always:
+    - name: Effacer la clé téléchargée
+      ansible.builtin.file:
+        path: /run/fullclear-google.asc
+        state: absent
+
+- name: Droits de la clé du dépôt Google
+  ansible.builtin.file:
+    path: /usr/share/keyrings/google-chrome.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+# Contenu identique à celui que le paquet Chrome écrit (postinst) : il le réécrit à chaque mise à jour.
+- name: Déclarer le dépôt Google Chrome
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/google-chrome.sources
+    content: |
+      ### THIS FILE IS AUTOMATICALLY CONFIGURED ###
+      # Changes to this file will not be preserved.
+      # This file will not be recreated if removed.
+      X-Repolib-Name: Google Chrome
+      Types: deb
+      URIs: https://dl.google.com/linux/chrome-stable/deb/
+      Suites: stable
+      Components: main
+      Architectures: amd64
+      Signed-By: /usr/share/keyrings/google-chrome.gpg
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  register: base_chrome_source
+
+- name: Installer Google Chrome
+  ansible.builtin.apt:
+    name: google-chrome-stable
+    state: present
+    update_cache: true

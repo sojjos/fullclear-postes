@@ -1,11 +1,13 @@
 // Postes Full Clear : mises à jour automatiques limitées aux correctifs de sécurité.
 // Ce fichier remplace /etc/apt/apt.conf.d/50unattended-upgrades fourni par Ubuntu.
 // Les autres mises à jour (non sécurité) se font à la main, avec Ansible.
+// Exception : Google Chrome, mis à jour automatiquement depuis le dépôt de Google (sécurité du navigateur).
 
 Unattended-Upgrade::Allowed-Origins {
 	"${distro_id}:${distro_codename}-security";
 	"${distro_id}ESMApps:${distro_codename}-apps-security";
 	"${distro_id}ESM:${distro_codename}-infra-security";
+	"Google LLC:stable";
 };
 
 Unattended-Upgrade::Package-Blacklist {

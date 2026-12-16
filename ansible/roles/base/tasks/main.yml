@@ -54,6 +54,12 @@
 - name: Inclure le bureau et le Terminal
   ansible.builtin.include_tasks: bureau.yml
 
+- name: Inclure Google Chrome
+  ansible.builtin.include_tasks: logiciels.yml
+  when:
+    - base_chrome | bool
+    - ansible_facts.architecture == 'x86_64'
+
 - name: Inclure les mises à jour de sécurité
   ansible.builtin.include_tasks: mises-a-jour.yml
 
