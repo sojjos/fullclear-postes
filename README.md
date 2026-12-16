@@ -99,7 +99,7 @@ L'installateur demande une confirmation avant d'effacer le disque : on la garde 
 
 1. **Serveur prêt** : annuaire joignable en LDAPS sur `postes.fullclear.be:636` (certificat au nom
    `postes.fullclear.be`), compte de liaison `liaison-postes`, groupes `employes` et `administrateurs`, serveur RustDesk.
-   **Tang sur le VPS**, en HTTPS : `https://postes.fullclear.be/tang` ; recopier son empreinte (`tang-show-keys`)
+   **Tang sur le VPS**, en HTTPS : `https://tang.fullclear.be` ; recopier son empreinte (`tang-show-keys`)
    dans `base_tang_serveurs`.
    **Postes branchés en Ethernet** : le disque se déverrouille au démarrage par le réseau filaire seulement.
 2. **Installer chaque PC** : démarrer sur la clé (touche du menu de démarrage), confirmer l'effacement.

@@ -91,7 +91,7 @@ base_luks_peripherique: ""
 # L'empreinte « thp » se lit sur le serveur avec `tang-show-keys`. VALEUR D'EXEMPLE pour thp.
 # Variante sans VPS : petite machine du bureau (rôle « tang », playbook tang.yml), voir README.md.
 base_tang_serveurs:
-  - url: "https://postes.fullclear.be/tang"
+  - url: "https://tang.fullclear.be"
     thp: "EMPREINTE_A_REMPLACER"
 # Nombre de « morceaux » nécessaires pour ouvrir le disque (règle sss de Clevis) :
 # 1 = un seul Tang suffit (avec 2 Tang au bureau : l'un peut tomber en panne).
