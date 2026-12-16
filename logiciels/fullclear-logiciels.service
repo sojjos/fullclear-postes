@@ -1,0 +1,10 @@
+[Unit]
+Description=Full Clear : mise à jour des applications ArtCraft
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fullclear-logiciels
+Nice=10
+IOSchedulingClass=idle

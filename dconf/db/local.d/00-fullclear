@@ -27,7 +27,7 @@ user-administration-disabled=true
 terminal=['']
 
 [org/gnome/shell]
-favorite-apps=['firefox_firefox.desktop', 'fullclear-odoo.desktop', 'fullclear-google-drive.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-writer.desktop']
+favorite-apps=['firefox_firefox.desktop', 'fullclear-odoo.desktop', 'fullclear-google-drive.desktop', 'fullclear-assistant-ia.desktop', 'org.gnome.Nautilus.desktop', 'libreoffice-writer.desktop']
 # Pas d'installation d'extensions GNOME par les employés.
 allow-extension-installation=false
 

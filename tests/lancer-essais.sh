@@ -8,6 +8,7 @@
 #   CGROUP_HOTE   dossier cgroup v2 de l'hôte (défaut /sys/fs/cgroup ; /sys/fs/cgroup/unified sur un hôte hybride)
 #   IMAGE_UBUNTU_2404  image Ubuntu 24.04 : ajoute l'essai de installer-poste.sh sur Ubuntu 24.04 et sur Xubuntu 24.04
 #   IMAGE_LLDAP   image LLDAP (défaut ghcr.io/lldap/lldap:v0.6.4)
+#   ARTCRAFT_REEL=1  ajoute à l'étape 17 l'installation des vraies releases ArtCraft depuis GitHub (environ 724 Mo)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 racine="$PWD"
@@ -111,15 +112,24 @@ tests/essai-lldap.sh
 etape "16. Contrôles de l'annuaire : certificat absent ou autre, clé dans --ca, DER, mauvais mot de passe"
 tests/essai-controles-annuaire.sh
 
+etape "17. Applications ArtCraft : faux GitHub local (installation, mises à jour, refus, retrait)${ARTCRAFT_REEL:+, puis vraies releases}"
+tests/essai-artcraft.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
-  etape "17. installer-poste.sh sur Ubuntu 24.04"
+  etape "18. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 
-  etape "18. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
+  etape "19. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
   BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 
-  etape "19. Contrôles de l'annuaire sur Ubuntu 24.04"
+  etape "20. Contrôles de l'annuaire sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-controles-annuaire.sh
+
+  etape "21. Applications ArtCraft sur Ubuntu 24.04"
+  ARTCRAFT_REEL=0 IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-artcraft.sh
+
+  etape "22. Applications ArtCraft sur Xubuntu 24.04"
+  ARTCRAFT_REEL=0 BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-artcraft.sh
 fi
 
 printf '\nTous les essais ont réussi.\n'

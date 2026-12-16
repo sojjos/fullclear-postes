@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Assistant IA Full Clear
+Comment=Ouvrir l'assistant IA Full Clear dans le navigateur
+Exec=xdg-open https://chat.fullclear.be
+Icon=/usr/share/fullclear/images/icone-assistant-ia.png
+Terminal=false
+Categories=Office;Network;

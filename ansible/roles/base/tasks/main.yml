@@ -55,10 +55,14 @@
   ansible.builtin.include_tasks: bureau.yml
 
 - name: Inclure Google Chrome
-  ansible.builtin.include_tasks: logiciels.yml
+  ansible.builtin.include_tasks: chrome.yml
   when:
     - base_chrome | bool
     - ansible_facts.architecture == 'x86_64'
+
+- name: Inclure les applications ArtCraft
+  ansible.builtin.include_tasks: artcraft.yml
+  when: ansible_facts.architecture == 'x86_64'
 
 - name: Inclure les mises à jour de sécurité
   ansible.builtin.include_tasks: mises-a-jour.yml

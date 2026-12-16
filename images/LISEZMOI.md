@@ -11,5 +11,6 @@ Générées par `outils/generer-images.sh` à partir du logo (`marque/logo-blanc
 | `logo-connexion.png` | logo de l'écran de connexion GDM (blanc, fond transparent) | 225 x 120 |
 | `icone-odoo.png` | icône du raccourci Odoo : icône générique Full Clear (pas le logo d'Odoo) | 256 x 256 |
 | `icone-google-drive.png` | icône du raccourci Google Drive : icône générique Full Clear (pas le logo de Google) | 256 x 256 |
+| `icone-assistant-ia.png` | icône du raccourci Assistant IA Full Clear (bulle de dialogue) | 256 x 256 |
 
 Sur le poste, ils sont copiés dans `/usr/share/fullclear/images/`.

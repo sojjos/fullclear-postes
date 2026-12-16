@@ -32,6 +32,7 @@ id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
 en_testeur() { runuser -u testeur -- env HOME=/home/testeur "$@"; }
 test_ "raccourci Odoo valide" desktop-file-validate /usr/share/applications/fullclear-odoo.desktop
 test_ "raccourci Google Drive valide" desktop-file-validate /usr/share/applications/fullclear-google-drive.desktop
+test_ "raccourci Assistant IA valide (chat.fullclear.be)" sh -c 'desktop-file-validate /usr/share/applications/fullclear-assistant-ia.desktop && grep -q "^Exec=xdg-open https://chat.fullclear.be$" /usr/share/applications/fullclear-assistant-ia.desktop'
 if [ "$BUREAU" = gnome ]; then
   test_ "base dconf locale compilée" test -f /etc/dconf/db/local
   test_ "base dconf de l'écran de connexion compilée" test -f /etc/dconf/db/gdm
@@ -43,7 +44,7 @@ if [ "$BUREAU" = gnome ]; then
   test_ "verrouillage d'écran imposé" sh -c '[ "$(runuser -u testeur -- gsettings writable org.gnome.desktop.screensaver lock-enabled)" = false ]'
   test_ "délai d'inactivité 600 s" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.session idle-delay)" = "uint32 600" ]'
   test_ "raccourci Ctrl+Alt+T vidé (lu dans dconf)" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/settings-daemon/plugins/media-keys/terminal)\" = \"['']\" ]"
-  test_ "favoris : Odoo et Google Drive (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q fullclear-odoo.desktop'
+  test_ "favoris : Odoo, Google Drive et Assistant IA (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q "fullclear-odoo.desktop.*fullclear-google-drive.desktop.*fullclear-assistant-ia.desktop"'
   test_ "verrous enregistrés (shell, media-keys)" sh -c 'dconf list-locks /org/gnome/ 2>/dev/null | grep -q favorite-apps || grep -q favorite-apps /etc/dconf/db/local.d/locks/00-fullclear'
   test_ "logo de l'écran de connexion" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /org/gnome/login-screen/logo)\" = \"'/usr/share/fullclear/images/logo-connexion.png'\" ]"
 else
@@ -68,6 +69,7 @@ else
   sur_bureau() { for d in /home/testeur/Bureau /home/testeur/Desktop; do [ -x "$d/$1" ] && [ "$(stat -c %U "$d/$1")" = testeur ] && return 0; done; return 1; }
   test_ "raccourci Odoo posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-odoo.desktop
   test_ "raccourci Google Drive posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-google-drive.desktop
+  test_ "raccourci Assistant IA posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-assistant-ia.desktop
   test_ "lancement automatique réservé à XFCE" grep -qx "OnlyShowIn=XFCE;" /etc/xdg/autostart/fullclear-session-xfce.desktop
   test_ "kiosque : enregistrement de session réservé à sudo" grep -qx "SaveSession=%sudo" /etc/xdg/xfce4/kiosk/kioskrc
   test_ "pas de dconf GNOME posé sous XFCE" test ! -e /etc/dconf/db/local.d/00-fullclear
@@ -101,11 +103,11 @@ test_ "apt connaît Chrome depuis le dépôt de Google" sh -c 'apt-cache policy 
 echo "Images Full Clear"
 taille_png() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
 verif_png() { [ "$(taille_png "$1")" = "$2" ]; }
-for f in fond-ecran:3840x2160 fond-verrouillage:3840x2160 icone-odoo:256x256 icone-google-drive:256x256; do
+for f in fond-ecran:3840x2160 fond-verrouillage:3840x2160 icone-odoo:256x256 icone-google-drive:256x256 icone-assistant-ia:256x256; do
   test_ "${f%%:*}.png : PNG ${f##*:}" verif_png "/usr/share/fullclear/images/${f%%:*}.png" "${f##*:}"
 done
 test_ "logo de connexion présent (PNG)" sh -c 'head -c 4 /usr/share/fullclear/images/logo-connexion.png | grep -q PNG'
-for d in /usr/share/applications/fullclear-odoo.desktop /usr/share/applications/fullclear-google-drive.desktop; do
+for d in /usr/share/applications/fullclear-odoo.desktop /usr/share/applications/fullclear-google-drive.desktop /usr/share/applications/fullclear-assistant-ia.desktop; do
   test_ "icône de $(basename $d .desktop) présente" sh -c "test -s \"\$(sed -n 's/^Icon=//p' $d)\""
 done
 if [ "$BUREAU" = gnome ]; then

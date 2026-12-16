@@ -1,13 +1,13 @@
 #!/bin/sh
 # Full Clear (XFCE) : lancé à chaque ouverture de session (/etc/xdg/autostart/fullclear-session-xfce.desktop).
 # 1. Remet le fond d'écran Full Clear : efface les réglages personnels du fond (retour aux valeurs système).
-# 2. Pose les raccourcis Odoo et Google Drive sur le bureau de l'utilisateur, et les marque comme sûrs.
+# 2. Pose les raccourcis Odoo, Google Drive et Assistant IA sur le bureau de l'utilisateur, et les marque comme sûrs.
 xfconf-query -c xfce4-desktop -p /backdrop -r -R 2>/dev/null || true
 
 bureau="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$bureau" ] && [ "$bureau" != "$HOME" ] || bureau="$HOME/Bureau"
 mkdir -p "$bureau"
-for f in fullclear-odoo.desktop fullclear-google-drive.desktop; do
+for f in fullclear-odoo.desktop fullclear-google-drive.desktop fullclear-assistant-ia.desktop; do
   [ -f "/usr/share/applications/$f" ] || continue
   cp -f "/usr/share/applications/$f" "$bureau/$f"
   chmod 755 "$bureau/$f"

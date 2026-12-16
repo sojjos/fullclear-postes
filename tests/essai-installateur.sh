@@ -68,11 +68,11 @@ dans bash -c 'apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive
 installer() {
   local reponses="$1" opts="$2" n="$3"
   printf '%b' "$reponses" | dans script -qec \
-    "curl -fsSL http://serveur-essai/installer-poste.sh | sudo bash -s -- --archive http://serveur-essai/fullclear-postes-essai.tar.gz --sha256 ${4:-$sha} $opts" \
+    "curl -fsSL http://serveur-essai/installer-poste.sh | sudo bash -s -- --sans-artcraft --archive http://serveur-essai/fullclear-postes-essai.tar.gz --sha256 ${4:-$sha} $opts" \
     /dev/null > "$travail/sortie-$n.txt" 2>&1
 }
 installer_publie() {
-  printf '%b' "$1" | dans script -qec "curl -fsSL http://serveur-essai/$2 | sudo bash" /dev/null > "$travail/sortie-$3.txt" 2>&1
+  printf '%b' "$1" | dans script -qec "curl -fsSL http://serveur-essai/$2 | sudo bash -s -- --sans-artcraft" /dev/null > "$travail/sortie-$3.txt" 2>&1
 }
 bilan() { grep -E 'localhost +: ok=' "$travail/sortie-$1.txt" | tail -1 | tr -s ' '; }
 
