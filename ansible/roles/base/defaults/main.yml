@@ -20,6 +20,17 @@ base_chrome: true
 base_chrome_cle_url: "https://dl.google.com/linux/linux_signing_key.pub"
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
+# Applications ArtCraft (libres, MIT ou Apache-2.0) : .deb de la dernière release GitHub, empreinte vérifiée
+# contre SHA256SUMS.txt, mises à jour chaque semaine (timer fullclear-logiciels, journal /var/log/fullclear-logiciels.log).
+# false : tout est retiré (paquets, timer, script).
+base_logiciels_artcraft: true
+base_artcraft_source: "https://github.com/storytold"
+base_artcraft_applications:
+  - pdfcraft
+  - vectorcraft
+  - lightcraft
+  - designcraft
+
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.
 base_sssd: true

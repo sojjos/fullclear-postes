@@ -80,9 +80,10 @@ autoinstall:
     # Logo et fonds d'écran.
     - mkdir -p /target/usr/share/fullclear/images
     - cp -r /cdrom/fullclear/images/. /target/usr/share/fullclear/images/
-    # Raccourcis Odoo et Google Drive (menu des applications et barre latérale).
+    # Raccourcis Odoo, Google Drive et Assistant IA (menu des applications et barre latérale).
     - cp /cdrom/fullclear/raccourcis/fullclear-odoo.desktop /target/usr/share/applications/
     - cp /cdrom/fullclear/raccourcis/fullclear-google-drive.desktop /target/usr/share/applications/
+    - cp /cdrom/fullclear/raccourcis/fullclear-assistant-ia.desktop /target/usr/share/applications/
     # Réglages du bureau verrouillés (fond, logo de connexion, Terminal, écran de veille).
     - mkdir -p /target/etc/dconf
     - cp -r /cdrom/fullclear/dconf/. /target/etc/dconf/

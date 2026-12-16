@@ -17,7 +17,7 @@
     mode: "0644"
     directory_mode: "0755"
 
-- name: Installer les raccourcis Odoo et Google Drive
+- name: Installer les raccourcis Odoo, Google Drive et Assistant IA
   ansible.builtin.copy:
     src: "{{ base_racine }}/raccourcis/{{ item }}"
     dest: "/usr/share/applications/{{ item }}"
@@ -27,6 +27,7 @@
   loop:
     - fullclear-odoo.desktop
     - fullclear-google-drive.desktop
+    - fullclear-assistant-ia.desktop
 
 - name: Repérer les terminaux installés
   ansible.builtin.stat:

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Full Clear : installe ou met à jour les applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft)
+# depuis la dernière release GitHub de chacune. Lancé par Ansible, puis chaque semaine par fullclear-logiciels.timer.
+# Pour chaque application : lit SHA256SUMS.txt de la dernière release, prend le .deb linux-x86_64, l'installe
+# seulement s'il est plus récent que la version installée, et seulement si son empreinte SHA256 correspond.
+# Tout est écrit dans /var/log/fullclear-logiciels.log. Un échec est noté et n'empêche ni les autres
+# applications ni le reste du poste (code de sortie 0).
+set -uo pipefail
+CONF=/etc/fullclear/logiciels.conf
+JOURNAL=/var/log/fullclear-logiciels.log
+BASE="https://github.com/storytold"
+APPLICATIONS="pdfcraft vectorcraft lightcraft designcraft"
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+touch "$JOURNAL"; chmod 0644 "$JOURNAL"
+note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$JOURNAL"; }
+travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
+export DEBIAN_FRONTEND=noninteractive
+
+for app in $APPLICATIONS; do
+  url="$BASE/$app/releases/latest/download"
+  if ! curl -fsSL --max-time 60 -o "$travail/$app.sums" "$url/SHA256SUMS.txt"; then
+    note "$app : ÉCHEC, SHA256SUMS.txt introuvable ($url) : rien n'est changé"; continue
+  fi
+  ligne="$(grep -E "^[0-9a-f]{64}  $app-[0-9][0-9A-Za-z.+~]*-linux-x86_64\.deb$" "$travail/$app.sums" | head -1)"
+  if [ -z "$ligne" ]; then
+    note "$app : ÉCHEC, aucun .deb linux-x86_64 dans SHA256SUMS.txt : rien n'est changé"; continue
+  fi
+  empreinte="${ligne%% *}"; deb="${ligne##* }"
+  version="${deb#"$app"-}"; version="${version%-linux-x86_64.deb}"
+  installee="$(dpkg-query -W -f='${Status} ${Version}' "$app" 2>/dev/null | sed -n 's/^install ok installed //p')"
+  if [ -n "$installee" ] && ! dpkg --compare-versions "$version" gt "${installee%-*}"; then
+    note "$app : à jour ($installee)"; continue
+  fi
+  if ! curl -fsSL --max-time 1800 -o "$travail/$deb" "$url/$deb"; then
+    note "$app : ÉCHEC, téléchargement de $deb impossible : rien n'est changé"; continue
+  fi
+  if [ "$(sha256sum "$travail/$deb" | cut -d' ' -f1)" != "$empreinte" ]; then
+    note "$app : REFUS, empreinte SHA256 de $deb différente de SHA256SUMS.txt : rien n'est installé"; continue
+  fi
+  if apt-get install -y -q -o DPkg::Lock::Timeout=600 "$travail/$deb" >>"$JOURNAL" 2>&1; then
+    note "$app : installé $version (avant : ${installee:-absent})"
+  else
+    note "$app : ÉCHEC de l'installation de $deb (voir les lignes apt ci-dessus)"
+  fi
+  rm -f "$travail/$deb"
+done
+exit 0

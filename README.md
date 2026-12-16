@@ -68,7 +68,8 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
-| `raccourcis/` | raccourcis Odoo et Google Drive |
+| `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
+| `logiciels/` | mise à jour hebdomadaire des applications ArtCraft (script, service et timer systemd) |
 | `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
 | `outils/preparer-iso.sh` | fabrique l'image de la clé USB |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
@@ -153,6 +154,21 @@ mêmes endroits et avec le même contenu que ceux du paquet Chrome lui-même (`/
 `/etc/apt/sources.list.d/google-chrome.sources`) : pas de dépôt en double, et chaque mise à jour de Chrome rafraîchit
 la clé (Google ajoute une sous-clé de signature chaque année). Les mises à jour automatiques autorisent l'origine
 `Google LLC:stable` en plus des correctifs de sécurité d'Ubuntu. `base_chrome: false` pour ne pas l'installer.
+
+**Applications ArtCraft** : PdfCraft, VectorCraft, LightCraft et DesignCraft (libres, MIT ou Apache-2.0, en
+développement actif), sur GNOME et XFCE. Vérifié le 16 décembre 2026 : la dernière release GitHub de chacune publie
+un `.deb` x86_64 (`<app>-<ver>-linux-x86_64.deb`, paquet Debian classique avec son raccourci de menu) et un
+`SHA256SUMS.txt` qui le liste (PdfCraft 0.23.2, VectorCraft 0.26.0, LightCraft 0.23.0, DesignCraft 0.22.0) ; pas
+besoin d'AppImage. `/usr/local/sbin/fullclear-logiciels` lit `SHA256SUMS.txt` de la dernière release
+(`<dépôt>/releases/latest/download/`, sans API GitHub), télécharge le `.deb` seulement s'il est plus récent que la
+version installée, **refuse** s'il est absent de la liste ou si son empreinte diffère, et l'installe par apt. Ansible
+le lance à l'installation, puis `fullclear-logiciels.timer` chaque semaine (heure tirée au hasard dans les 6 h,
+rattrapée si le poste était éteint). Tout va dans `/var/log/fullclear-logiciels.log` ; un échec est noté et n'arrête
+ni les autres applications ni le poste. `base_logiciels_artcraft: false` (ou `--sans-artcraft` de l'installateur)
+retire tout d'un coup : les quatre paquets, le timer et le script. Environ 724 Mo à télécharger la première fois.
+
+**Raccourci « Assistant IA Full Clear »** vers `https://chat.fullclear.be`, comme Odoo et Google Drive : menu,
+favoris GNOME, bureau XFCE, icône générique Full Clear (bulle de dialogue).
 
 D'autres logiciels sont à confirmer ; en attendant, `logiciel.yml` installe un paquet sur un poste ou un groupe.
 

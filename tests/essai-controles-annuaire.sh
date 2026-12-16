@@ -44,7 +44,7 @@ ok "fichiers prêts : ca.pem, ca.der, ca-avec-cle.pem, autre-ca.pem"
 n=0
 lancer() {  # $1 réponses, $2 options
   n=$((n + 1))
-  printf '%b' "$1" | dans script -qec "sudo bash /root/poste/installer-poste.sh $2" /dev/null > "$travail/sortie-$n.txt" 2>&1 || true
+  printf '%b' "$1" | dans script -qec "sudo bash /root/poste/installer-poste.sh --sans-artcraft $2" /dev/null > "$travail/sortie-$n.txt" 2>&1 || true
 }
 sortie() { cat "$travail/sortie-$n.txt"; }
 

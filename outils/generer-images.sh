@@ -45,6 +45,14 @@ tuile "$ROUGE" "$t/drive.png"
   -fill "$ROUGE" -draw "rectangle 232,404 792,420" \
   -resize 256x256 -strip "$sortie/icone-google-drive.png"
 
-for f in fond-ecran fond-verrouillage logo-connexion icone-odoo icone-google-drive; do
+# Assistant IA : bulle de dialogue avec trois points.
+tuile "$NAVY" "$t/assistant.png"
+"$IM" "$t/assistant.png" -fill "$BLANC" \
+  -draw "roundrectangle 222,262 802,682 90,90" \
+  -draw "polygon 330,660 470,660 300,800" \
+  -fill "$ROUGE" -draw "circle 372,472 372,514" -draw "circle 512,472 512,514" -draw "circle 652,472 652,514" \
+  -resize 256x256 -strip "$sortie/icone-assistant-ia.png"
+
+for f in fond-ecran fond-verrouillage logo-connexion icone-odoo icone-google-drive icone-assistant-ia; do
   printf '%-22s %s\n' "$f.png" "$("$IM" identify -format '%wx%h' "$sortie/$f.png" 2>/dev/null || identify -format '%wx%h' "$sortie/$f.png")"
 done
