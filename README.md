@@ -164,6 +164,13 @@ la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'i
 et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`), et les contrôles de l'annuaire sur cinq cas
 (certificat absent, autre certificat, clé privée dans `--ca`, fichier DER avec mauvais puis bon mot de passe).
 
+Également : `essai-artcraft.sh` (faux GitHub local : installation, mise à jour par le timer, refus d'empreinte,
+`.deb` absent, dépôt injoignable, pas de retour en arrière, retrait complet ; `ARTCRAFT_REEL=1` installe les vraies
+releases), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
+fabrique les deux vraies ISO et contrôle leur contenu), `essai-premier-demarrage.sh` (poste « sorti de la clé » :
+disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
+valables, aucun secret écrit) et `essai-iso-qemu.sh` (démarrage d'une ISO dans QEMU, captures d'écran).
+
 Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation complète (dont la disposition `lvm`
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
 volume (pas de device-mapper en conteneur), bureau GNOME sous Wayland, écran de connexion GDM, capture DRM de
