@@ -89,9 +89,11 @@ lire_mot_de_passe_nouveau() {
 }
 
 dire "1. Système"
-. /etc/os-release
-info "$PRETTY_NAME"
-case "${ID:-}:${VERSION_ID:-}" in
+# Lu dans un sous-shell : /etc/os-release définit VERSION, qui écraserait la version publiée.
+os_nom="$(. /etc/os-release; printf %s "${PRETTY_NAME:-}")"
+os_cle="$(. /etc/os-release; printf %s "${ID:-}:${VERSION_ID:-}")"
+info "$os_nom"
+case "$os_cle" in
   ubuntu:26.04) info "Version prévue." ;;
   ubuntu:24.04) info "Ubuntu 24.04 : accepté (essayé en conteneur, voir README.md, section « PC déjà installé »)." ;;
   *) [ "$forcer" = 1 ] || arreter "Ubuntu 26.04 attendu (ou 24.04). Ajouter --forcer pour essayer quand même." ;;
