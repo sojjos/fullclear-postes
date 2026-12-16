@@ -58,9 +58,9 @@
     that:
       - base_ldap_ca_normalise.rc == 0
     fail_msg: >-
-      {{ 'Le fichier --ca contient une clé privée : il ne faut fournir que le certificat (rien n\'a été installé).'
+      {{ "Le fichier --ca contient une clé privée : il ne faut fournir que le certificat (rien n'a été installé)."
          if 'REFUS_CLE' in base_ldap_ca_normalise.stdout
-         else 'Le fichier --ca n\'est ni un certificat PEM ni un certificat DER (rien n\'a été installé).' }}
+         else "Le fichier --ca n'est ni un certificat PEM ni un certificat DER (rien n'a été installé)." }}
     quiet: true
   when: base_ldap_ca_fichier | length > 0
 

@@ -116,10 +116,10 @@ if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 
   etape "18. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
+  BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 
   etape "19. Contrôles de l'annuaire sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-controles-annuaire.sh
-  BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 fi
 
 printf '\nTous les essais ont réussi.\n'
