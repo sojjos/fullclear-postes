@@ -9,15 +9,65 @@
     quiet: true
   no_log: true
 
-- name: Installer l'autorité interne de l'annuaire
-  ansible.builtin.copy:
-    src: "{{ base_ldap_ca_fichier }}"
-    dest: /usr/local/share/ca-certificates/fullclear-annuaire.crt
+- name: Créer le dossier Full Clear de configuration
+  ansible.builtin.file:
+    path: /etc/fullclear
+    state: directory
     owner: root
     group: root
-    mode: "0644"
+    mode: "0700"
+  when: base_ldap_ca_fichier | length > 0
+
+- name: Copier le fichier d'autorité fourni (tel quel)
+  ansible.builtin.copy:
+    src: "{{ base_ldap_ca_fichier }}"
+    dest: /etc/fullclear/annuaire-ca.source
+    owner: root
+    group: root
+    mode: "0600"
+  when: base_ldap_ca_fichier | length > 0
+
+# PEM ou DER acceptés ; seuls les certificats sont gardés ; un fichier qui contient une clé privée est refusé.
+- name: Normaliser l'autorité de l'annuaire (PEM, certificats seulement)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    src=/etc/fullclear/annuaire-ca.source
+    dest=/usr/local/share/ca-certificates/fullclear-annuaire.crt
+    if grep -q 'PRIVATE KEY' "$src"; then echo "REFUS_CLE"; exit 3; fi
+    tmp="$(mktemp)"
+    if grep -q 'BEGIN CERTIFICATE' "$src"; then
+      openssl crl2pkcs7 -nocrl -certfile "$src" | openssl pkcs7 -print_certs | grep -v -e '^subject=' -e '^issuer=' -e '^$' > "$tmp"
+    elif openssl x509 -inform DER -in "$src" -out "$tmp" 2>/dev/null; then
+      :
+    else
+      rm -f "$tmp"; echo "REFUS_FORMAT"; exit 4
+    fi
+    openssl x509 -in "$tmp" -noout -fingerprint -sha256 | sed 's/^/EMPREINTE /'
+    if cmp -s "$tmp" "$dest"; then rm -f "$tmp"; echo "INCHANGE"
+    else install -m 0644 "$tmp" "$dest"; rm -f "$tmp"; echo "MODIFIE"; fi
+  args:
+    executable: /bin/bash
+  register: base_ldap_ca_normalise
+  changed_when: "'MODIFIE' in base_ldap_ca_normalise.stdout"
+  failed_when: false
   when: base_ldap_ca_fichier | length > 0
   notify: Mettre à jour le magasin de certificats
+
+- name: Refuser un fichier d'autorité invalide
+  ansible.builtin.assert:
+    that:
+      - base_ldap_ca_normalise.rc == 0
+    fail_msg: >-
+      {{ 'Le fichier --ca contient une clé privée : il ne faut fournir que le certificat (rien n\'a été installé).'
+         if 'REFUS_CLE' in base_ldap_ca_normalise.stdout
+         else 'Le fichier --ca n\'est ni un certificat PEM ni un certificat DER (rien n\'a été installé).' }}
+    quiet: true
+  when: base_ldap_ca_fichier | length > 0
+
+- name: Afficher l'empreinte de l'autorité installée
+  ansible.builtin.debug:
+    msg: "Autorité de l'annuaire installée : {{ base_ldap_ca_normalise.stdout_lines | select('match', '^EMPREINTE') | first }}"
+  when: base_ldap_ca_fichier | length > 0
 
 - name: Appliquer tout de suite le nouveau magasin de certificats
   ansible.builtin.meta: flush_handlers
@@ -25,6 +75,8 @@
 - name: Installer SSSD
   ansible.builtin.apt:
     name:
+      - ldap-utils
+      - openssl
       - sssd-ldap
       - sssd-tools
       - libnss-sss
@@ -99,3 +151,74 @@
     enabled: true
     state: started
   when: ansible_facts.service_mgr == 'systemd'
+
+# Contrôle de la connexion, avec la même bibliothèque que SSSD (libldap) : un échec donne un message clair
+# au lieu d'un « Offline » silencieux. Sauté si l'annuaire ne répond pas (le poste sera configuré quand même).
+- name: Lire l'hôte et le port de l'annuaire
+  ansible.builtin.set_fact:
+    base_ldap_hote: "{{ base_ldap.uri | regex_replace('^ldaps?://([^:/]+).*$', '\\1') }}"
+    base_ldap_port: "{{ base_ldap.uri | regex_search(':([0-9]+)$', '\\1') | default(['636'], true) | first }}"
+  when: base_sssd_controle_connexion | bool
+
+- name: Tester si l'annuaire répond
+  ansible.builtin.wait_for:
+    host: "{{ base_ldap_hote }}"
+    port: "{{ base_ldap_port | int }}"
+    timeout: 5
+  register: base_ldap_joignable
+  failed_when: false
+  when: base_sssd_controle_connexion | bool
+
+- name: Tester TLS et la liaison avec le compte de liaison
+  ansible.builtin.command:
+    argv: [ldapwhoami, -x, -H, "{{ base_ldap.uri }}", -D, "{{ base_ldap.liaison_dn }}", -y, /dev/stdin]
+    stdin: "{{ base_sssd_liaison_mot_de_passe }}"
+    stdin_add_newline: false
+  environment:
+    LDAPTLS_CACERT: /etc/ssl/certs/ca-certificates.crt
+    LDAPTLS_REQCERT: demand
+  register: base_ldap_liaison
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - base_sssd_controle_connexion | bool
+    - base_ldap_joignable.state | default('') == 'started'
+
+- name: Lire les empreintes du certificat servi et du certificat installé
+  ansible.builtin.shell: |
+    set -o pipefail
+    servi="$(echo | timeout 10 openssl s_client -connect {{ base_ldap_hote }}:{{ base_ldap_port }} -servername {{ base_ldap_hote }} 2>/dev/null \
+             | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+    installe="$(openssl x509 -in /usr/local/share/ca-certificates/fullclear-annuaire.crt -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+    echo "servi=${servi:-illisible} installé=${installe:-aucun (autorité publique attendue)}"
+  args:
+    executable: /bin/bash
+  register: base_ldap_empreintes
+  changed_when: false
+  failed_when: false
+  when:
+    - base_ldap_liaison is defined
+    - base_ldap_liaison.rc is defined
+    - base_ldap_liaison.rc != 0
+
+- name: Arrêter avec un message clair si TLS ou la liaison échoue
+  ansible.builtin.fail:
+    msg: >-
+      {% if "Can't contact LDAP server" in base_ldap_liaison.stderr %}Certificat de l'annuaire NON RECONNU sur
+      {{ base_ldap_hote }}:{{ base_ldap_port }} (ou nom différent de {{ base_ldap_hote }}).
+      Empreintes : {{ base_ldap_empreintes.stdout }}. Fournir le bon certificat avec --ca, ou voir outils/diagnostic-annuaire.sh.
+      {% elif 'Invalid credentials' in base_ldap_liaison.stderr %}Liaison REFUSÉE par l'annuaire : mot de passe ou compte
+      de liaison ({{ base_ldap.liaison_dn }}) incorrect. Le certificat, lui, est reconnu.
+      {% else %}Échec du test de l'annuaire (code {{ base_ldap_liaison.rc }}) : {{ base_ldap_liaison.stderr | trim | truncate(200) }}{% endif %}
+  when:
+    - base_ldap_liaison is defined
+    - base_ldap_liaison.rc is defined
+    - base_ldap_liaison.rc != 0
+
+- name: Signaler que le contrôle de l'annuaire est sauté
+  ansible.builtin.debug:
+    msg: "Annuaire {{ base_ldap_hote }}:{{ base_ldap_port }} injoignable : contrôle TLS et liaison sauté."
+  when:
+    - base_sssd_controle_connexion | bool
+    - base_ldap_joignable.state | default('') != 'started'

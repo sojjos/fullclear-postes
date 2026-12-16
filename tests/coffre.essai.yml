@@ -6,3 +6,6 @@ base_rustdesk_mot_de_passe: "essai-mdp-factice"
 base_rustdesk_appliquer_reglages: false
 # Le conteneur n'a pas de disque chiffré : le chiffrement est essayé à part (essai-chiffrement.sh).
 base_chiffrement: false
+# Pas de contrôle de connexion à l'annuaire pendant les essais du rôle par site.yml (pas d'annuaire joignable ;
+# le vrai postes.fullclear.be ne doit jamais recevoir le mot de passe factice). Essayé à part (essai-controles-annuaire.sh).
+base_sssd_controle_connexion: false

@@ -56,6 +56,9 @@ base_ldap: "{{ base_annuaires[base_annuaire] | combine(base_ldap_surcharges) }}"
 # Autorité de certification interne de l'annuaire (fichier PEM sur la machine qui lance Ansible).
 # Vide : le certificat LDAPS est signé par une autorité publique déjà connue d'Ubuntu.
 base_ldap_ca_fichier: ""
+# Après la configuration de SSSD, tester TLS et la liaison (ldapwhoami) et s'arrêter avec un message clair si
+# ça échoue. Sauté si l'annuaire ne répond pas.
+base_sssd_controle_connexion: true
 
 # Compte d'administration local (créé par autoinstall.yaml, ou par le rôle si base_admin_local).
 base_admin_utilisateur: fcadmin

@@ -108,11 +108,17 @@ tests/essai-installateur.sh
 etape "15. Variante LLDAP : vraie image LLDAP v0.6.4, LDAPS avec autorité interne"
 tests/essai-lldap.sh
 
+etape "16. Contrôles de l'annuaire : certificat absent ou autre, clé dans --ca, DER, mauvais mot de passe"
+tests/essai-controles-annuaire.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
-  etape "16. installer-poste.sh sur Ubuntu 24.04"
+  etape "17. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 
-  etape "17. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
+  etape "18. installer-poste.sh sur Xubuntu 24.04 (XFCE, LightDM)"
+
+  etape "19. Contrôles de l'annuaire sur Ubuntu 24.04"
+  IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-controles-annuaire.sh
   BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
 fi
 

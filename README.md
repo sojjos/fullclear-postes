@@ -72,6 +72,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `images/` | logo et fonds Full Clear (à fournir, voir `images/LISEZMOI.md`) |
 | `outils/preparer-iso.sh` | fabrique l'image de la clé USB |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
+| `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
 
@@ -135,7 +136,8 @@ Puis `installer-poste.sh` sur un Ubuntu 26.04 « déjà installé » avec deux c
 simulée par un serveur HTTP local : deux passages, le second sans changement, comptes et sudo préservés, empreinte
 fausse refusée, aucun secret sur le disque, SSSD ajouté au passage suivant, `--retirer-sudo`), la variante LLDAP contre
 la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'installateur sur Ubuntu 24.04
-et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`).
+et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`), et les contrôles de l'annuaire sur cinq cas
+(certificat absent, autre certificat, clé privée dans `--ca`, fichier DER avec mauvais puis bon mot de passe).
 
 Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation complète (dont la disposition `lvm`
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
@@ -161,6 +163,25 @@ LLDAP : les attributs Unix ne sont pas créés d'office. Créer les attributs ut
 par les postes ([guide SSSD de LLDAP](https://github.com/lldap/lldap/blob/main/example_configs/pam/README.md)).
 Essayé ici avec la **vraie image LLDAP v0.6.4** en LDAPS avec une autorité interne : LLDAP renvoie bien
 `posixAccount` et `memberOf` ; connexion, dossier personnel, groupes, refus et hors ligne passent.
+
+### Contrôle de la connexion et diagnostic
+
+Après la configuration de SSSD, le rôle teste l'annuaire avec la même bibliothèque que SSSD (`ldapwhoami`, libldap) :
+TLS avec le certificat servi, puis la liaison avec le compte de liaison (mot de passe passé par l'entrée standard,
+jamais affiché : `no_log`). En cas d'échec, il s'arrête avec un message clair au lieu de laisser SSSD « Offline » :
+- **Certificat de l'annuaire NON RECONNU**, avec l'empreinte du certificat servi et celle du certificat installé ;
+- **Liaison REFUSÉE** : mot de passe ou compte de liaison incorrect (le certificat, lui, est reconnu).
+Le contrôle est sauté si l'annuaire ne répond pas (`base_sssd_controle_connexion: false` pour le couper).
+
+`--ca` (ou `base_ldap_ca_fichier`) accepte un certificat **PEM ou DER**, avec un ou plusieurs certificats ; seuls les
+certificats sont gardés, et l'empreinte installée est affichée. Un fichier qui contient une **clé privée est refusé**
+(rien n'est installé). Essayé : un certificat auto-signé est accepté par SSSD avec ou sans `CA:TRUE`.
+
+Sur un poste déjà installé qui reste « Offline » : `sudo bash outils/diagnostic-annuaire.sh` (ou depuis l'archive).
+Il montre l'autorité installée (format, empreinte, présence dans le magasin), le certificat servi avec et sans SNI,
+le test TLS de libldap, la liaison (mot de passe demandé, non affiché) et le nombre de comptes visibles, puis les
+causes relevées dans `sssd_fullclear.log`. Clé de lecture du journal : « Input/output error » sans « Bind result »
+= certificat ; « Bind result: Invalid credentials(49) » = mot de passe de liaison.
 
 ## Xubuntu (XFCE et LightDM)
 
