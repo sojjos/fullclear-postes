@@ -13,5 +13,8 @@
     base_rustdesk_mot_de_passe: "{{ lookup('ansible.builtin.env', 'FC_RUSTDESK_MDP') }}"
     base_admin_mot_de_passe_hache: "{{ lookup('ansible.builtin.env', 'FC_ADMIN_HACHE') }}"
     base_admin_cles_ssh: "{{ lookup('ansible.builtin.env', 'FC_CLE_SSH') | split('\n') | select | list }}"
+    # Seulement avec installer-poste.sh --chiffrement (poste installé par la clé USB).
+    base_luks_phrase_installation: "{{ lookup('ansible.builtin.env', 'FC_LUKS_INSTALL') }}"
+    base_luks_cle_secours: "{{ lookup('ansible.builtin.env', 'FC_LUKS_SECOURS') }}"
   roles:
     - role: base

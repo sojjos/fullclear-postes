@@ -76,13 +76,23 @@ if [ -n "$mdp" ]; then
     n="$(LDAPTLS_CACERT="$bundle" ldapsearch -x -LLL -H "ldaps://$hote:$port" -D "$liaison_dn" -y "$t/m" -b "$base" \
          "(|(objectClass=user)(objectClass=posixAccount))" dn 2>/dev/null | grep -c '^dn:')"
     info "Comptes visibles par la liaison : $n (0 = droits de recherche manquants pour ce compte)"
+    info "Un compte créé il y a moins de 5 minutes peut ne pas être encore visible (jusqu'à 303 s relevés avec authentik)."
   else
     info "Liaison REFUSÉE : $(head -1 "$t/who.txt")"
   fi
   rm -f "$t/m"
 fi
 
-titre "6. Journal SSSD (dernières causes)"
+titre "6. Un employé précis"
+printf '   Identifiant d'"'"'un employé à chercher (vide = sauter) : ' >/dev/tty
+IFS= read -r qui </dev/tty || qui=""
+if [ -n "$qui" ]; then
+  if getent passwd "$qui" >/dev/null; then info "getent trouve $qui : $(getent passwd "$qui" | cut -d: -f1,3,6)"
+  else info "getent ne trouve pas $qui. Compte créé il y a moins de 5 minutes ? authentik peut mettre jusqu'à 303 s à le publier ;"
+       info "sinon vérifier qu'il est dans le groupe employes ou administrateurs, et l'état SSSD ci-dessus."; fi
+fi
+
+titre "7. Journal SSSD (dernières causes)"
 grep -hE "Bind result|sdap_async_connect_call request failed|going offline|TLS" /var/log/sssd/sssd_fullclear.log 2>/dev/null \
   | sed 's/^.*\] \[/[/' | sort | uniq -c | sort -rn | head -5 | sed 's/^/   /'
 info "Lecture : « Input/output error » sans « Bind result » = TLS/certificat ; « Invalid credentials(49) » = mot de passe de liaison."

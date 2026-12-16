@@ -1,0 +1,22 @@
+[Unit]
+Description=Full Clear : premier démarrage (chiffrement, annuaire, logiciels)
+Wants=network-online.target
+After=network-online.target systemd-user-sessions.service plymouth-quit-wait.service
+Before=display-manager.service getty@tty1.service
+ConditionPathExists=/etc/fullclear/premier-demarrage
+
+[Service]
+Type=oneshot
+ExecStartPre=-/usr/bin/plymouth quit
+ExecStartPre=-/usr/bin/chvt 1
+ExecStart=/usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

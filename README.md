@@ -62,7 +62,8 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 
 | Chemin | Rôle |
 |---|---|
-| `autoinstall.yaml` | installation automatique : disque chiffré (LUKS sous LVM), compte d'administration local `fcadmin`, SSH par clé, logo et fonds, raccourcis, agent RustDesk |
+| `autoinstall.yaml` | installation automatique (Ubuntu et Xubuntu), sans secret : disque chiffré (LUKS sous LVM, phrase temporaire publique), compte d'administration demandé par l'installateur, mises à jour, copie de ce dossier et service du premier démarrage |
+| `premier-demarrage/` | service et script du premier démarrage : demande les secrets au clavier, lie le disque à Tang, configure le poste |
 | `installer-poste.sh` | une commande pour configurer un PC déjà installé (voir plus haut) |
 | `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
@@ -71,33 +72,55 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
 | `logiciels/` | mise à jour hebdomadaire des applications ArtCraft (script, service et timer systemd) |
 | `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
-| `outils/preparer-iso.sh` | fabrique l'image de la clé USB |
+| `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
 
-Aucun secret dans le dépôt. Les vraies valeurs vont dans deux fichiers locaux, jamais commités :
-la copie locale de `autoinstall.yaml` (hachage du mot de passe `fcadmin`, clé SSH publique)
-et `ansible/coffre.yml` chiffré par `ansible-vault` (voir `ansible/coffre.exemple.yml`).
+Aucun secret dans le dépôt ni dans les ISO. Les secrets sont tapés au clavier (installateur, premier démarrage,
+`installer-poste.sh`) ou rangés dans `ansible/coffre.yml`, chiffré par `ansible-vault` et jamais commité
+(voir `ansible/coffre.exemple.yml`).
 
-## Préparer la clé USB
+## Clé USB : les deux ISO
 
-Sur le PC de l'administrateur (Ubuntu), avec `xorriso` et `curl` :
+Fabriquées chaque mois sur le serveur (hébergement protégé par authentik, côté équipe serveur), dans un conteneur
+`ubuntu:26.04` non privilégié, sans montage, à la racine de ce dépôt :
 
-1. Les images sont dans `images/` (refaites par `outils/generer-images.sh` si le logo change).
-2. Copier `autoinstall.yaml` hors du dépôt, par exemple `~/fullclear/autoinstall.yaml`, et y remplacer :
-   le hachage du mot de passe (`openssl passwd -6`), la clé SSH publique de l'administrateur, et la phrase
-   temporaire de chiffrement (la même que `base_luks_phrase_installation` dans le coffre).
-3. Télécharger l'ISO officielle d'Ubuntu Desktop 26.04 LTS et vérifier son SHA256 (site ubuntu.com).
-4. Fabriquer l'image :
-   `outils/preparer-iso.sh ubuntu-26.04-desktop-amd64.iso fullclear-postes.iso ~/fullclear/autoinstall.yaml`
-   (le script télécharge le paquet RustDesk et vérifie son empreinte ; il refuse le mot de passe d'exemple).
-5. Écrire l'image sur la clé, après avoir repéré la clé avec `lsblk` :
-   `sudo dd if=fullclear-postes.iso of=/dev/sdX bs=4M status=progress oflag=sync`
+```
+SORTIE_ISO=<dossier vide> TANG_THP=<empreinte de tang.fullclear.be> bash outils/preparer-iso.sh
+```
 
-La clé se réutilise pour tous les postes. On la refait seulement quand un fichier change.
+Paquets du conteneur : `curl ca-certificates gnupg xorriso rsync` (et `git` pour cloner le dépôt).
+Sortie : `fullclear-ubuntu-26.04-AAAAMM.iso`, `fullclear-xubuntu-26.04-AAAAMM.iso` et `SHA256SUMS`.
+
+Le script prend la dernière ISO officielle 26.04.x (Ubuntu Desktop, Xubuntu Desktop), vérifie la signature GPG de
+`SHA256SUMS` avec la clé des images Ubuntu (`outils/cles/ubuntu-cdimage.asc`, empreinte
+`843938DF228D22F7B3742BC0D94AA3F0EFE21092` contrôlée à chaque fois) puis le SHA256 de l'ISO, et y ajoute sans rien
+monter (`xorriso`, démarrage UEFI et BIOS conservé) `autoinstall.yaml` et ce dossier (sans essais ni fichiers
+locaux) avec l'empreinte Tang. Il refuse si une signature manque, si `TANG_THP` manque, ou si le contenu ressemble à un
+secret (clé privée, valeur de secret dans les variables). `CACHE_ISO` garde les ISO officielles d'un mois à l'autre.
+
+**Aucun secret dans l'ISO.** Le compte d'administration est demandé par l'installateur. Le disque est chiffré avec
+une phrase temporaire **publique** (`fullclear-installation-temporaire`) : ce n'est pas un secret, elle ne protège
+qu'un système neuf et elle est supprimée au premier démarrage. Les secrets (clé de secours du disque, compte de
+liaison, RustDesk, clé SSH) sont tapés au premier démarrage.
+
+Écrire l'ISO sur une clé (repérer la clé avec `lsblk`) :
+`sudo dd if=fullclear-ubuntu-26.04-AAAAMM.iso of=/dev/sdX bs=4M status=progress oflag=sync`.
 L'installateur demande une confirmation avant d'effacer le disque : on la garde volontairement.
+
+### Installer un PC avec la clé
+
+1. **Câble réseau branché** (obligatoire : mises à jour, Tang, logiciels).
+2. Démarrer sur la clé, confirmer l'installation automatique et l'effacement.
+3. L'installateur demande le compte d'administration : taper `fcadmin` et son mot de passe.
+   Le reste est automatique (langue, clavier, disque chiffré, toutes les mises à jour). Le PC redémarre.
+4. Au démarrage, taper une fois la phrase temporaire `fullclear-installation-temporaire` pour ouvrir le disque.
+5. **Premier démarrage** (écran texte, avant l'écran de connexion) : taper la clé de secours du disque (deux fois),
+   le mot de passe du compte de liaison si l'annuaire répond, la configuration RustDesk, la clé SSH de l'administrateur.
+   Le poste lie le disque à Tang, supprime la phrase temporaire, configure l'annuaire, les réglages, Chrome et les
+   applications, puis redémarre. Désormais le disque s'ouvre seul (Tang). « plus-tard » reporte au démarrage suivant.
 
 ## Ordre des étapes
 
@@ -106,15 +129,16 @@ L'installateur demande une confirmation avant d'effacer le disque : on la garde 
    **Tang sur le VPS**, en HTTPS : `https://tang.fullclear.be` ; recopier son empreinte (`tang-show-keys`)
    dans `base_tang_serveurs`.
    **Postes branchés en Ethernet** : le disque se déverrouille au démarrage par le réseau filaire seulement.
-2. **Installer chaque PC** : démarrer sur la clé (touche du menu de démarrage), confirmer l'effacement.
-   Au premier démarrage, taper la phrase temporaire de chiffrement (une seule fois, avant Ansible).
-   Son nom est `fc-poste-` suivi de 6 caractères (numéro de série).
+2. **Installer chaque PC** avec la clé USB (voir « Installer un PC avec la clé ») ; ou, pour un PC déjà installé,
+   la commande `installer-poste.sh`. Son nom est `fc-poste-` suivi de 6 caractères (numéro de série).
 3. **Inventaire** : `cd ansible && cp inventaire.exemple.ini inventaire.ini`, y mettre le nom et l'adresse IP de chaque poste.
 4. **Coffre** : `cp coffre.exemple.yml coffre.yml`, remplir, puis `ansible-vault encrypt coffre.yml`.
 5. **Configurer les postes** (chiffrement Clevis + Tang et clé de secours, SSSD, dconf, mises à jour, RustDesk) :
    `ansible-galaxy collection install -r requirements.yml`
    `ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass`
 6. **Première connexion de chaque employé, en ligne**, sur chaque poste qu'il utilisera. Son dossier personnel est créé.
+   **Attendre 5 minutes après la création d'un compte dans authentik** : un compte neuf a mis jusqu'à 303 s à
+   devenir visible dans l'annuaire LDAP (relevé par l'équipe serveur). Avant, le poste répond « utilisateur inconnu ».
    Ensuite il peut se connecter hors ligne pendant 7 jours après sa dernière connexion en ligne réussie.
 7. **Mots de passe** : ils se changent dans authentik, pas sur le poste.
 8. **Installer un logiciel** sur un poste, un groupe ou tous :
@@ -254,7 +278,8 @@ Décision de la direction : **tout sur le VPS, Tang compris**. Le disque est chi
 déverrouillé au démarrage par le serveur Tang du VPS, en HTTPS. Une clé de secours du coffre ouvre le disque si Tang
 est injoignable.
 
-Fonctionnement : l'installateur chiffre avec une phrase temporaire ; Ansible ajoute la clé de secours du coffre, lie
+Fonctionnement : l'installateur chiffre avec la phrase temporaire publique ; au premier démarrage
+(`installer-poste.sh --chiffrement`), ou par Ansible avec le coffre, le rôle ajoute la clé de secours, lie
 le volume à Tang (empreinte `thp` vérifiée), met dans l'initramfs dracut le réseau filaire (`rd.neednet=1 ip=dhcp`),
 le DNS (`systemd-resolved`) et les autorités de certification (`/etc/ssl/certs/ca-certificates.crt`), puis supprime
 la phrase temporaire.

@@ -1,52 +1,92 @@
 #!/usr/bin/env bash
-# Fabrique l'image de la clé USB Full Clear à partir de l'ISO officielle d'Ubuntu Desktop 26.04.
+# Fabrique les ISO de clé USB Full Clear : Ubuntu Desktop et Xubuntu 26.04 LTS, à refaire chaque mois.
 #
-# Usage :
-#   outils/preparer-iso.sh <ubuntu-26.04-desktop-amd64.iso> <fullclear-postes.iso> [autoinstall.yaml]
+# Usage (à la racine du dépôt, conteneur ubuntu:26.04 non privilégié, sans montage) :
+#   SORTIE_ISO=<dossier vide> TANG_THP=<empreinte Tang> bash outils/preparer-iso.sh
+# Sortie : fullclear-ubuntu-26.04-AAAAMM.iso, fullclear-xubuntu-26.04-AAAAMM.iso et SHA256SUMS dans SORTIE_ISO.
+# Outils : curl, gnupg (gpgv), xorriso, rsync, coreutils.
 #
-# Le troisième argument est la copie locale d'autoinstall.yaml qui contient le vrai hachage
-# du mot de passe d'administration et la vraie clé SSH (jamais commitée).
-# Avec le fichier d'exemple du dépôt, le script refuse, sauf si ESSAI=1 (fabrication de test).
+# Variables :
+#   SORTIE_ISO   dossier de sortie (obligatoire)
+#   TANG_THP     empreinte du serveur Tang (`tang-show-keys` sur le serveur) : pas un secret, écrite dans l'ISO
+#   TANG_URL     défaut https://tang.fullclear.be
+#   SAVEURS      défaut « ubuntu xubuntu »
+#   CACHE_ISO    dossier où garder les ISO officielles entre deux fabrications (défaut : dossier temporaire)
+#   MOIS         défaut : mois courant (AAAAMM)
+#   MIROIR_UBUNTU, MIROIR_XUBUNTU  autre source des ISO officielles (la signature Ubuntu reste exigée)
 #
-# Ajoute à l'ISO, sans toucher au démarrage (Secure Boot conservé) :
-#   /autoinstall.yaml   réponses de l'installation automatique
-#   /fullclear/...      images, raccourcis, dconf, mises à jour, paquet RustDesk
+# Sécurité : l'ISO officielle n'est utilisée que si SHA256SUMS porte une signature valide de la clé des images
+# Ubuntu (outils/cles/ubuntu-cdimage.asc, empreinte vérifiée ci-dessous) et si son SHA256 correspond.
+# Aucun secret n'entre dans l'ISO : le script refuse s'il en trouve un dans ce qui est copié.
 set -euo pipefail
-
-src="${1:?ISO source manquante}"
-sortie="${2:?ISO de sortie manquante}"
 racine="$(cd "$(dirname "$0")/.." && pwd)"
-autoinstall="${3:-$racine/autoinstall.yaml}"
+SORTIE_ISO="${SORTIE_ISO:?SORTIE_ISO : dossier de sortie}"
+SERIE="26.04"
+SAVEURS="${SAVEURS:-ubuntu xubuntu}"
+MOIS="${MOIS:-$(date +%Y%m)}"
+TANG_URL="${TANG_URL:-https://tang.fullclear.be}"
+TANG_THP="${TANG_THP:-}"
+CLE_UBUNTU_EMPREINTE="843938DF228D22F7B3742BC0D94AA3F0EFE21092"   # Ubuntu CD Image Automatic Signing Key (2012)
 
-if grep -q -e 'exempleFC' -e 'EXEMPLEexemple' -e 'phrase-installation-exemple' "$autoinstall" && [ "${ESSAI:-0}" != "1" ]; then
-  echo "Refus : $autoinstall contient encore une valeur d'exemple (mot de passe, clé SSH ou phrase de chiffrement)." >&2
-  echo "Faire une copie locale, y mettre les vraies valeurs, et la passer en 3e argument." >&2
-  exit 1
+echo_() { printf '== %s\n' "$*"; }
+arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
+printf '%s' "$TANG_THP" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || arreter "TANG_THP manquant ou invalide (empreinte du serveur Tang)"
+mkdir -p "$SORTIE_ISO"
+travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
+cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
+
+echo_ "Clé de signature des images Ubuntu"
+export GNUPGHOME="$travail/gnupg"; mkdir -m 700 "$GNUPGHOME"
+gpg --batch --quiet --show-keys --with-colons "$racine/outils/cles/ubuntu-cdimage.asc" \
+  | grep -q "^fpr:::::::::$CLE_UBUNTU_EMPREINTE:" || arreter "outils/cles/ubuntu-cdimage.asc n'a pas l'empreinte attendue"
+gpg --batch --quiet --dearmor -o "$travail/ubuntu-cdimage.gpg" "$racine/outils/cles/ubuntu-cdimage.asc"
+
+echo_ "Contenu Full Clear de l'ISO (sans essais ni fichiers locaux)"
+contenu="$travail/fullclear"
+mkdir -p "$contenu/poste"
+rsync -a --exclude .git --exclude tests/ --exclude 'ansible/inventaire.ini' --exclude 'ansible/coffre.yml' \
+  --exclude '*.iso' "$racine/" "$contenu/poste/"
+TANG_HOTE="$(printf '%s' "$TANG_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
+printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nTANG_URL="%s"\nTANG_HOTE="%s"\nTANG_THP="%s"\n' \
+  "$TANG_URL" "$TANG_HOTE" "$TANG_THP" > "$contenu/poste/premier-demarrage/tang.conf"
+# Garde-fou : aucun secret dans ce qui part sur la clé.
+if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+     -e '^\s*base_(sssd_liaison_mot_de_passe|rustdesk_mot_de_passe|luks_cle_secours):\s*"[^A"{]' "$contenu" \
+     | grep -v '/coffre.exemple.yml$' | grep -q .; then
+  arreter "un fichier ressemble à un secret dans le contenu de l'ISO"
 fi
+[ ! -e "$contenu/poste/ansible/coffre.yml" ] || arreter "coffre.yml ne doit pas entrer dans l'ISO"
 
-# Version et empreinte de RustDesk : une seule source, les valeurs par défaut du rôle Ansible.
-defauts="$racine/ansible/roles/base/defaults/main.yml"
-version="$(sed -n 's/^base_rustdesk_version: "\(.*\)"$/\1/p' "$defauts")"
-empreinte="$(sed -n 's/^base_rustdesk_sha256: "\(.*\)"$/\1/p' "$defauts")"
-[ -n "$version" ] && [ -n "$empreinte" ] || { echo "Version RustDesk introuvable dans $defauts" >&2; exit 1; }
+for saveur in $SAVEURS; do
+  case "$saveur" in
+    ubuntu)  base="${MIROIR_UBUNTU:-https://releases.ubuntu.com/$SERIE}" ;;
+    xubuntu) base="${MIROIR_XUBUNTU:-https://cdimage.ubuntu.com/xubuntu/releases/$SERIE/release}" ;;
+    *) arreter "saveur inconnue : $saveur" ;;
+  esac
+  echo_ "$saveur : ISO officielle"
+  curl -fsSL -o "$travail/$saveur.SHA256SUMS" "$base/SHA256SUMS"
+  curl -fsSL -o "$travail/$saveur.SHA256SUMS.gpg" "$base/SHA256SUMS.gpg"
+  gpgv --keyring "$travail/ubuntu-cdimage.gpg" "$travail/$saveur.SHA256SUMS.gpg" "$travail/$saveur.SHA256SUMS" 2>/dev/null \
+    || arreter "$saveur : signature de SHA256SUMS invalide"
+  iso="$(grep -oE "$saveur-$SERIE(\.[0-9]+)?-desktop-amd64\.iso$" "$travail/$saveur.SHA256SUMS" | sort -V | tail -1)"
+  [ -n "$iso" ] || arreter "$saveur : pas d'ISO desktop $SERIE dans SHA256SUMS"
+  attendu="$(grep -E "[ *]$iso\$" "$travail/$saveur.SHA256SUMS" | cut -d' ' -f1)"
+  if [ ! -f "$cache/$iso" ] || [ "$(sha256sum "$cache/$iso" | cut -d' ' -f1)" != "$attendu" ]; then
+    echo "   téléchargement de $iso"
+    curl -fSL --retry 3 -o "$cache/$iso" "$base/$iso"
+  fi
+  [ "$(sha256sum "$cache/$iso" | cut -d' ' -f1)" = "$attendu" ] || arreter "$saveur : SHA256 de $iso incorrect"
+  echo "   $iso : signature et SHA256 vérifiés"
 
-travail="$(mktemp -d)"
-trap 'rm -rf "$travail"' EXIT
-mkdir -p "$travail/fullclear/rustdesk"
-cp -r "$racine/images" "$racine/raccourcis" "$racine/dconf" "$racine/unattended-upgrades" "$travail/fullclear/"
+  sortie="$SORTIE_ISO/fullclear-$saveur-$SERIE-$MOIS.iso"
+  echo_ "$saveur : fabrication de $(basename "$sortie")"
+  rm -f "$sortie"
+  xorriso -indev "$cache/$iso" -outdev "$sortie" \
+    -map "$racine/autoinstall.yaml" /autoinstall.yaml \
+    -map "$contenu" /fullclear \
+    -boot_image any replay >"$travail/xorriso-$saveur.log" 2>&1 \
+    || { tail -20 "$travail/xorriso-$saveur.log" >&2; arreter "$saveur : xorriso a échoué"; }
+done
 
-deb="$travail/fullclear/rustdesk/rustdesk.deb"
-if [ -n "${RUSTDESK_DEB:-}" ]; then
-  cp "$RUSTDESK_DEB" "$deb"
-else
-  curl -fsSL -o "$deb" "https://github.com/rustdesk/rustdesk/releases/download/$version/rustdesk-$version-x86_64.deb"
-fi
-echo "$empreinte  $deb" | sha256sum -c --quiet - || { echo "Empreinte du paquet RustDesk incorrecte" >&2; exit 1; }
-
-xorriso -indev "$src" -outdev "$sortie" \
-  -map "$autoinstall" /autoinstall.yaml \
-  -map "$travail/fullclear" /fullclear \
-  -boot_image any replay
-
-echo "Image prête : $sortie"
-echo "Écrire sur la clé (remplacer sdX, vérifier avec lsblk) : sudo dd if=$sortie of=/dev/sdX bs=4M status=progress oflag=sync"
+echo_ "SHA256SUMS"
+(cd "$SORTIE_ISO" && sha256sum fullclear-*-"$SERIE"-"$MOIS".iso > SHA256SUMS && cat SHA256SUMS)
