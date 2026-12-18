@@ -13,10 +13,16 @@ id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
 if [ "${SANS_SSSD:-0}" = 1 ]; then echo "SSSD : sauté (mode sans serveur)"; else
 echo "SSSD"
 test_ "sssctl config-check sans remarque" sh -c 'sssctl config-check | grep -q "Issues identified by validators: 0"'
-droits_sssd() { case "$(stat -c %U:%G:%a "$1")" in root:sssd:640|root:root:600) return 0 ;; *) return 1 ;; esac; }
-test_ "sssd.conf root:sssd 0640 (26.04) ou root:root 0600 (24.04)" droits_sssd /etc/sssd/sssd.conf
+# Droits attendus selon l'utilisateur RÉEL de sssd : root:sssd 0640 s'il tourne sous « sssd » (26.04),
+# root:root 0600 s'il tourne en root (24.04, sinon le fichier de conf.d est ignoré).
+utilisateur_sssd() { u="$(ps -o user= -C sssd | head -1 | tr -d ' ')"; [ -n "$u" ] || u="$(systemctl show -p User --value sssd)"; echo "${u:-root}"; }
+droits_sssd() {
+  if [ "$(utilisateur_sssd)" = sssd ]; then [ "$(stat -c %U:%G:%a "$1")" = root:sssd:640 ]; else [ "$(stat -c %U:%G:%a "$1")" = root:root:600 ]; fi
+}
+test_ "sssd.conf root:sssd 0640 si sssd tourne sous sssd, sinon root:root 0600 (sssd : $(utilisateur_sssd))" droits_sssd /etc/sssd/sssd.conf
 test_ "mot de passe de liaison protégé de la même façon" droits_sssd /etc/sssd/conf.d/90-liaison.conf
 test_ "mot de passe de liaison illisible par un employé" sh -c '! runuser -u testeur -- cat /etc/sssd/conf.d/90-liaison.conf'
+test_ "aucun fichier de conf.d ignoré par SSSD (sssctl config-check)" sh -c 'r="$(sssctl config-check 2>&1)"; ! echo "$r" | grep -q "did not pass access check" && echo "$r" | grep -Eq "^Used configuration snippet files: [1-9]" && echo "$r" | grep -q "/etc/sssd/conf.d/90-liaison.conf"'
 test_ "pas de secret dans sssd.conf" sh -c '! grep -q ldap_default_authtok /etc/sssd/sssd.conf'
 test_ "hors ligne 7 jours" grep -Eq '^offline_credentials_expiration = 7$' /etc/sssd/sssd.conf
 test_ "cache des identifiants" grep -Eq '^cache_credentials = true$' /etc/sssd/sssd.conf

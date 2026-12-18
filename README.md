@@ -230,7 +230,7 @@ Essayé ici avec la **vraie image LLDAP v0.6.4** en LDAPS avec une autorité int
 
 ### Contrôle de la connexion et diagnostic
 
-Après la configuration de SSSD, le rôle teste l'annuaire avec la même bibliothèque que SSSD (`ldapwhoami`, libldap) :
+Après la configuration de SSSD, le rôle teste l'annuaire avec la même bibliothèque que SSSD (`ldapsearch` de portée « base » sur la base de l'annuaire, libldap ; pas `ldapwhoami`, que l'outpost LDAP d'authentik refuse par « Protocol error (2) ») :
 TLS avec le certificat servi, puis la liaison avec le compte de liaison (mot de passe passé par l'entrée standard,
 jamais affiché : `no_log`). En cas d'échec, il s'arrête avec un message clair au lieu de laisser SSSD « Offline » :
 - **Certificat de l'annuaire NON RECONNU**, avec l'empreinte du certificat servi et celle du certificat installé ;
@@ -260,6 +260,9 @@ Le bureau retenu est affiché par Ansible et dans le bilan de `installer-poste.s
 | raccourcis Odoo et Drive | menu et favoris | menu, et posés sur le bureau de chaque employé à l'ouverture de session (marqués sûrs) |
 | Terminal | réservé au groupe sudo (Ptyxis, gnome-terminal) | réservé au groupe sudo (xfce4-terminal) |
 | RustDesk | capture DRM (Wayland) | capture X11 classique, pas de capture DRM |
+
+**Nom de connexion** : avec authentik, l'employé tape son **nom d'utilisateur authentik** (attribut `cn`), pas son
+adresse e-mail ni son nom complet (vérifié sur un vrai poste 24.04). Avec LLDAP, c'est l'attribut `uid`.
 
 **Saisie manuelle de l'identifiant** : c'est le point vital. Sans elle, LightDM ne montre que les comptes locaux et
 les comptes de l'annuaire ne peuvent pas se connecter. Le rôle vérifie avec `lightdm --show-config` que les trois

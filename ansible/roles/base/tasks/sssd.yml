@@ -87,18 +87,30 @@
     cache_valid_time: 3600
 
 # Ubuntu 26.04 : SSSD tourne sous l'utilisateur « sssd » et son service remet root:sssd en lecture
-# de groupe sur /etc/sssd à chaque démarrage. Ubuntu 24.04 : SSSD tourne en root et exige root:root 0600.
-# On lit l'utilisateur du service et on aligne les droits (rôle idempotent sur les deux versions).
+# de groupe sur /etc/sssd à chaque démarrage. Ubuntu 24.04 : SSSD tourne en root et IGNORE un fichier de conf.d
+# qui n'est pas root:root 0600 (« did not pass access check », puis « Cannot parse authtok » et Offline).
+# On prend l'utilisateur réel du processus sssd s'il tourne, sinon celui du service (User= vide : root).
 - name: Lire l'utilisateur du service SSSD
   ansible.builtin.systemd_service:
     name: sssd
   register: base_sssd_service
 
+- name: Lire l'utilisateur réel du processus SSSD
+  ansible.builtin.command: ps -o user= -C sssd
+  register: base_sssd_processus
+  changed_when: false
+  failed_when: false
+
 - name: Choisir les droits des fichiers SSSD
+  vars:
+    base_sssd_utilisateur: >-
+      {{ (base_sssd_processus.stdout_lines | default([]) | map('trim') | select | first)
+         | default(base_sssd_service.status.User | default('', true), true) | default('root', true) }}
   ansible.builtin.set_fact:
-    base_sssd_groupe: "{{ 'sssd' if base_sssd_service.status.User | default('') == 'sssd' else 'root' }}"
-    base_sssd_mode: "{{ '0640' if base_sssd_service.status.User | default('') == 'sssd' else '0600' }}"
-    base_sssd_mode_dossier: "{{ '0751' if base_sssd_service.status.User | default('') == 'sssd' else '0711' }}"
+    base_sssd_utilisateur_reel: "{{ base_sssd_utilisateur }}"
+    base_sssd_groupe: "{{ 'sssd' if base_sssd_utilisateur == 'sssd' else 'root' }}"
+    base_sssd_mode: "{{ '0640' if base_sssd_utilisateur == 'sssd' else '0600' }}"
+    base_sssd_mode_dossier: "{{ '0751' if base_sssd_utilisateur == 'sssd' else '0711' }}"
 
 - name: Installer sssd.conf
   ansible.builtin.template:
@@ -131,9 +143,20 @@
   ansible.builtin.command: sssctl config-check
   register: base_sssctl
   changed_when: false
-  failed_when: >-
-    base_sssctl.rc != 0 or
-    'Issues identified by validators: 0' not in base_sssctl.stdout
+  failed_when: false
+
+- name: Arrêter si la configuration SSSD est refusée ou le mot de passe de liaison ignoré
+  ansible.builtin.assert:
+    that:
+      - "'Issues identified by validators: 0' in base_sssctl.stdout"
+      - "'did not pass access check' not in base_sssctl.stdout"
+      - "'/etc/sssd/conf.d/90-liaison.conf' in base_sssctl.stdout"
+      - base_sssctl.rc == 0
+    fail_msg: >-
+      SSSD refuse sa configuration ou ignore /etc/sssd/conf.d/90-liaison.conf (sssd tourne sous
+      « {{ base_sssd_utilisateur_reel }} », droits appliqués root:{{ base_sssd_groupe }} {{ base_sssd_mode }}) :
+      {{ base_sssctl.stdout_lines | reject('match', '^\\s*$') | join(' | ') | truncate(400) }}
+    quiet: true
 
 - name: Lire la configuration PAM de session
   ansible.builtin.slurp:
@@ -152,7 +175,23 @@
     state: started
   when: ansible_facts.service_mgr == 'systemd'
 
-# Contrôle de la connexion, avec la même bibliothèque que SSSD (libldap) : un échec donne un message clair
+- name: Appliquer le redémarrage de SSSD avant de recontrôler
+  ansible.builtin.meta: flush_handlers
+
+- name: Recontrôler la configuration SSSD après le démarrage
+  ansible.builtin.command: sssctl config-check
+  register: base_sssctl_apres
+  changed_when: false
+  failed_when: >-
+    base_sssctl_apres.rc != 0 or
+    'did not pass access check' in base_sssctl_apres.stdout or
+    '/etc/sssd/conf.d/90-liaison.conf' not in base_sssctl_apres.stdout
+  when: ansible_facts.service_mgr == 'systemd'
+
+# Contrôle de la connexion, avec la même bibliothèque que SSSD (libldap) : un échec donne un message clair.
+# ldapsearch de portée « base » sur la base de l'annuaire, pas ldapwhoami : l'outpost LDAP d'authentik ne gère
+# pas l'opération WhoAmI (« Protocol error (2) » même quand la liaison réussit). Code 32 (base introuvable)
+# veut aussi dire que TLS et la liaison sont acceptés
 # au lieu d'un « Offline » silencieux. Sauté si l'annuaire ne répond pas (le poste sera configuré quand même).
 - name: Lire l'hôte et le port de l'annuaire
   ansible.builtin.set_fact:
@@ -171,7 +210,8 @@
 
 - name: Tester TLS et la liaison avec le compte de liaison
   ansible.builtin.command:
-    argv: [ldapwhoami, -x, -H, "{{ base_ldap.uri }}", -D, "{{ base_ldap.liaison_dn }}", -y, /dev/stdin]
+    argv: [ldapsearch, -x, -LLL, -H, "{{ base_ldap.uri }}", -D, "{{ base_ldap.liaison_dn }}", -y, /dev/stdin,
+           -b, "{{ base_ldap.base_dn }}", -s, base, -l, "10", dn]
     stdin: "{{ base_sssd_liaison_mot_de_passe }}"
     stdin_add_newline: false
   environment:
@@ -200,7 +240,7 @@
   when:
     - base_ldap_liaison is defined
     - base_ldap_liaison.rc is defined
-    - base_ldap_liaison.rc != 0
+    - base_ldap_liaison.rc not in [0, 32]
 
 - name: Arrêter avec un message clair si TLS ou la liaison échoue
   ansible.builtin.fail:
@@ -214,7 +254,7 @@
   when:
     - base_ldap_liaison is defined
     - base_ldap_liaison.rc is defined
-    - base_ldap_liaison.rc != 0
+    - base_ldap_liaison.rc not in [0, 32]
 
 - name: Signaler que le contrôle de l'annuaire est sauté
   ansible.builtin.debug:

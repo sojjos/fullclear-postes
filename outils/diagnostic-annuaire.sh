@@ -71,8 +71,11 @@ printf '   Mot de passe du compte de liaison (vide = sauter) : ' >/dev/tty
 IFS= read -rs mdp </dev/tty || mdp=""; printf '\n' >/dev/tty
 if [ -n "$mdp" ]; then
   printf '%s' "$mdp" > "$t/m"; chmod 600 "$t/m"; unset mdp
-  if LDAPTLS_CACERT="$bundle" ldapwhoami -x -H "ldaps://$hote:$port" -D "$liaison_dn" -y "$t/m" >"$t/who.txt" 2>&1; then
-    info "Liaison acceptée : $(cat "$t/who.txt")"
+  # ldapsearch de portée « base », pas ldapwhoami : l'outpost LDAP d'authentik répond « Protocol error (2) » à WhoAmI.
+  LDAPTLS_CACERT="$bundle" ldapsearch -x -LLL -H "ldaps://$hote:$port" -D "$liaison_dn" -y "$t/m" -b "$base" -s base -l 10 dn \
+    >"$t/who.txt" 2>&1; rc=$?
+  if [ "$rc" = 0 ] || [ "$rc" = 32 ]; then
+    info "Liaison acceptée ($liaison_dn)."
     n="$(LDAPTLS_CACERT="$bundle" ldapsearch -x -LLL -H "ldaps://$hote:$port" -D "$liaison_dn" -y "$t/m" -b "$base" \
          "(|(objectClass=user)(objectClass=posixAccount))" dn 2>/dev/null | grep -c '^dn:')"
     info "Comptes visibles par la liaison : $n (0 = droits de recherche manquants pour ce compte)"
