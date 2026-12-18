@@ -261,7 +261,7 @@ bureau_retenu="$(grep -o '"msg": "Bureau : [^"]*"' "$JOURNAL" | tail -1 | sed 's
 info "Bureau : ${bureau_retenu:-inconnu}"
 info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages du bureau, Terminal réservé au groupe sudo,"
 info "           mises à jour de sécurité automatiques, agent RustDesk, compte $ADMIN."
-if [ "$artcraft" = true ]; then info "Appliqué : Google Chrome, applications ArtCraft (mises à jour chaque semaine, journal /var/log/fullclear-logiciels.log)."
+if [ "$artcraft" = true ]; then info "Appliqué : Google Chrome, applications ArtCraft aux versions épinglées (journal /var/log/fullclear-logiciels.log)."
 else info "Appliqué : Google Chrome. SAUTÉ    : applications ArtCraft (--sans-artcraft)."; fi
 [ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 7 jours." \
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."

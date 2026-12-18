@@ -9,7 +9,7 @@
 #   IMAGE_UBUNTU_2404  image Ubuntu 24.04 : ajoute l'essai de installer-poste.sh sur Ubuntu 24.04 et sur Xubuntu 24.04
 #   IMAGE_LLDAP   image LLDAP (défaut ghcr.io/lldap/lldap:v0.6.4)
 #   ISO_REEL=1    ajoute à l'étape 5 la fabrication des deux vraies ISO (environ 10,5 Go téléchargés ; CACHE_ISO pour les garder)
-#   ARTCRAFT_REEL=1  ajoute à l'étape 17 l'installation des vraies releases ArtCraft depuis GitHub (environ 724 Mo)
+#   ARTCRAFT_REEL=1  ajoute à l'étape 17 l'installation des vraies versions ArtCraft épinglées, depuis GitHub (environ 724 Mo)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 racine="$PWD"
@@ -102,7 +102,7 @@ tests/essai-lldap.sh
 etape "16. Contrôles de l'annuaire : certificat absent ou autre, clé dans --ca, DER, mauvais mot de passe"
 tests/essai-controles-annuaire.sh
 
-etape "17. Applications ArtCraft : faux GitHub local (installation, mises à jour, refus, retrait)${ARTCRAFT_REEL:+, puis vraies releases}"
+etape "17. Applications ArtCraft : faux GitHub local (versions épinglées, refus, retrait)${ARTCRAFT_REEL:+, puis vraies versions épinglées}"
 tests/essai-artcraft.sh
 
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then

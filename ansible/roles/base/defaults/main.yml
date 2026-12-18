@@ -20,16 +20,27 @@ base_chrome: true
 base_chrome_cle_url: "https://dl.google.com/linux/linux_signing_key.pub"
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
-# Applications ArtCraft (libres, MIT ou Apache-2.0) : .deb de la dernière release GitHub, empreinte vérifiée
-# contre SHA256SUMS.txt, mises à jour chaque semaine (timer fullclear-logiciels, journal /var/log/fullclear-logiciels.log).
-# false : tout est retiré (paquets, timer, script).
+# Applications ArtCraft (libres, MIT ou Apache-2.0). Le compte GitHub storytold n'est PAS à Full Clear :
+# chaque application est épinglée ici à une version et au SHA256 de son .deb linux-x86_64, relevé sur le .deb
+# téléchargé (et identique au SHA256SUMS.txt de la release) le 18 décembre 2026. Aucune mise à jour automatique :
+# mettre à jour = un commit relu qui change version et sha256, puis ansible-pull ou installer-poste.sh.
+# Un .deb dont l'empreinte diffère est refusé et rien n'est changé (journal /var/log/fullclear-logiciels.log).
+# false : tout est retiré (paquets et script).
 base_logiciels_artcraft: true
 base_artcraft_source: "https://github.com/storytold"
 base_artcraft_applications:
-  - pdfcraft
-  - vectorcraft
-  - lightcraft
-  - designcraft
+  - nom: pdfcraft
+    version: "0.23.2"
+    sha256: "a3bb94c645d0fa77fc948dacf21199bdd3fd9812f0d506268a97507635e344f8"
+  - nom: vectorcraft
+    version: "0.26.0"
+    sha256: "abcbbea108874d4fc34b8d4523bde3cdced0f2d8215ea50a824e70455da66513"
+  - nom: lightcraft
+    version: "0.23.0"
+    sha256: "575d446fdb6901d8e2adc28fb3f14ccce2f277ce2ce6f70b307b816d3e16f1e7"
+  - nom: designcraft
+    version: "0.22.0"
+    sha256: "f8f15868641670ca866fa065e2d414d50b9d9c452ddea4ac2a892043c242d4c7"
 
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.

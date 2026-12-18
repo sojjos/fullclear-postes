@@ -1,10 +1,46 @@
----
-# Applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft) : .deb de la dernière release GitHub,
-# empreinte vérifiée contre SHA256SUMS.txt, mise à jour chaque semaine par un timer systemd.
-# base_logiciels_artcraft: false retire tout d'un coup (paquets, timer, script).
-- name: Installer et mettre à jour ArtCraft
+# Applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft) : .deb à la version épinglée dans
+# defaults/main.yml, empreinte SHA256 vérifiée contre celle du dépôt (jamais contre la release de l'éditeur).
+# Pas de mise à jour automatique : un commit relu change la version, puis ansible-pull ou installer-poste.sh.
+# base_logiciels_artcraft: false retire tout d'un coup (paquets et script).
+- name: Retirer l'ancienne mise à jour hebdomadaire (timer et service)
+  block:
+    - name: Arrêter l'ancien timer
+      ansible.builtin.systemd_service:
+        name: fullclear-logiciels.timer
+        enabled: false
+        state: stopped
+      failed_when: false
+      when: ansible_facts.service_mgr == 'systemd'
+
+    - name: Supprimer l'ancien timer et l'ancien service
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/fullclear-logiciels.timer
+        - /etc/systemd/system/fullclear-logiciels.service
+      register: base_artcraft_anciennes_unites
+
+    - name: Recharger systemd après le retrait
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when:
+        - base_artcraft_anciennes_unites is changed
+        - ansible_facts.service_mgr == 'systemd'
+
+- name: Installer ArtCraft aux versions épinglées
   when: base_logiciels_artcraft | bool
   block:
+    - name: Vérifier les épinglages (nom, version, SHA256)
+      ansible.builtin.assert:
+        that:
+          - item.nom is match('^[a-z][a-z0-9-]*$')
+          - (item.version | string) is match('^[0-9][0-9A-Za-z.+~]*$')
+          - (item.sha256 | string) is match('^[0-9a-f]{64}$')
+        fail_msg: "Épinglage ArtCraft invalide : {{ item }}"
+        quiet: true
+      loop: "{{ base_artcraft_applications }}"
+
     - name: Installer curl
       ansible.builtin.apt:
         name: curl
@@ -18,18 +54,18 @@
         group: root
         mode: "0700"
 
-    - name: Écrire la liste des applications ArtCraft
+    - name: Écrire les versions épinglées
       ansible.builtin.copy:
         dest: /etc/fullclear/logiciels.conf
         content: |
-          # Écrit par Ansible (rôle base, artcraft.yml) : modifier les variables du rôle, pas ce fichier.
+          # Écrit par Ansible (rôle base, artcraft.yml) : modifier base_artcraft_applications, pas ce fichier.
           BASE="{{ base_artcraft_source }}"
-          APPLICATIONS="{{ base_artcraft_applications | join(' ') }}"
+          EPINGLES="{% for a in base_artcraft_applications %}{{ a.nom }} {{ a.version }} {{ a.sha256 }}{{ '\n' if not loop.last else '' }}{% endfor %}"
         owner: root
         group: root
         mode: "0644"
 
-    - name: Installer le script de mise à jour ArtCraft
+    - name: Installer le script d'installation ArtCraft
       ansible.builtin.copy:
         src: "{{ base_racine }}/logiciels/fullclear-logiciels"
         dest: /usr/local/sbin/fullclear-logiciels
@@ -37,27 +73,7 @@
         group: root
         mode: "0755"
 
-    - name: Installer le service et le timer hebdomadaire
-      ansible.builtin.copy:
-        src: "{{ base_racine }}/logiciels/{{ item }}"
-        dest: "/etc/systemd/system/{{ item }}"
-        owner: root
-        group: root
-        mode: "0644"
-      loop:
-        - fullclear-logiciels.service
-        - fullclear-logiciels.timer
-      register: base_artcraft_unites
-
-    - name: Activer le timer hebdomadaire
-      ansible.builtin.systemd_service:
-        name: fullclear-logiciels.timer
-        enabled: true
-        state: started
-        daemon_reload: "{{ base_artcraft_unites is changed }}"
-      when: ansible_facts.service_mgr == 'systemd'
-
-    - name: Installer ou mettre à jour les applications maintenant
+    - name: Installer les applications aux versions épinglées
       ansible.builtin.command: /usr/local/sbin/fullclear-logiciels
       register: base_artcraft_maj
       changed_when: "' : installé ' in base_artcraft_maj.stdout"
@@ -69,25 +85,15 @@
 - name: Retirer ArtCraft
   when: not (base_logiciels_artcraft | bool)
   block:
-    - name: Arrêter le timer ArtCraft
-      ansible.builtin.systemd_service:
-        name: fullclear-logiciels.timer
-        enabled: false
-        state: stopped
-      failed_when: false
-      when: ansible_facts.service_mgr == 'systemd'
-
-    - name: Retirer le timer, le service et le script
+    - name: Retirer le script et sa configuration
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
       loop:
-        - /etc/systemd/system/fullclear-logiciels.timer
-        - /etc/systemd/system/fullclear-logiciels.service
         - /usr/local/sbin/fullclear-logiciels
         - /etc/fullclear/logiciels.conf
 
     - name: Désinstaller les applications ArtCraft
       ansible.builtin.apt:
-        name: "{{ base_artcraft_applications }}"
+        name: "{{ base_artcraft_applications | map(attribute='nom') | list }}"
         state: absent

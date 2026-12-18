@@ -70,7 +70,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
 | `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
-| `logiciels/` | mise à jour hebdomadaire des applications ArtCraft (script, service et timer systemd) |
+| `logiciels/` | installation des applications ArtCraft aux versions épinglées (script lancé par Ansible) |
 | `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
 | `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
@@ -164,9 +164,10 @@ la vraie image LLDAP v0.6.4, et (avec `IMAGE_UBUNTU_2404`) le même essai de l'i
 et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`), et les contrôles de l'annuaire sur cinq cas
 (certificat absent, autre certificat, clé privée dans `--ca`, fichier DER avec mauvais puis bon mot de passe).
 
-Également : `essai-artcraft.sh` (faux GitHub local : installation, mise à jour par le timer, refus d'empreinte,
-`.deb` absent, dépôt injoignable, pas de retour en arrière, retrait complet ; `ARTCRAFT_REEL=1` installe les vraies
-releases), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
+Également : `essai-artcraft.sh` (faux GitHub local : installation aux versions épinglées, « dernière release »
+non épinglée ignorée, montée de version par épinglage, `.deb` modifié refusé malgré le `SHA256SUMS.txt` de
+l'éditeur, épinglage invalide refusé, `.deb` introuvable, pas de timer, retrait complet ; `ARTCRAFT_REEL=1`
+installe les vraies versions épinglées), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
 fabrique les deux vraies ISO et contrôle leur contenu), `essai-premier-demarrage.sh` (poste « sorti de la clé » :
 disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
 valables, aucun secret écrit) et `essai-iso-qemu.sh` (démarrage d'une ISO dans QEMU, captures d'écran).
@@ -186,17 +187,21 @@ mêmes endroits et avec le même contenu que ceux du paquet Chrome lui-même (`/
 la clé (Google ajoute une sous-clé de signature chaque année). Les mises à jour automatiques autorisent l'origine
 `Google LLC:stable` en plus des correctifs de sécurité d'Ubuntu. `base_chrome: false` pour ne pas l'installer.
 
-**Applications ArtCraft** : PdfCraft, VectorCraft, LightCraft et DesignCraft (libres, MIT ou Apache-2.0, en
-développement actif), sur GNOME et XFCE. Vérifié le 16 décembre 2026 : la dernière release GitHub de chacune publie
-un `.deb` x86_64 (`<app>-<ver>-linux-x86_64.deb`, paquet Debian classique avec son raccourci de menu) et un
-`SHA256SUMS.txt` qui le liste (PdfCraft 0.23.2, VectorCraft 0.26.0, LightCraft 0.23.0, DesignCraft 0.22.0) ; pas
-besoin d'AppImage. `/usr/local/sbin/fullclear-logiciels` lit `SHA256SUMS.txt` de la dernière release
-(`<dépôt>/releases/latest/download/`, sans API GitHub), télécharge le `.deb` seulement s'il est plus récent que la
-version installée, **refuse** s'il est absent de la liste ou si son empreinte diffère, et l'installe par apt. Ansible
-le lance à l'installation, puis `fullclear-logiciels.timer` chaque semaine (heure tirée au hasard dans les 6 h,
-rattrapée si le poste était éteint). Tout va dans `/var/log/fullclear-logiciels.log` ; un échec est noté et n'arrête
-ni les autres applications ni le poste. `base_logiciels_artcraft: false` (ou `--sans-artcraft` de l'installateur)
-retire tout d'un coup : les quatre paquets, le timer et le script. Environ 724 Mo à télécharger la première fois.
+**Applications ArtCraft** : PdfCraft, VectorCraft, LightCraft et DesignCraft (libres, MIT ou Apache-2.0), sur
+GNOME et XFCE. Elles viennent du compte GitHub `storytold`, qui **n'est pas à Full Clear** : un `.deb` s'installe
+en root, donc on ne fait confiance qu'à ce qui est écrit dans ce dépôt. Chaque application est **épinglée** dans
+`ansible/roles/base/defaults/main.yml` (`base_artcraft_applications`) à une version et au SHA256 de son `.deb`
+x86_64 (PdfCraft 0.23.2, VectorCraft 0.26.0, LightCraft 0.23.0, DesignCraft 0.22.0 ; empreintes relevées le
+18 décembre 2026 sur les `.deb` téléchargés). `/usr/local/sbin/fullclear-logiciels` télécharge le `.deb` de cette
+version précise (`<dépôt>/releases/download/v<ver>/<app>-<ver>-linux-x86_64.deb`, jamais `releases/latest`, jamais
+le `SHA256SUMS.txt` de l'éditeur), **refuse** si l'empreinte diffère de celle du dépôt, et l'installe par apt.
+Il n'y a **aucune mise à jour automatique** : Ansible le lance à l'installation, puis à chaque `ansible-pull` ou
+`installer-poste.sh`. Pour mettre à jour : télécharger le nouveau `.deb`, vérifier son empreinte
+(`sha256sum`, à comparer au `SHA256SUMS.txt` de la release), relire les changements de l'éditeur, puis un commit
+relu qui change `version` et `sha256`. Tout va dans `/var/log/fullclear-logiciels.log` ; un échec (réseau,
+empreinte, apt) est noté, ne change rien et n'arrête ni les autres applications ni le poste.
+`base_logiciels_artcraft: false` (ou `--sans-artcraft` de l'installateur) retire les quatre paquets et le script.
+Environ 724 Mo à télécharger la première fois.
 
 **Raccourci « Assistant IA Full Clear »** vers `https://chat.fullclear.be`, comme Odoo et Google Drive : menu,
 favoris GNOME, bureau XFCE, icône générique Full Clear (bulle de dialogue).

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Full Clear : installe ou met à jour les applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft)
-# depuis la dernière release GitHub de chacune. Lancé par Ansible, puis chaque semaine par fullclear-logiciels.timer.
-# Pour chaque application : lit SHA256SUMS.txt de la dernière release, prend le .deb linux-x86_64, l'installe
-# seulement s'il est plus récent que la version installée, et seulement si son empreinte SHA256 correspond.
-# Tout est écrit dans /var/log/fullclear-logiciels.log. Un échec est noté et n'empêche ni les autres
-# applications ni le reste du poste (code de sortie 0).
+# Full Clear : installe les applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft) à la version
+# ÉPINGLÉE dans le dépôt fullclear-postes (ansible/roles/base/defaults/main.yml : version et SHA256 de chaque .deb).
+# Lancé par Ansible seulement (installation, ansible-pull, installer-poste.sh) : aucune mise à jour automatique.
+# Le compte GitHub de l'éditeur n'est pas à Full Clear : on ne lit jamais « la dernière release » ni ses
+# SHA256SUMS.txt. Seule l'empreinte écrite dans notre dépôt fait foi ; une autre empreinte est refusée.
+# Mettre à jour une application = un commit relu qui change sa version et son SHA256.
+# Tout est écrit dans /var/log/fullclear-logiciels.log. Un échec (réseau, empreinte, apt) est noté, ne change rien
+# sur le poste et n'empêche ni les autres applications ni le reste de l'installation (code de sortie 0).
 set -uo pipefail
 CONF=/etc/fullclear/logiciels.conf
 JOURNAL=/var/log/fullclear-logiciels.log
 BASE="https://github.com/storytold"
-APPLICATIONS="pdfcraft vectorcraft lightcraft designcraft"
+EPINGLES=""
 # shellcheck source=/dev/null
 [ -r "$CONF" ] && . "$CONF"
 
@@ -18,32 +20,31 @@ note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "$JOURNAL
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 export DEBIAN_FRONTEND=noninteractive
 
-for app in $APPLICATIONS; do
-  url="$BASE/$app/releases/latest/download"
-  if ! curl -fsSL --max-time 60 -o "$travail/$app.sums" "$url/SHA256SUMS.txt"; then
-    note "$app : ÉCHEC, SHA256SUMS.txt introuvable ($url) : rien n'est changé"; continue
+[ -n "$EPINGLES" ] || note "aucune application épinglée dans $CONF : rien à faire"
+# Une ligne par application : « nom version sha256 ».
+while read -r app version empreinte reste; do
+  [ -n "${app:-}" ] || continue
+  if ! [[ "$app" =~ ^[a-z][a-z0-9-]*$ && "${version:-}" =~ ^[0-9][0-9A-Za-z.+~]*$ && "${empreinte:-}" =~ ^[0-9a-f]{64}$ && -z "${reste:-}" ]]; then
+    note "${app} : REFUS, épinglage invalide (nom, version ou SHA256) : rien n'est changé"; continue
   fi
-  ligne="$(grep -E "^[0-9a-f]{64}  $app-[0-9][0-9A-Za-z.+~]*-linux-x86_64\.deb$" "$travail/$app.sums" | head -1)"
-  if [ -z "$ligne" ]; then
-    note "$app : ÉCHEC, aucun .deb linux-x86_64 dans SHA256SUMS.txt : rien n'est changé"; continue
-  fi
-  empreinte="${ligne%% *}"; deb="${ligne##* }"
-  version="${deb#"$app"-}"; version="${version%-linux-x86_64.deb}"
+  deb="$app-$version-linux-x86_64.deb"
   installee="$(dpkg-query -W -f='${Status} ${Version}' "$app" 2>/dev/null | sed -n 's/^install ok installed //p')"
-  if [ -n "$installee" ] && ! dpkg --compare-versions "$version" gt "${installee%-*}"; then
-    note "$app : à jour ($installee)"; continue
+  if [ -n "$installee" ] && [ "${installee%-*}" = "$version" ]; then
+    note "$app : à jour ($installee, version épinglée)"; continue
   fi
-  if ! curl -fsSL --max-time 1800 -o "$travail/$deb" "$url/$deb"; then
-    note "$app : ÉCHEC, téléchargement de $deb impossible : rien n'est changé"; continue
+  url="$BASE/$app/releases/download/v$version/$deb"
+  if ! curl -fsSL --max-time 1800 -o "$travail/$deb" "$url"; then
+    note "$app : ÉCHEC, téléchargement de $url impossible : rien n'est changé"; continue
   fi
   if [ "$(sha256sum "$travail/$deb" | cut -d' ' -f1)" != "$empreinte" ]; then
-    note "$app : REFUS, empreinte SHA256 de $deb différente de SHA256SUMS.txt : rien n'est installé"; continue
+    note "$app : REFUS, empreinte SHA256 de $deb différente de celle épinglée dans le dépôt : rien n'est installé"
+    rm -f "$travail/$deb"; continue
   fi
-  if apt-get install -y -q -o DPkg::Lock::Timeout=600 "$travail/$deb" >>"$JOURNAL" 2>&1; then
+  if apt-get install -y -q --allow-downgrades -o DPkg::Lock::Timeout=600 "$travail/$deb" >>"$JOURNAL" 2>&1; then
     note "$app : installé $version (avant : ${installee:-absent})"
   else
     note "$app : ÉCHEC de l'installation de $deb (voir les lignes apt ci-dessus)"
   fi
   rm -f "$travail/$deb"
-done
+done <<< "$EPINGLES"
 exit 0
