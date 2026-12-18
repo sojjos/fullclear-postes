@@ -1,0 +1,23 @@
+---
+# Passage automatique (fullclear-ansible-pull, toutes les 4 h) : sur le PC lui-même, SANS AUCUN SECRET.
+# Appliqué seulement après vérification de la signature du commit (voir pull/fullclear-ansible-pull).
+# Reprend les choix faits à l'installation (/etc/fullclear/poste.yml, écrit par le rôle : bureau, annuaire,
+# ArtCraft, Chrome, SSSD) et applique : bureau, fonds, raccourcis, règles dconf, Chrome, ArtCraft épinglés,
+# mises à jour, configuration SSSD (le mot de passe de liaison déjà en place n'est pas touché).
+# Pas de chiffrement, pas de compte d'administration, pas de réglages RustDesk : ils demandent des secrets
+# et restent le travail d'installer-poste.sh.
+- name: Mettre à jour ce poste Full Clear depuis le dépôt signé
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars_files:
+    - /etc/fullclear/poste.yml
+  vars:
+    base_pull_passage: true
+    base_sssd_sans_secret: true
+    base_sssd_controle_connexion: false
+    base_chiffrement: false
+    base_admin_local: false
+    base_rustdesk: false
+  roles:
+    - role: base

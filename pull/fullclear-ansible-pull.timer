@@ -1,0 +1,12 @@
+# Full Clear : 5 minutes après le démarrage, puis toutes les 4 heures (avec un décalage au hasard pour ne pas
+# charger tous les postes en même temps). Le script saute le passage sur batterie à 30 % ou moins.
+[Unit]
+Description=Full Clear : configuration du poste toutes les 4 heures
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=4h
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

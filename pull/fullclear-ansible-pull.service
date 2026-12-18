@@ -1,0 +1,13 @@
+# Full Clear : applique la configuration publiée dans le dépôt fullclear-postes, seulement si le commit est signé
+# par une clé autorisée (/etc/fullclear/signataires-autorises). Lancé par fullclear-ansible-pull.timer.
+[Unit]
+Description=Full Clear : configuration du poste depuis le dépôt signé
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fullclear-ansible-pull
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

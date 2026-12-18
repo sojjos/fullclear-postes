@@ -8,6 +8,7 @@
     fail_msg: "Mot de passe du compte de liaison manquant ou d'exemple (coffre ou installer-poste.sh)."
     quiet: true
   no_log: true
+  when: not (base_sssd_sans_secret | bool)
 
 - name: Créer le dossier Full Clear de configuration
   ansible.builtin.file:
@@ -137,6 +138,17 @@
     mode: "{{ base_sssd_mode }}"
   no_log: true
   notify: Redémarrer sssd
+  when: not (base_sssd_sans_secret | bool)
+
+# Passage automatique : le fichier existant garde son contenu, seuls ses droits sont alignés.
+- name: Aligner les droits du mot de passe de liaison en place
+  ansible.builtin.file:
+    path: /etc/sssd/conf.d/90-liaison.conf
+    owner: root
+    group: "{{ base_sssd_groupe }}"
+    mode: "{{ base_sssd_mode }}"
+  notify: Redémarrer sssd
+  when: base_sssd_sans_secret | bool
 
 # Changement du nom de connexion (par exemple cn vers mail) : les comptes gardent leur uidNumber et leur
 # dossier (/home/<cn>), mais le cache SSSD les connaît sous l'ancien nom. On repart d'un cache vide une fois

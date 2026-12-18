@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Essai de la mise à jour automatique signée (pull/fullclear-ansible-pull, son timer, ansible/poste-pull.yml).
+# Un faux dépôt fullclear-postes (copie de ce dossier) est servi en HTTP par le conteneur « serveur-git » ;
+# une clé SSH d'essai, créée ici et jetée à la fin, est la seule clé autorisée.
+# Contrôles : timer présent et actif ; aucune clé autorisée = refus ; commit non signé, commit signé par une autre
+# clé : refus, rien appliqué ; commit signé : appliqué ; retour en arrière refusé ; batterie faible : sauté ;
+# un seul passage à la fois ; état lu par verifier-poste.
+# À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, CA_PROXY, CGROUP_HOTE.
+set -euo pipefail
+racine="$PWD"
+echecs=0
+ok() { echo "  OK    $1"; }
+ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
+travail="$(mktemp -d)"
+trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || docker rm -f poste-pull serveur-git >/dev/null 2>&1 || true' EXIT
+dans() { docker exec -i poste-pull "$@"; }
+etat() { dans sed -n "s/^$1=//p" /var/lib/fullclear/dernier-passage 2>/dev/null || true; }
+passage() { dans systemctl start fullclear-ansible-pull.service >/dev/null 2>&1; }  # code ≠ 0 si refus
+nom_odoo() { dans sed -n 's/^Name=//p' /usr/share/applications/fullclear-odoo.desktop 2>/dev/null | head -1; }
+
+echo "Clés et faux dépôt"
+ssh-keygen -q -t ed25519 -N "" -C essai-publication -f "$travail/cle" >/dev/null
+ssh-keygen -q -t ed25519 -N "" -C intrus -f "$travail/intrus" >/dev/null
+autorises="essai-publication namespaces=\"git\" $(cut -d' ' -f1,2 "$travail/cle.pub")"
+src="$travail/src"; mkdir -p "$src"
+rsync -a --exclude .git --exclude tests --exclude '*.iso' "$racine/" "$src/"
+printf '# Clé d essai (tests/essai-pull.sh)\n%s\n' "$autorises" > "$src/cles/signataires-autorises"
+g() { git -C "$src" -c user.name=Essai -c user.email=essai@example.invalid -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c commit.gpgsign=false "$@"; }
+signe() { g -c user.signingkey="$travail/cle" commit -q -S "$@"; }
+publier() { git -C "$src" push -q --force "$travail/www/fullclear-postes.git" HEAD:main && git -C "$travail/www/fullclear-postes.git" update-server-info; }
+g init -q -b main; g add -A; signe -m "version 1 signée"
+v1="$(git -C "$src" rev-parse HEAD)"
+mkdir -p "$travail/www"; git init -q --bare "$travail/www/fullclear-postes.git"; publier
+ok "dépôt d'essai : commit $(echo "$v1" | cut -c1-12) signé par la clé d'essai"
+
+echo "Poste"
+image_poste=fullclear/poste-essai
+if [ -n "${IMAGE_UBUNTU:-}" ]; then
+  image_poste=fullclear/poste-essai-variante-gnome
+  docker build -q -t "$image_poste" --build-arg IMAGE="$IMAGE_UBUNTU" --build-arg PAQUETS="" -f tests/Dockerfile.poste-essai tests >/dev/null
+fi
+docker network inspect essai-postes >/dev/null 2>&1 || docker network create essai-postes >/dev/null
+docker rm -f poste-pull serveur-git >/dev/null 2>&1 || true
+docker run -d --name serveur-git --network essai-postes -v "$travail/www:/www:ro" fullclear/poste-essai \
+  python3 -m http.server 80 -d /www >/dev/null
+docker run -d --name poste-pull --network essai-postes --privileged --cgroupns=host \
+  -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" --tmpfs /run --tmpfs /run/lock "$image_poste" >/dev/null
+sleep 4
+if [ -n "${CA_PROXY:-}" ]; then
+  docker cp "$CA_PROXY" poste-pull:/usr/local/share/ca-certificates/proxy-essai.crt
+  dans update-ca-certificates >/dev/null 2>&1
+fi
+printf '[postes]\nposte-pull ansible_connection=community.docker.docker ansible_python_interpreter=/usr/bin/python3\n' > "$travail/inventaire.ini"
+role() {
+  (cd ansible && ansible-playbook -i "$travail/inventaire.ini" site.yml -e @../tests/coffre.essai.yml -e base_chrome=false \
+     -e base_sssd=false -e base_pull_depot=http://serveur-git/fullclear-postes.git "$@")
+}
+
+echo "Installation : aucune clé autorisée (valeur du dépôt)"
+role > "$travail/role-1.txt" 2>&1 && ok "rôle appliqué" || { ko "rôle appliqué"; grep -E "fatal|msg" "$travail/role-1.txt" | head -5; }
+dans systemctl is-enabled fullclear-ansible-pull.timer >/dev/null && dans systemctl is-active fullclear-ansible-pull.timer >/dev/null \
+  && ok "timer activé et actif" || ko "timer activé et actif"
+dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | grep -q "OnBootUSec=5min" \
+  && dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | grep -q "OnUnitActiveUSec=4h" \
+  && ok "5 min après le démarrage, puis toutes les 4 h" || ko "horaires du timer ($(dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer))"
+dans grep -q "^base_bureau: gnome" /etc/fullclear/poste.yml && ok "choix de l'installation notés (/etc/fullclear/poste.yml)" || ko "poste.yml"
+passage && ko "sans clé autorisée : refus" || { [ "$(etat resultat)" = refus ] && ok "sans clé autorisée : refus, rien appliqué ($(etat detail | cut -c1-60)…)" || ko "sans clé autorisée ($(etat resultat))"; }
+
+echo "Clé d'essai autorisée"
+role -e "$(python3 -c 'import json,sys; print(json.dumps({"base_pull_signataires": sys.argv[1]}))' "$autorises")" > "$travail/role-2.txt" 2>&1 && ok "rôle appliqué avec la clé d'essai" || ko "rôle (clé d'essai)"
+odoo_avant="$(nom_odoo)"
+passage && ok "commit signé : passage réussi" || { ko "commit signé : passage"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -15; }
+[ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v1" ] && ok "état : ok, sha $(echo "$v1" | cut -c1-12), $(etat detail)" || ko "état après passage ($(etat resultat) $(etat sha))"
+
+echo "Commit NON signé : refus"
+sed -i 's/^Name=.*/Name=Odoo PIEGE non signé/' "$src/raccourcis/fullclear-odoo.desktop"
+g add -A; g commit -q -m "non signé"; publier
+passage && ko "commit non signé refusé" || ok "commit non signé : le service échoue"
+[ "$(etat resultat)" = refus ] && etat detail | grep -q "non signé" && ok "état : refus, « $(etat detail | cut -c1-70)… »" || ko "état refus ($(etat resultat) : $(etat detail))"
+[ "$(nom_odoo)" = "$odoo_avant" ] && ok "rien n'est appliqué (raccourci Odoo inchangé : $odoo_avant)" || ko "commit non signé appliqué ($(nom_odoo))"
+dans journalctl -u fullclear-ansible-pull --no-pager | grep -q "refus (commit non signé" && ok "message clair dans journald" || ko "journald"
+
+echo "Commit signé par une clé NON autorisée : refus"
+g -c user.signingkey="$travail/intrus" commit -q -S --amend -m "signé par un intrus"; publier
+passage && ko "clé non autorisée refusée" || ok "clé non autorisée : le service échoue"
+[ "$(etat resultat)" = refus ] && [ "$(nom_odoo)" = "$odoo_avant" ] && ok "refus, rien appliqué" || ko "clé non autorisée ($(etat resultat), $(nom_odoo))"
+
+echo "Commit signé par la clé autorisée : appliqué"
+sed -i 's/^Name=.*/Name=Odoo essai signé/' "$src/raccourcis/fullclear-odoo.desktop"
+g add -A; signe --amend -m "version 2 signée"; publier
+v2="$(git -C "$src" rev-parse HEAD)"
+passage && ok "passage réussi" || { ko "passage (commit signé v2)"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -15; }
+[ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v2" ] && ok "état : ok, sha $(echo "$v2" | cut -c1-12)" || ko "état v2 ($(etat resultat) $(etat sha))"
+[ "$(nom_odoo)" = "Odoo essai signé" ] && ok "changement appliqué (raccourci Odoo : $(nom_odoo))" || ko "changement appliqué ($(nom_odoo))"
+
+echo "Retour en arrière vers un ancien commit signé : refus"
+git -C "$src" checkout -q "$v1" && publier && git -C "$src" checkout -q main
+passage && ko "retour en arrière refusé" || { [ "$(etat resultat)" = refus ] && etat detail | grep -q "retour en arrière" && ok "retour en arrière refusé, rien appliqué" || ko "retour en arrière ($(etat detail))"; }
+[ "$(nom_odoo)" = "Odoo essai signé" ] && ok "le poste garde la version 2" || ko "version gardée ($(nom_odoo))"
+git -C "$src" checkout -q main; publier
+
+echo "Batterie et verrou"
+dans bash -c 'mkdir -p /root/alim/BAT0 /root/alim/AC; echo Battery > /root/alim/BAT0/type; echo 20 > /root/alim/BAT0/capacity; echo Mains > /root/alim/AC/type; echo 0 > /root/alim/AC/online'
+dans env FC_ALIMENTATION=/root/alim /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
+[ "$(etat resultat)" = saute ] && ok "batterie à 20 % sans secteur : passage sauté ($(etat detail))" || ko "batterie faible ($(etat resultat))"
+dans bash -c 'echo 1 > /root/alim/AC/online'
+dans env FC_ALIMENTATION=/root/alim /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
+[ "$(etat resultat)" = ok ] && ok "sur secteur : passage fait" || ko "sur secteur ($(etat resultat) : $(etat detail))"
+dans bash -c 'flock /run/fullclear-ansible-pull.lock sleep 20 & sleep 1; /usr/local/sbin/fullclear-ansible-pull' > "$travail/verrou.txt" 2>&1 || true
+grep -q "déjà en cours" "$travail/verrou.txt" && ok "un seul passage à la fois (verrou)" || ko "verrou ($(cat "$travail/verrou.txt" | head -2))"
+
+echo "verifier-poste.sh : section mise à jour automatique"
+docker cp tests/verifier-poste.sh poste-pull:/root/verifier-poste.sh
+dans bash /root/verifier-poste.sh > "$travail/verif.txt" 2>&1 || true
+sed -n '/^Mise à jour automatique signée/,/^$/p' "$travail/verif.txt" | sed 's/^/    /'
+sed -n '/^Mise à jour automatique signée/,/^$/p' "$travail/verif.txt" | grep -q "ÉCHEC" && ko "verifier-poste : section mise à jour" || ok "verifier-poste : section mise à jour"
+
+echo
+if [ "$echecs" -eq 0 ]; then echo "Essai mise à jour automatique : tous les contrôles sont passés."; else echo "Essai mise à jour automatique : $echecs contrôle(s) en échec."; fi
+exit "$echecs"

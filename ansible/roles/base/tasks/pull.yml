@@ -1,0 +1,111 @@
+# Mise à jour automatique du poste depuis le dépôt signé (pull/fullclear-ansible-pull et son timer).
+# Le rôle note aussi les choix de l'installation (/etc/fullclear/poste.yml, sans secret) que le passage
+# automatique reprend.
+- name: Créer le dossier Full Clear de configuration
+  ansible.builtin.file:
+    path: /etc/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Noter les choix de l'installation pour le passage automatique
+  ansible.builtin.copy:
+    dest: /etc/fullclear/poste.yml
+    content: |
+      # Écrit par Ansible (rôle base, pull.yml) à l'installation : relu par poste-pull.yml. Aucun secret ici.
+      {{ {'base_bureau': base_bureau_effectif,
+          'base_annuaire': base_annuaire,
+          'base_ldap_surcharges': base_ldap_surcharges,
+          'base_sssd': base_sssd | bool,
+          'base_chrome': base_chrome | bool,
+          'base_logiciels_artcraft': base_logiciels_artcraft | bool,
+          'base_pull': base_pull | bool,
+          'base_pull_depot': base_pull_depot,
+          'base_pull_branche': base_pull_branche} | to_nice_yaml(indent=2) }}
+    owner: root
+    group: root
+    mode: "0644"
+  when: not (base_pull_passage | bool)
+
+- name: Installer la mise à jour automatique signée
+  when: base_pull | bool
+  block:
+    - name: Installer git, ssh-keygen (vérification des signatures) et Ansible
+      ansible.builtin.apt:
+        name: [git, openssh-client, ansible-core]
+        state: present
+
+    - name: Vérifier la liste des clés de signature
+      ansible.builtin.assert:
+        that:
+          - base_pull_signataires is not search('PRIVATE KEY')
+        fail_msg: "cles/signataires-autorises ne doit contenir que des clés publiques."
+        quiet: true
+
+    - name: Écrire les clés autorisées à signer
+      ansible.builtin.copy:
+        dest: /etc/fullclear/signataires-autorises
+        content: "{{ base_pull_signataires }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Écrire le dépôt et la branche suivis
+      ansible.builtin.copy:
+        dest: /etc/fullclear/pull.conf
+        content: |
+          # Écrit par Ansible (rôle base, pull.yml) : modifier base_pull_depot et base_pull_branche.
+          DEPOT="{{ base_pull_depot }}"
+          BRANCHE="{{ base_pull_branche }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Installer le script de passage automatique
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/pull/fullclear-ansible-pull"
+        dest: /usr/local/sbin/fullclear-ansible-pull
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Installer le service et le timer
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/pull/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - fullclear-ansible-pull.service
+        - fullclear-ansible-pull.timer
+      register: base_pull_unites
+
+    - name: Activer le timer
+      ansible.builtin.systemd_service:
+        name: fullclear-ansible-pull.timer
+        enabled: true
+        state: started
+        daemon_reload: "{{ base_pull_unites is changed }}"
+      when: ansible_facts.service_mgr == 'systemd'
+
+- name: Retirer la mise à jour automatique
+  when: not (base_pull | bool)
+  block:
+    - name: Arrêter le timer
+      ansible.builtin.systemd_service:
+        name: fullclear-ansible-pull.timer
+        enabled: false
+        state: stopped
+      failed_when: false
+      when: ansible_facts.service_mgr == 'systemd'
+
+    - name: Retirer le timer, le service et le script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/fullclear-ansible-pull.timer
+        - /etc/systemd/system/fullclear-ansible-pull.service
+        - /usr/local/sbin/fullclear-ansible-pull

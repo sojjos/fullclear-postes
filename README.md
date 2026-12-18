@@ -75,6 +75,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
+| `pull/`, `ansible/poste-pull.yml`, `cles/signataires-autorises` | mise à jour automatique signée (timer toutes les 4 h, commits signés seulement) |
 | `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
@@ -174,7 +175,8 @@ et sur Xubuntu 24.04 (XFCE, LightDM ; `BUREAU_ESSAI=xfce`), et les contrôles de
 Également : `essai-artcraft.sh` (faux GitHub local : installation aux versions épinglées, « dernière release »
 non épinglée ignorée, montée de version par épinglage, `.deb` modifié refusé malgré le `SHA256SUMS.txt` de
 l'éditeur, épinglage invalide refusé, `.deb` introuvable, pas de timer, retrait complet ; `ARTCRAFT_REEL=1`
-installe les vraies versions épinglées), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
+installe les vraies versions épinglées), `essai-pull.sh` (mise à jour automatique : timer, aucune clé = refus, commit non signé ou signé par une
+autre clé = refus sans rien appliquer, commit signé appliqué, retour en arrière refusé, batterie faible, verrou), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
 fabrique les deux vraies ISO et contrôle leur contenu), `essai-premier-demarrage.sh` (poste « sorti de la clé » :
 disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
 valables, aucun secret écrit) et `essai-iso-qemu.sh` (démarrage d'une ISO dans QEMU, captures d'écran).
@@ -183,6 +185,49 @@ Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
 volume (pas de device-mapper en conteneur), bureau GNOME sous Wayland, écran de connexion GDM, capture DRM de
 RustDesk, agent RustDesk relié au serveur, avant-poste LDAP réel d'authentik.
+
+## Mise à jour automatique signée
+
+Pour pousser à distance fonds d'écran, raccourcis, règles dconf, applications et réglages SSSD : chaque poste a un
+timer `fullclear-ansible-pull` (5 minutes après le démarrage, après le réseau, puis toutes les 4 heures avec un
+décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible-pull` :
+
+1. saute le passage sur batterie à 30 % ou moins (sur secteur, ou sans batterie, il passe toujours) ;
+2. ne tourne jamais deux fois en même temps (verrou `/run/fullclear-ansible-pull.lock`) ;
+3. télécharge la branche suivie du dépôt (`main` par défaut, `base_pull_branche`) dans `/var/lib/fullclear/depot` ;
+4. **vérifie la signature du commit** avec `git verify-commit` et la liste `cles/signataires-autorises`
+   (installée en `/etc/fullclear/signataires-autorises`) : commit non signé, mal signé ou signé par une autre clé
+   = **refus, rien n'est appliqué** ;
+5. refuse aussi un retour en arrière (le nouveau commit doit descendre du dernier commit appliqué) ;
+6. applique `ansible/poste-pull.yml`, **sans aucun secret** : bureau, fonds, raccourcis, dconf, Chrome, ArtCraft
+   (toujours aux versions épinglées), mises à jour, configuration SSSD (le mot de passe de liaison déjà en place
+   n'est ni lu ni réécrit). Le chiffrement, le compte fcadmin et les réglages RustDesk restent le travail
+   d'`installer-poste.sh`. Les choix faits à l'installation (bureau, annuaire, ArtCraft, Chrome) sont notés dans
+   `/etc/fullclear/poste.yml`.
+
+Journal : `journalctl -u fullclear-ansible-pull`. État du dernier passage (date, sha, résultat `ok`, `refus`,
+`echec` ou `saute`, détail) : `/var/lib/fullclear/dernier-passage`, affiché par `verifier-poste.sh`. Passage à la
+main : `sudo systemctl start fullclear-ansible-pull`.
+
+Pourquoi pas `ansible-pull --verify-commit` tel quel : il se fie à tout le trousseau GnuPG de root et ne sait pas
+lire les signatures SSH ; le script fait la même chose (récupérer, vérifier, appliquer en local) avec une liste de
+clés dédiée et le refus des retours en arrière.
+
+**Signer une publication** (clé SSH ed25519 dédiée, la clé privée ne quitte pas la machine de la personne qui publie,
+de préférence protégée par une phrase de passe) :
+
+```bash
+ssh-keygen -t ed25519 -C "publication-postes" -f ~/.ssh/fullclear-postes-publication
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/fullclear-postes-publication.pub
+git commit -S -m "..."        # ou git config commit.gpgsign true
+```
+
+Ajouter la clé publique à `cles/signataires-autorises`, une ligne :
+`publication-postes namespaces="git" ssh-ed25519 AAAA...`. Tant que ce fichier ne contient aucune clé, les postes
+refusent tout passage automatique. Le premier ajout de clé arrive sur les postes par `installer-poste.sh` (ou
+`site.yml`) ; ensuite, changer la liste demande un commit signé par une clé déjà autorisée.
+`base_pull: false` retire le timer.
 
 ## Logiciels
 

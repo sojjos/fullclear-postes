@@ -105,6 +105,9 @@ tests/essai-controles-annuaire.sh
 etape "17. Applications ArtCraft : faux GitHub local (versions épinglées, refus, retrait)${ARTCRAFT_REEL:+, puis vraies versions épinglées}"
 tests/essai-artcraft.sh
 
+etape "17b. Mise à jour automatique signée : timer, refus non signé ou mauvaise clé, commit signé appliqué, retour en arrière, batterie, verrou"
+tests/essai-pull.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   etape "18. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
@@ -120,6 +123,9 @@ if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
 
   etape "22. Applications ArtCraft sur Xubuntu 24.04"
   ARTCRAFT_REEL=0 BUREAU_ESSAI=xfce IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-artcraft.sh
+
+  etape "23. Mise à jour automatique signée sur Ubuntu 24.04"
+  IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-pull.sh
 fi
 
 printf '\nTous les essais ont réussi.\n'

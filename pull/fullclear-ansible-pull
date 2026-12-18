@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Full Clear : applique au poste la configuration publiée dans le dépôt fullclear-postes (fonds, raccourcis,
+# règles dconf, applications, SSSD sans secret), comme ansible-pull, mais seulement si le commit est SIGNÉ par
+# une clé autorisée. Lancé par fullclear-ansible-pull.timer (5 min après le démarrage, puis toutes les 4 h).
+#
+# Le dépôt est public et ce script tourne en root : il ne fait confiance qu'à la signature.
+# 1. Sur batterie à 30 % ou moins : passage sauté.
+# 2. git fetch de la branche (dépôt local /var/lib/fullclear/depot).
+# 3. git verify-commit du commit de tête avec /etc/fullclear/signataires-autorises (signatures SSH, format
+#    allowed_signers) : commit non signé, mal signé ou signé par une autre clé = REFUS, rien n'est appliqué.
+# 4. Refus aussi d'un retour en arrière : le nouveau commit doit descendre du dernier commit appliqué.
+# 5. ansible-playbook ansible/poste-pull.yml sur ce commit exact (pas de secret : voir ce playbook).
+# État du dernier passage : /var/lib/fullclear/dernier-passage (date, sha, résultat, détail), lu par verifier-poste.
+# Journal : journald (journalctl -u fullclear-ansible-pull).
+set -uo pipefail
+CONF=/etc/fullclear/pull.conf
+DEPOT="https://github.com/sojjos/fullclear-postes.git"
+BRANCHE="main"
+SIGNATAIRES=/etc/fullclear/signataires-autorises
+SEUIL_BATTERIE=30
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+ALIMENTATION="${FC_ALIMENTATION:-/sys/class/power_supply}"
+ETAT_DIR=/var/lib/fullclear
+ETAT="$ETAT_DIR/dernier-passage"
+APPLIQUE="$ETAT_DIR/dernier-commit-applique"
+CLONE="$ETAT_DIR/depot"
+export LC_ALL=C.UTF-8 HOME=/root GIT_TERMINAL_PROMPT=0
+
+mkdir -p "$ETAT_DIR"
+etat() {  # sha résultat détail
+  printf 'date=%s\nsha=%s\nresultat=%s\ndetail=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" > "$ETAT.tmp"
+  chmod 0644 "$ETAT.tmp"; mv -f "$ETAT.tmp" "$ETAT"
+  echo "fullclear-ansible-pull : $2 ($3) commit ${1:0:12}"
+}
+
+# Un seul passage à la fois.
+exec 9>/run/fullclear-ansible-pull.lock
+if ! flock -n 9; then echo "fullclear-ansible-pull : un passage est déjà en cours, rien à faire"; exit 0; fi
+
+# Secteur, ou batterie au-dessus du seuil (un PC sans batterie passe toujours).
+secteur=0; batterie=""
+for d in "$ALIMENTATION"/*; do
+  [ -r "$d/type" ] || continue
+  case "$(cat "$d/type")" in
+    Mains|USB|USB_C) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && secteur=1 ;;
+    Battery) c="$(cat "$d/capacity" 2>/dev/null)"
+             if [[ "$c" =~ ^[0-9]+$ ]] && { [ -z "$batterie" ] || [ "$c" -gt "$batterie" ]; }; then batterie="$c"; fi ;;
+  esac
+done
+if [ "$secteur" = 0 ] && [ -n "$batterie" ] && [ "$batterie" -le "$SEUIL_BATTERIE" ]; then
+  etat "$(cat "$APPLIQUE" 2>/dev/null)" saute "sur batterie à $batterie % (seuil $SEUIL_BATTERIE %)"; exit 0
+fi
+
+if ! grep -qE '^[^#[:space:]]' "$SIGNATAIRES" 2>/dev/null; then
+  etat "" refus "aucune clé de signature autorisée dans $SIGNATAIRES : rien n'est appliqué"; exit 1
+fi
+
+[ -d "$CLONE/.git" ] || git init -q "$CLONE"
+if ! git -C "$CLONE" fetch -q --no-tags "$DEPOT" "+refs/heads/$BRANCHE:refs/remotes/fullclear/$BRANCHE" 2>"$ETAT_DIR/fetch.err"; then
+  etat "" echec "téléchargement impossible ($DEPOT, branche $BRANCHE) : $(head -1 "$ETAT_DIR/fetch.err")"; exit 1
+fi
+sha="$(git -C "$CLONE" rev-parse "refs/remotes/fullclear/$BRANCHE^{commit}")"
+
+if ! git -C "$CLONE" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNATAIRES" verify-commit "$sha" \
+     >"$ETAT_DIR/signature.txt" 2>&1; then
+  etat "$sha" refus "commit non signé ou signé par une clé non autorisée : rien n'est appliqué ($(grep -v '^$' "$ETAT_DIR/signature.txt" | head -1))"
+  exit 1
+fi
+signataire="$(grep -o 'Good "git" signature for [^ ]*' "$ETAT_DIR/signature.txt" | head -1 | sed 's/.* for //')"
+
+precedent="$(cat "$APPLIQUE" 2>/dev/null || true)"
+if [ -n "$precedent" ] && [ "$precedent" != "$sha" ] && ! git -C "$CLONE" merge-base --is-ancestor "$precedent" "$sha" 2>/dev/null; then
+  etat "$sha" refus "retour en arrière refusé : ${sha:0:12} ne descend pas du dernier commit appliqué ${precedent:0:12}"; exit 1
+fi
+
+git -C "$CLONE" checkout -q --force --detach "$sha" && git -C "$CLONE" clean -q -fdx
+echo "fullclear-ansible-pull : commit ${sha:0:12} signé par ${signataire:-clé autorisée}, application"
+cd "$CLONE/ansible" || { etat "$sha" echec "dossier ansible absent du dépôt"; exit 1; }
+if ansible-playbook -i localhost, -c local poste-pull.yml; then
+  echo "$sha" > "$APPLIQUE"
+  etat "$sha" ok "appliqué (signé par ${signataire:-clé autorisée})"
+else
+  etat "$sha" echec "ansible-playbook a échoué (voir journalctl -u fullclear-ansible-pull)"; exit 1
+fi

@@ -130,6 +130,22 @@ if [ -e /etc/fullclear/rustdesk-reglages.sha256 ]; then
   test_ "empreinte des réglages root 0600" sh -c '[ "$(stat -c %U:%a /etc/fullclear/rustdesk-reglages.sha256)" = root:600 ]'
 else echo "  INFO  réglages RustDesk non appliqués (serveur RustDesk non fourni)"; fi
 
+echo "Mise à jour automatique signée"
+test_ "timer fullclear-ansible-pull activé" systemctl is-enabled fullclear-ansible-pull.timer
+test_ "timer fullclear-ansible-pull actif" systemctl is-active fullclear-ansible-pull.timer
+test_ "script installé" test -x /usr/local/sbin/fullclear-ansible-pull
+test_ "liste des clés autorisées installée, sans clé privée" sh -c 'test -f /etc/fullclear/signataires-autorises && ! grep -q "PRIVATE KEY" /etc/fullclear/signataires-autorises'
+test_ "choix de l'installation notés (/etc/fullclear/poste.yml)" test -f /etc/fullclear/poste.yml
+if [ -r /var/lib/fullclear/dernier-passage ]; then
+  r="$(sed -n 's/^resultat=//p' /var/lib/fullclear/dernier-passage)"
+  echo "        dernier passage : $(tr '\n' ' ' < /var/lib/fullclear/dernier-passage)"
+  case "$r" in
+    ok|saute) ok "dernier passage : $r" ;;
+    refus) echo "  INFO  dernier passage refusé (commit non signé ou aucune clé autorisée) : rien n'a été appliqué" ;;
+    *) ko "dernier passage : ${r:-illisible}" ;;
+  esac
+else echo "  INFO  pas encore de passage automatique (5 minutes après le démarrage)"; fi
+
 echo
 if [ "$echecs" -eq 0 ]; then echo "Tous les contrôles du poste sont passés."; else echo "$echecs contrôle(s) en échec."; fi
 exit "$echecs"

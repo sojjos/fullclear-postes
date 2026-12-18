@@ -42,6 +42,17 @@ base_artcraft_applications:
     version: "0.22.0"
     sha256: "f8f15868641670ca866fa065e2d414d50b9d9c452ddea4ac2a892043c242d4c7"
 
+# Mise à jour automatique depuis le dépôt (timer fullclear-ansible-pull : 5 min après le démarrage puis toutes
+# les 4 h, sauté sur batterie à 30 % ou moins). Seuls les commits signés par une clé de
+# cles/signataires-autorises sont appliqués ; aucune clé listée = rien n'est appliqué.
+base_pull: true
+base_pull_depot: "https://github.com/sojjos/fullclear-postes.git"
+base_pull_branche: main
+base_pull_signataires: "{{ lookup('ansible.builtin.file', base_racine ~ '/cles/signataires-autorises') }}"
+# Mis à true par poste-pull.yml (passage automatique, sans secret).
+base_pull_passage: false
+base_sssd_sans_secret: false
+
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.
 base_sssd: true

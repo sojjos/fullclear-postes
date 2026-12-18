@@ -21,9 +21,19 @@
   ansible.builtin.include_tasks: chiffrement.yml
   when: base_chiffrement | bool
 
+# Passage automatique (sans secret) : SSSD n'est mis à jour que s'il est déjà configuré (mot de passe de liaison
+# en place, jamais réécrit).
+- name: Repérer le mot de passe de liaison déjà en place
+  ansible.builtin.stat:
+    path: /etc/sssd/conf.d/90-liaison.conf
+  register: base_sssd_liaison_en_place
+  when: base_sssd_sans_secret | bool
+
 - name: Inclure SSSD
   ansible.builtin.include_tasks: sssd.yml
-  when: base_sssd | bool
+  when:
+    - base_sssd | bool
+    - not (base_sssd_sans_secret | bool) or base_sssd_liaison_en_place.stat.exists
 
 - name: Repérer une session XFCE
   ansible.builtin.stat:
@@ -70,3 +80,6 @@
 - name: Inclure RustDesk
   ansible.builtin.include_tasks: rustdesk.yml
   when: base_rustdesk | bool
+
+- name: Inclure la mise à jour automatique signée
+  ansible.builtin.include_tasks: pull.yml

@@ -4,6 +4,8 @@
   ansible.builtin.apt:
     name: dconf-cli
     state: present
+    update_cache: true
+    cache_valid_time: 3600
 
 - name: Créer les dossiers dconf
   ansible.builtin.file:
