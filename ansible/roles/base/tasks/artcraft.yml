@@ -60,7 +60,11 @@
         content: |
           # Écrit par Ansible (rôle base, artcraft.yml) : modifier base_artcraft_applications, pas ce fichier.
           BASE="{{ base_artcraft_source }}"
-          EPINGLES="{% for a in base_artcraft_applications %}{{ a.nom }} {{ a.version }} {{ a.sha256 }}{{ '\n' if not loop.last else '' }}{% endfor %}"
+          EPINGLES="
+          {% for a in base_artcraft_applications %}
+          {{ a.nom }} {{ a.version }} {{ a.sha256 }}
+          {% endfor %}
+          "
         owner: root
         group: root
         mode: "0644"

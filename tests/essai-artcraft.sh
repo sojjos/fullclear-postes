@@ -105,7 +105,7 @@ publier pdfcraft 0.3.0 piege
 fabriquer designcraft 0.3.0   # épinglé mais jamais publié
 MAJ="$(epingles pdfcraft:0.3.0 vectorcraft:0.2.0 lightcraft:0.3.0:abc designcraft:0.3.0)"
 # pdfcraft : l'éditeur publie un .deb modifié ET son SHA256SUMS.txt à jour ; seule notre empreinte compte.
-role -e "$MAJ" > "$travail/role-3.txt" 2>&1
+role -e "$MAJ" > "$travail/role-3.txt" 2>&1 && ko "le rôle aurait dû échouer (épinglage invalide)" || true
 grep -q 'Épinglage ArtCraft invalide' "$travail/role-3.txt" && ok "Ansible refuse un épinglage invalide (lightcraft)" || ko "Ansible refuse un épinglage invalide"
 [ "$(version_installee lightcraft)" = 0.1.0-1 ] && ok "lightcraft : rien n'est changé après le refus" || ko "lightcraft inchangé"
 # Le script seul (épinglage invalide écrit à la main) : refus, mais les autres applications avancent.
@@ -128,7 +128,7 @@ grep -q "lightcraft : REFUS, épinglage invalide" "$travail/journal.txt" && ok "
 grep -q "designcraft : ÉCHEC, téléchargement" "$travail/journal.txt" && ok "journal : téléchargement impossible noté" || ko "journal téléchargement"
 dans grep -q "releases/latest" /var/log/fullclear-logiciels.log && ko "le journal montre un accès à releases/latest" || ok "aucun accès à releases/latest"
 docker logs serveur-artcraft 2>&1 | grep -q '/releases/latest/' && ko "le faux GitHub a reçu une requête releases/latest" || ok "le faux GitHub n'a reçu aucune requête releases/latest"
-role -e "$INITIAL" > "$travail/role-4.txt" 2>&1
+role -e "$INITIAL" > "$travail/role-4.txt" 2>&1 || ko "rôle (retour en 0.1.0)"
 [ "$(version_installee vectorcraft)" = 0.1.0-1 ] && ok "retour à l'épinglage 0.1.0 : vectorcraft redescend" || ko "retour en 0.1.0 ($(version_installee vectorcraft))"
 
 echo "Phase A : retrait complet (base_logiciels_artcraft: false)"
