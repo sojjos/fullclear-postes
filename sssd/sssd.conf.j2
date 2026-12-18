@@ -9,6 +9,9 @@
 [sssd]
 services = nss, pam
 domains = fullclear
+# Le nom de connexion peut être une adresse mail : « prenom.nom@fullclear.be » est un nom entier,
+# pas « prenom.nom » dans un domaine « fullclear.be ».
+re_expression = (?P<name>.+)
 
 [nss]
 filter_users = root
@@ -39,9 +42,18 @@ ldap_user_search_base = {{ base_ldap.utilisateurs }}
 ldap_group_search_base = {{ base_ldap.groupes }}
 
 ldap_user_object_class = {{ base_ldap.classe_utilisateur }}
+# Nom de connexion ({{ base_ldap.attribut_nom }}), sans tenir compte des majuscules.
 ldap_user_name = {{ base_ldap.attribut_nom }}
+case_sensitive = false
+# Attribut qui donne le nom du dossier personnel (voir override_homedir plus bas).
+ldap_user_home_directory = {{ base_ldap.attribut_dossier | default(base_ldap.attribut_nom) }}
 ldap_user_uid_number = uidNumber
 ldap_user_gid_number = gidNumber
+{% if base_ldap.groupes_prives | default(false) %}
+# L'annuaire donne gidNumber = uidNumber sans groupe correspondant : SSSD crée le groupe personnel
+# (même nom et même numéro que le compte), sinon « groups: cannot find name for group ID ».
+auto_private_groups = true
+{% endif %}
 {% if base_ldap.attribut_shell | default('') %}
 ldap_user_shell = {{ base_ldap.attribut_shell }}
 {% endif %}
@@ -64,6 +76,7 @@ ldap_access_filter = {{ base_ldap.filtre_acces }}
 # Comptes de l'annuaire au-dessus de 2000 : pas de collision avec les comptes locaux.
 min_id = 2000
 
-# Dossier personnel local, créé à la première connexion (pam_mkhomedir).
-override_homedir = /home/%u
+# Dossier personnel local, créé à la première connexion (pam_mkhomedir) : /home/<{{ base_ldap.attribut_dossier | default(base_ldap.attribut_nom) }}>
+# (%o = valeur de ldap_user_home_directory), jamais l'adresse mail.
+override_homedir = /home/%o
 default_shell = /bin/bash

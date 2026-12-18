@@ -87,7 +87,7 @@ if [ -n "$mdp" ]; then
 fi
 
 titre "6. Un employé précis"
-printf '   Identifiant d'"'"'un employé à chercher (vide = sauter) : ' >/dev/tty
+printf '   Adresse mail d'"'"'un employé à chercher, prenom.nom@fullclear.be (vide = sauter) : ' >/dev/tty
 IFS= read -r qui </dev/tty || qui=""
 if [ -n "$qui" ]; then
   if getent passwd "$qui" >/dev/null; then info "getent trouve $qui : $(getent passwd "$qui" | cut -d: -f1,3,6)"

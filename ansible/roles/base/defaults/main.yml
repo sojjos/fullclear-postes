@@ -58,7 +58,12 @@ base_annuaires:
     utilisateurs: "ou=users,dc=ldap,dc=goauthentik,dc=io"
     groupes: "ou=groups,dc=ldap,dc=goauthentik,dc=io"
     classe_utilisateur: user
-    attribut_nom: cn
+    # Connexion par l'adresse mail @fullclear.be (même identifiant que Google, connexion unique Google vers
+    # authentik). Dossier personnel : /home/<nom d'utilisateur authentik (cn)>, sans « @ », stable.
+    # gidNumber authentik = uidNumber sans groupe correspondant : groupe personnel automatique.
+    attribut_nom: mail
+    attribut_dossier: cn
+    groupes_prives: true
     classe_groupe: group
     attribut_membre: member
     attribut_shell: ""
@@ -74,6 +79,8 @@ base_annuaires:
     groupes: "ou=groups,dc=fullclear,dc=be"
     classe_utilisateur: posixAccount
     attribut_nom: uid
+    attribut_dossier: uid
+    groupes_prives: false
     classe_groupe: groupOfUniqueNames
     attribut_membre: uniqueMember
     attribut_shell: unixShell

@@ -74,7 +74,7 @@ dans bash -c '[ "$(openssl x509 -in /usr/local/share/ca-certificates/fullclear-a
 echo "Cas 5 : fichier DER, bon mot de passe"
 lancer "$LIAISON\n\n$CLE\n" "--ca /root/ca.der"
 if grep -Eq "localhost +: ok=[0-9]+ .*failed=0" "$travail/sortie-$n.txt"; then ok "rôle appliqué"; else ko "rôle appliqué"; sortie | grep -E "fatal|msg|ARRÊT" | head -5; fi
-dans bash -c 'systemctl reset-failed sssd; systemctl restart sssd; sleep 3; getent passwd alice' | grep -q '^alice:' && ok "SSSD : alice vue par le système" || ko "SSSD : alice vue"
+dans bash -c 'systemctl reset-failed sssd; systemctl restart sssd; sleep 3; getent passwd alice.martin@fullclear.be' | grep -q '^alice.martin@fullclear.be:' && ok "SSSD : alice.martin@fullclear.be vue par le système" || ko "SSSD : alice vue"
 
 echo "Secrets"
 # Seulement à partir de la première ligne du script : avant, le terminal d'essai renvoie l'écho des réponses
@@ -84,9 +84,9 @@ for f in "$travail"/sortie-*.txt; do sed -n '/== 1. Système/,$p' "$f" | grep -q
 if [ "$fuite" = 1 ]; then ko "aucun mot de passe dans la sortie"; else ok "aucun mot de passe dans la sortie d'Ansible ni de l'installateur"; fi
 if dans grep -qF -e "$LIAISON" -e "$FAUX" /var/log/fullclear-installation.log; then ko "aucun mot de passe dans le journal"; else ok "aucun mot de passe dans le journal"; fi
 echo "Script de diagnostic (mauvais mot de passe saisi)"
-printf '%s\nalice\n' "$FAUX" | dans script -qec "bash /root/poste/outils/diagnostic-annuaire.sh" /dev/null > "$travail/diag.txt" 2>&1 || true
+printf '%s\nalice.martin@fullclear.be\n' "$FAUX" | dans script -qec "bash /root/poste/outils/diagnostic-annuaire.sh" /dev/null > "$travail/diag.txt" 2>&1 || true
 grep -q "TLS accepté" "$travail/diag.txt" && grep -q "Liaison REFUSÉE" "$travail/diag.txt" && ok "diagnostic : TLS accepté, liaison refusée" || { ko "diagnostic"; tail -20 "$travail/diag.txt"; }
-grep -q "getent trouve alice" "$travail/diag.txt" && ok "diagnostic : employé précis trouvé" || { ko "diagnostic employé"; grep -A2 "Un employé" "$travail/diag.txt"; }
+grep -q "getent trouve alice.martin@fullclear.be" "$travail/diag.txt" && ok "diagnostic : employé précis trouvé" || { ko "diagnostic employé"; grep -A2 "Un employé" "$travail/diag.txt"; }
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai contrôles annuaire : tous les contrôles sont passés."; else echo "Essai contrôles annuaire : $echecs contrôle(s) en échec."; fi

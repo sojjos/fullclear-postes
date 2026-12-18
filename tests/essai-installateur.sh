@@ -128,6 +128,31 @@ dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai 
 dans env BUREAU="$bureau" bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
 dans id marie >/dev/null && ok "marie (compte local) existe toujours avec SSSD" || ko "marie existe avec SSSD"
 
+echo "Outil de contrôle d'un compte (outils/tester-compte.sh)"
+dans bash -c 'systemctl start slapd; systemctl reset-failed sssd; systemctl restart sssd; sleep 2'   # essai-ldap.sh arrête l'annuaire ; SSSD repasse en ligne
+docker cp outils/tester-compte.sh poste-installe:/root/tester-compte.sh
+dans bash /root/tester-compte.sh alice.martin@fullclear.be > "$travail/compte-a.txt" 2>&1 \
+  && ok "tester-compte.sh alice.martin@fullclear.be : getent, id, dossier /home/alice, groupe employes" \
+  || { ko "tester-compte.sh alice"; grep ÉCHEC "$travail/compte-a.txt" || tail -5 "$travail/compte-a.txt"; }
+dans bash /root/tester-compte.sh bob.durand@fullclear.be > "$travail/compte-b.txt" 2>&1 \
+  && ko "tester-compte.sh signale bob (ni employes ni administrateurs)" \
+  || { grep -q "ni employes ni administrateurs" "$travail/compte-b.txt" && ok "tester-compte.sh signale bob (ni employes ni administrateurs)" || { ko "tester-compte.sh bob"; sed 's/^/        /' "$travail/compte-b.txt"; }; }
+
+echo "Reprise d'un poste configuré avec l'ancien nom de connexion (cn, comme le ThinkPad)"
+dans bash -c 'sed -i "s/^ldap_user_name = mail$/ldap_user_name = cn/" /etc/sssd/sssd.conf; echo cn > /etc/fullclear/sssd-identifiant
+  systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
+  getent passwd alice >/dev/null && echo document > /home/alice/document.txt && chown 2001:2001 /home/alice/document.txt' \
+  && ok "ancien poste simulé : alice connue sous « alice », un document dans /home/alice" || ko "ancien poste simulé"
+installer "$LIAISON\n\n$CLE\n" "" 8 || true
+if grep -q "failed=0" <(bilan 8); then ok "installer-poste.sh repassé ($(bilan 8))"; else ko "installer-poste.sh repassé"; tail -30 "$travail/sortie-8.txt"; fi
+grep -A2 "Repartir d'un cache SSSD vide" "$travail/sortie-8.txt" | grep -q "changed:" && ok "cache SSSD vidé une fois (nom de connexion changé)" || ko "cache SSSD vidé"
+dans getent passwd alice.martin@fullclear.be | grep -q ':2001:2001:[^:]*:/home/alice:' && ok "alice.martin@fullclear.be reprend uid 2001 et /home/alice" || ko "reprise ($(dans getent passwd alice.martin@fullclear.be || true))"
+dans getent passwd alice >/dev/null && ko "l'ancien nom « alice » ne répond plus" || ok "l'ancien nom « alice » ne répond plus"
+dans runuser -u alice.martin@fullclear.be -- cat /home/alice/document.txt 2>/dev/null | grep -q document && ok "le document de /home/alice reste lisible par son propriétaire" || ko "document repris"
+dans grep -q "^mail " /etc/fullclear/sssd-identifiant && ok "nom de connexion noté (mail)" || ko "nom de connexion noté"
+installer "$LIAISON\n\n$CLE\n" "" 9 || true
+grep -A2 "Repartir d'un cache SSSD vide" "$travail/sortie-9.txt" | grep -q "changed:" && ko "cache vidé une seule fois" || ok "passage suivant : le cache n'est plus vidé"
+
 echo "Option --retirer-sudo"
 installer "\n$CLE\n" "--sans-serveur --retirer-sudo marie --retirer-sudo fcadmin" 5 || true
 dans id -nG marie | grep -qw sudo && ko "marie retirée de sudo" || ok "marie retirée de sudo (option explicite)"

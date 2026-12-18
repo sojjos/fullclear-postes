@@ -75,6 +75,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
+| `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
 
@@ -136,9 +137,15 @@ L'installateur demande une confirmation avant d'effacer le disque : on la garde 
 5. **Configurer les postes** (chiffrement Clevis + Tang et clé de secours, SSSD, dconf, mises à jour, RustDesk) :
    `ansible-galaxy collection install -r requirements.yml`
    `ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass`
-6. **Première connexion de chaque employé, en ligne**, sur chaque poste qu'il utilisera. Son dossier personnel est créé.
-   **Attendre 5 minutes après la création d'un compte dans authentik** : un compte neuf a mis jusqu'à 303 s à
-   devenir visible dans l'annuaire LDAP (relevé par l'équipe serveur). Avant, le poste répond « utilisateur inconnu ».
+6. **Première connexion de chaque employé, en ligne**, sur chaque poste qu'il utilisera. Il tape son **adresse mail
+   `prenom.nom@fullclear.be`** et le même mot de passe que Google (connexion unique Google vers authentik) dans le
+   champ « identifiant » libre de l'écran de connexion (aucune liste de comptes n'est affichée). Son dossier personnel
+   est créé : `/home/<nom d'utilisateur authentik>`, sans « @ ».
+   **Le compte doit être membre du groupe `employes` ou `administrateurs` dans authentik**, sinon la connexion est
+   refusée. Les administrateurs d'authentik (« authentik Admins ») n'y sont **pas** par défaut : les ajouter aussi.
+   **Attendre 5 minutes après la création d'un compte ou son ajout à un groupe** : un compte neuf a mis jusqu'à 303 s
+   à devenir visible dans l'annuaire LDAP (relevé par l'équipe serveur). Avant, le poste répond « utilisateur inconnu »
+   ou refuse l'accès. Contrôle sur le poste : `bash outils/tester-compte.sh prenom.nom@fullclear.be`.
    Ensuite il peut se connecter hors ligne pendant 7 jours après sa dernière connexion en ligne réussie.
 7. **Mots de passe** : ils se changent dans authentik, pas sur le poste.
 8. **Installer un logiciel** sur un poste, un groupe ou tous :
@@ -261,8 +268,12 @@ Le bureau retenu est affiché par Ansible et dans le bilan de `installer-poste.s
 | Terminal | réservé au groupe sudo (Ptyxis, gnome-terminal) | réservé au groupe sudo (xfce4-terminal) |
 | RustDesk | capture DRM (Wayland) | capture X11 classique, pas de capture DRM |
 
-**Nom de connexion** : avec authentik, l'employé tape son **nom d'utilisateur authentik** (attribut `cn`), pas son
-adresse e-mail ni son nom complet (vérifié sur un vrai poste 24.04). Avec LLDAP, c'est l'attribut `uid`.
+**Nom de connexion** : avec authentik, l'employé tape son **adresse mail** `prenom.nom@fullclear.be` (attribut `mail`,
+majuscules indifférentes) ; son dossier est `/home/<nom d'utilisateur authentik (cn)>`, sans « @ ». authentik donne à
+chaque compte un `gidNumber` égal à son `uidNumber` sans groupe correspondant : SSSD crée ce groupe personnel
+(`auto_private_groups`). Un poste déjà configuré avec l'ancien nom de connexion (`cn`, comme le premier ThinkPad) est
+repris au passage suivant d'Ansible : même uid, même dossier, le cache SSSD est vidé une fois (une connexion en ligne
+est alors nécessaire avant de pouvoir se connecter hors ligne). Avec LLDAP, c'est l'attribut `uid`.
 
 **Saisie manuelle de l'identifiant** : c'est le point vital. Sans elle, LightDM ne montre que les comptes locaux et
 les comptes de l'annuaire ne peuvent pas se connecter. Le rôle vérifie avec `lightdm --show-config` que les trois

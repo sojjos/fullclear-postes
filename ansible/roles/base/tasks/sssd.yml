@@ -16,7 +16,6 @@
     owner: root
     group: root
     mode: "0700"
-  when: base_ldap_ca_fichier | length > 0
 
 - name: Copier le fichier d'autorité fourni (tel quel)
   ansible.builtin.copy:
@@ -138,6 +137,45 @@
     mode: "{{ base_sssd_mode }}"
   no_log: true
   notify: Redémarrer sssd
+
+# Changement du nom de connexion (par exemple cn vers mail) : les comptes gardent leur uidNumber et leur
+# dossier (/home/<cn>), mais le cache SSSD les connaît sous l'ancien nom. On repart d'un cache vide une fois
+# (il faudra une connexion en ligne avant de pouvoir se connecter hors ligne). Les dossiers ne sont pas touchés.
+- name: Lire le nom de connexion précédent
+  ansible.builtin.slurp:
+    src: /etc/fullclear/sssd-identifiant
+  register: base_sssd_identifiant_lu
+  failed_when: false
+
+- name: Comparer au nom de connexion voulu
+  ansible.builtin.set_fact:
+    base_sssd_identifiant: "{{ base_ldap.attribut_nom }} dossier={{ base_ldap.attribut_dossier | default(base_ldap.attribut_nom) }} casse=insensible"
+    base_sssd_identifiant_precedent: "{{ (base_sssd_identifiant_lu.content | default('') | b64decode).strip() }}"
+
+- name: Repartir d'un cache SSSD vide (nom de connexion changé)
+  ansible.builtin.shell: |
+    set -e
+    if [ -e /var/lib/sss/db/cache_fullclear.ldb ]; then
+      systemctl stop sssd 2>/dev/null || true
+      rm -f /var/lib/sss/db/cache_fullclear.ldb /var/lib/sss/db/timestamps_fullclear.ldb /var/lib/sss/mc/*
+      echo "cache vidé (avant : {{ base_sssd_identifiant_precedent | default('inconnu', true) }})"
+    else
+      echo "pas de cache"
+    fi
+  args:
+    executable: /bin/bash
+  register: base_sssd_reprise
+  changed_when: "'cache vidé' in base_sssd_reprise.stdout"
+  when: base_sssd_identifiant_precedent != base_sssd_identifiant
+  notify: Redémarrer sssd
+
+- name: Noter le nom de connexion en place
+  ansible.builtin.copy:
+    dest: /etc/fullclear/sssd-identifiant
+    content: "{{ base_sssd_identifiant }}\n"
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: Vérifier la configuration SSSD
   ansible.builtin.command: sssctl config-check

@@ -3,7 +3,8 @@
 # qui imite l'avant-poste LDAP d'authentik (même base DN, classes « user » et « group »,
 # attribut memberOf, LDAPS sur 636 avec certificat vérifié).
 # Schéma relevé sur un vrai authentik 2026.11 : objectClass user, nom dans cn, uid haché, memberOf direct,
-# gidNumber personnel égal à uidNumber, homeDirectory /home/<cn>, pas de loginShell.
+# gidNumber personnel égal à uidNumber (sans groupe correspondant), homeDirectory /home/<cn>, mail, pas de loginShell.
+# Connexion par l'adresse mail ; dossier /home/<cn>.
 # Ce n'est PAS authentik : le vrai avant-poste reste à essayer avec l'équipe serveur.
 # Tous les mots de passe ici sont factices.
 set -euo pipefail
@@ -15,6 +16,8 @@ echecs=0
 #   preparer  : annuaire d'essai seulement (avant installer-poste.sh, qui détecte alors le serveur)
 #   controler : contrôles seulement (SSSD déjà configuré)
 mode="${1:-tout}"
+# Noms de connexion : adresses mail (le dossier reste /home/<cn>).
+A=alice.martin@fullclear.be; C=carole.dupont@fullclear.be; B=bob.durand@fullclear.be
 ok() { echo "  OK    $1"; }
 ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 
@@ -56,7 +59,7 @@ dn: cn=essai-authentik,cn=schema,cn=config
 objectClass: olcSchemaConfig
 cn: essai-authentik
 olcAttributeTypes: ( 1.3.6.1.4.1.99999.1.1 NAME 'memberOf' EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
-olcObjectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'user' SUP top STRUCTURAL MUST cn MAY ( uid $ uidNumber $ gidNumber $ homeDirectory $ loginShell $ userPassword $ memberOf $ displayName ) )
+olcObjectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'user' SUP top STRUCTURAL MUST cn MAY ( uid $ mail $ uidNumber $ gidNumber $ homeDirectory $ loginShell $ userPassword $ memberOf $ displayName ) )
 olcObjectClasses: ( 1.3.6.1.4.1.99999.2.2 NAME 'group' SUP top STRUCTURAL MUST cn MAY ( gidNumber $ member $ memberOf ) )
 LDIF
 mdp() { slappasswd -s "$1"; }
@@ -77,6 +80,7 @@ userPassword: $(mdp essai-liaison-factice)
 dn: cn=alice,ou=users,$BASE
 objectClass: user
 cn: alice
+mail: alice.martin@fullclear.be
 # Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
 uid: 8b1a9953c4611296a827abf8c47804d7a3f0c2e1b5d6e7f8a9b0c1d2e3f4a5b6
 uidNumber: 2001
@@ -88,6 +92,7 @@ memberOf: cn=employes,ou=groups,$BASE
 dn: cn=carole,ou=users,$BASE
 objectClass: user
 cn: carole
+mail: carole.dupont@fullclear.be
 # Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
 uid: 1f2e3d4c5b6a79880716253443526170e9d8c7b6a5f4e3d2c1b0a99887766554
 uidNumber: 2003
@@ -99,6 +104,7 @@ memberOf: cn=administrateurs,ou=groups,$BASE
 dn: cn=bob,ou=users,$BASE
 objectClass: user
 cn: bob
+mail: bob.durand@fullclear.be
 # Comme authentik : uid est un identifiant haché, le nom de connexion est dans cn.
 uid: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9
 uidNumber: 2002
@@ -128,33 +134,38 @@ connexion() { printf '%s\n' "$2" | pamtester essai "$1" authenticate acct_mgmt o
 systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
 
 echo "En ligne (LDAPS, certificat vérifié)"
-if getent passwd alice | grep -q '^alice:\*:2001:2001:[^:]*:/home/alice:/bin/bash$'; then ok "compte alice vu par le système"; else ko "compte alice vu par le système ($(getent passwd alice))"; fi
+if getent passwd "$A" | grep -q "^$A:\*:2001:2001:[^:]*:/home/alice:/bin/bash\$"; then ok "compte $A vu par le système (dossier /home/alice)"; else ko "compte $A vu par le système ($(getent passwd "$A"))"; fi
+if getent passwd "${A^^}" | grep -q "^$A:"; then ok "adresse en majuscules acceptée (${A^^})"; else ko "adresse en majuscules ($(getent passwd "${A^^}"))"; fi
+if getent passwd alice >/dev/null; then ko "l'ancien nom (cn) ne sert plus à se connecter"; else ok "l'ancien nom (cn « alice ») ne sert plus à se connecter"; fi
+sortie_id="$(id "$A" 2>&1)" && ! grep -qi "cannot find name" <<< "$sortie_id" && ok "id $A sans erreur de groupe ($sortie_id)" || ko "id $A : $sortie_id"
+[ "$(getent group 2001 | cut -d: -f1)" = "$A" ] && ok "groupe personnel automatique (gid 2001 = $A)" || ko "groupe personnel 2001 ($(getent group 2001))"
+id -nG "$A" | tr ' ' '\n' | grep -qx employes && ok "$A membre de employes" || ko "$A membre de employes ($(id -nG "$A"))"
 rm -rf /home/alice
-if connexion alice Essai-Alice-1; then ok "connexion d'alice (groupe employes)"; else ko "connexion d'alice"; fi
+if connexion "$A" Essai-Alice-1; then ok "connexion de $A (groupe employes)"; else ko "connexion de $A"; fi
 if [ -d /home/alice ] && [ "$(stat -c %u /home/alice)" = 2001 ]; then ok "dossier personnel créé à la première connexion"; else ko "dossier personnel créé à la première connexion"; fi
-if connexion alice mauvais; then ko "mauvais mot de passe refusé"; else ok "mauvais mot de passe refusé"; fi
-if connexion carole Essai-Carole-1; then ok "carole (groupe administrateurs) acceptée"; else ko "carole (groupe administrateurs) acceptée"; fi
-if connexion bob Essai-Bob-1; then ko "bob (ni employes ni administrateurs) refusé"; else ok "bob (ni employes ni administrateurs) refusé"; fi
+if connexion "$A" mauvais; then ko "mauvais mot de passe refusé"; else ok "mauvais mot de passe refusé"; fi
+if connexion "$C" Essai-Carole-1; then ok "carole (groupe administrateurs) acceptée"; else ko "carole (groupe administrateurs) acceptée"; fi
+if connexion "$B" Essai-Bob-1; then ko "bob (ni employes ni administrateurs) refusé"; else ok "bob (ni employes ni administrateurs) refusé"; fi
 
 echo "Certificat non reconnu : connexion refusée"
 mv /usr/local/share/ca-certificates/essai-ldap.crt /root/ && update-ca-certificates --fresh >/dev/null 2>&1
 systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
-if connexion alice Essai-Alice-1; then ko "LDAPS refuse un certificat non vérifié"; else ok "LDAPS refuse un certificat non vérifié"; fi
+if connexion "$A" Essai-Alice-1; then ko "LDAPS refuse un certificat non vérifié"; else ok "LDAPS refuse un certificat non vérifié"; fi
 mv /root/essai-ldap.crt /usr/local/share/ca-certificates/ && update-ca-certificates >/dev/null 2>&1
 systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
-connexion alice Essai-Alice-1 || ko "reconnexion en ligne après remise du certificat"
+connexion "$A" Essai-Alice-1 || ko "reconnexion en ligne après remise du certificat"
 
 echo "Hors ligne (annuaire arrêté)"
 systemctl stop slapd
 sssctl domain-status fullclear --active-server >/dev/null 2>&1 || true
-if connexion alice Essai-Alice-1; then ok "connexion hors ligne d'alice"; else ko "connexion hors ligne d'alice"; fi
-if connexion alice mauvais; then ko "mauvais mot de passe refusé hors ligne"; else ok "mauvais mot de passe refusé hors ligne"; fi
+if connexion "$A" Essai-Alice-1; then ok "connexion hors ligne d'alice"; else ko "connexion hors ligne d'alice"; fi
+if connexion "$A" mauvais; then ko "mauvais mot de passe refusé hors ligne"; else ok "mauvais mot de passe refusé hors ligne"; fi
 etat="$(sssctl domain-status fullclear -o 2>/dev/null | tr -d '\n')"; echo "        état SSSD : $etat"
 
 echo "Hors ligne après 8 jours sans connexion en ligne : refus attendu"
 systemctl stop sssd
 cache="$(ls /var/lib/sss/db/cache_fullclear.ldb)"
-dn="$(ldbsearch -H "$cache" 2>/dev/null '(name=alice@fullclear)' dn | sed -n 's/^dn: //p' | head -1)"
+dn="$(ldbsearch -H "$cache" 2>/dev/null "(name=$A@fullclear)" dn | sed -n 's/^dn: //p' | head -1)"
 il_y_a_8_jours=$(( $(date +%s) - 8 * 86400 ))
 ldbmodify -H "$cache" >/dev/null 2>&1 <<LDIF
 dn: $dn
@@ -166,7 +177,7 @@ replace: lastOnlineAuthWithCurrentToken
 lastOnlineAuthWithCurrentToken: $il_y_a_8_jours
 LDIF
 systemctl reset-failed sssd; systemctl start sssd; sleep 2
-if connexion alice Essai-Alice-1; then ko "connexion hors ligne refusée après 8 jours"; else ok "connexion hors ligne refusée après 8 jours"; fi
+if connexion "$A" Essai-Alice-1; then ko "connexion hors ligne refusée après 8 jours"; else ok "connexion hors ligne refusée après 8 jours"; fi
 
 echo "Hors ligne après 6 jours : connexion encore possible"
 systemctl stop sssd
@@ -181,7 +192,7 @@ replace: lastOnlineAuthWithCurrentToken
 lastOnlineAuthWithCurrentToken: $il_y_a_6_jours
 LDIF
 systemctl reset-failed sssd; systemctl start sssd; sleep 2
-if connexion alice Essai-Alice-1; then ok "connexion hors ligne acceptée à 6 jours"; else ko "connexion hors ligne acceptée à 6 jours"; fi
+if connexion "$A" Essai-Alice-1; then ok "connexion hors ligne acceptée à 6 jours"; else ko "connexion hors ligne acceptée à 6 jours"; fi
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai LDAP : tous les contrôles sont passés."; else echo "Essai LDAP : $echecs contrôle(s) en échec."; fi
