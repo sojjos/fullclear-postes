@@ -76,6 +76,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
 | `pull/`, `ansible/poste-pull.yml`, `cles/signataires-autorises` | mise à jour automatique signée (timer toutes les 4 h, commits signés seulement) |
+| `docs/publication.md` | procédure de publication : clé de signature, fusion, `publier-version.sh`, ISO, contrôles |
 | `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
