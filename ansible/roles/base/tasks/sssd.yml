@@ -123,15 +123,17 @@
 
 - name: Construire les listes de noms exclus de l'annuaire
   vars:
-    # Comptes et groupes humains seulement (identifiant 1000 et plus, sauf nobody/nogroup 65534) : les comptes
-    # système sont dans base_sssd_noms_reserves, n'ont pas de dossier sous /home, et des paquets en ajoutent
-    # pendant l'installation (la liste changerait d'un passage à l'autre).
-    base_lignes_passwd: "{{ (base_comptes_locaux.results[0].content | b64decode).splitlines()
-                            | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,4}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
+    # Noms de comptes et de groupes : humains seulement (identifiant 1000 et plus, sauf nobody/nogroup 65534) ;
+    # les comptes système sont dans base_sssd_noms_reserves, et des paquets en ajoutent pendant l'installation (la
+    # liste changerait d'un passage à l'autre). Noms de DOSSIERS sous /home : TOUS les comptes, système compris (un
+    # démon dont le dossier est /home/svcdir ne doit pas le partager avec un compte « svcdir » de l'annuaire).
+    base_toutes_lignes_passwd: "{{ (base_comptes_locaux.results[0].content | b64decode).splitlines() }}"
+    base_lignes_passwd: "{{ base_toutes_lignes_passwd
+                            | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
     base_lignes_group: "{{ (base_comptes_locaux.results[1].content | b64decode).splitlines()
-                           | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,4}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
+                           | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
     base_noms_comptes: "{{ base_lignes_passwd | map('regex_replace', ':.*$', '') | list }}"
-    base_noms_dossiers: "{{ base_lignes_passwd | map('regex_replace', '^([^:]*:){5}([^:]*):.*$', '\\2')
+    base_noms_dossiers: "{{ base_toutes_lignes_passwd | map('regex_replace', '^([^:]*:){5}([^:]*):.*$', '\\2')
                             | select('match', '^/home/[^/]+$') | map('basename') | list }}"
     base_noms_groupes: "{{ base_lignes_group | map('regex_replace', ':.*$', '') | list }}"
   ansible.builtin.set_fact:

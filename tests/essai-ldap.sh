@@ -173,6 +173,17 @@ homeDirectory: /home/lost+found
 userPassword: $(mdp Essai-Piege-1)
 memberOf: cn=employes,ou=groups,$BASE
 
+# Compte « svcdir » : piège seulement si un compte système local a /home/svcdir pour dossier (essai-installateur).
+dn: cn=svcdir,ou=users,$BASE
+objectClass: user
+cn: svcdir
+mail: svcdir@fullclear.be
+uidNumber: 2017
+gidNumber: 2017
+homeDirectory: /home/svcdir
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
 # Groupes pièges « admin » et « adm » (Ubuntu donne sudo au groupe admin), dont alice est membre.
 dn: cn=admin,ou=groups,$BASE
 objectClass: group
@@ -204,6 +215,7 @@ member: cn=.,ou=users,$BASE
 member: cn=fcadmin,ou=users,$BASE
 member: cn=..,ou=users,$BASE
 member: cn=lost\+found,ou=users,$BASE
+member: cn=svcdir,ou=users,$BASE
 
 dn: cn=administrateurs,ou=groups,$BASE
 objectClass: group
@@ -228,6 +240,12 @@ sortie_id="$(id "$A" 2>&1)" && ! grep -qi "cannot find name" <<< "$sortie_id" &&
 [ "$(getent group 2001 | cut -d: -f1)" = "$A" ] && ok "groupe personnel automatique (gid 2001 = $A)" || ko "groupe personnel 2001 ($(getent group 2001))"
 id -nG "$A" | tr ' ' '\n' | grep -qx employes && ok "$A membre de employes" || ko "$A membre de employes ($(id -nG "$A"))"
 echo "Garde-fous : comptes pièges de l'annuaire refusés"
+if awk -F: '$6 == "/home/svcdir" && $3 < 1000 {t=1} END {exit !t}' /etc/passwd; then
+  getent -s sss passwd svcdir@fullclear.be >/dev/null && ko "cn « svcdir » exclu : /home/svcdir est le dossier d'un compte système local" \
+    || ok "cn « svcdir » exclu : /home/svcdir est le dossier d'un compte système local ($(awk -F: '$6 == "/home/svcdir" {print $1 ":" $3}' /etc/passwd))"
+else
+  getent -s sss passwd svcdir@fullclear.be >/dev/null && ok "cn « svcdir » visible quand aucun compte local n'a /home/svcdir" || ko "svcdir sans compte local"
+fi
 for n in fcadmin sudo admin.piege@fullclear.be point@fullclear.be deuxpoints@fullclear.be lostfound@fullclear.be; do
   if getent -s sss passwd "$n" >/dev/null; then ko "compte piège « $n » vu par SSSD ($(getent -s sss passwd "$n"))"; else ok "compte piège « $n » refusé par SSSD"; fi
 done

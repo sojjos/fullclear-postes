@@ -51,7 +51,8 @@ SUDOS="$classique /usr/lib/cargo/bin/sudo"; VISUDOS="$visudo_classique /usr/lib/
 # en donnait un.
 dans bash -c 'printf "\n  %%admin   ALL=(ALL) NOPASSWD: ALL\n" >> /etc/sudoers; groupadd -f admin; useradd -m -G admin piege
   printf "%%admin ALL=(ALL) NOPASSWD: ALL\n" > /etc/sudoers.d/90-piege; chmod 0440 /etc/sudoers.d/90-piege
-  cp -p /etc/sudoers /etc/sudoers-rs'
+  cp -p /etc/sudoers /etc/sudoers-rs
+  printf "%%admin ALL=(ALL) ALL\nligne invalide\n" > /etc/sudoers.d/vieux.bak; printf "%%admin ALL=(ALL) ALL\nligne invalide\n" > /etc/sudoers.d/vieux~'
 actives() { dans sh -c 'grep -hcE "^[[:space:]]*%admin[[:space:]]" /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/90-piege | paste -sd+ | bc'; }
 dans sh -c 'command -v bc >/dev/null || (apt-get install -y -qq bc >/dev/null 2>&1)'
 [ "$(actives)" = 5 ] && ok "cinq règles %admin avant le rôle (sudoers : 2, sudoers-rs : 2, sudoers.d/90-piege : 1)" || ko "préparation ($(actives))"
@@ -69,7 +70,10 @@ cat > "$travail/sudoers.yml" <<EOF
         tasks_from: sudoers.yml
 EOF
 jouer() { (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/sudoers.yml" 2>&1); }
+inertes_avant="$(dans md5sum /etc/sudoers.d/vieux.bak /etc/sudoers.d/vieux~)"
 jouer > "$travail/r1.txt" && ok "tâche appliquée" || { ko "tâche"; tail -5 "$travail/r1.txt"; }
+[ "$(dans md5sum /etc/sudoers.d/vieux.bak /etc/sudoers.d/vieux~)" = "$inertes_avant" ] \
+  && ok "fichiers inertes (vieux.bak, vieux~, invalides, ignorés par sudo) laissés tels quels" || ko "fichiers inertes modifiés"
 [ "$(actives)" = 0 ] && ok "plus aucune règle %admin active (sudoers, sudoers-rs, sudoers.d)" || ko "règles %admin restantes : $(dans grep -nE '^[[:space:]]*%admin' /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/90-piege)"
 [ "$(dans grep -c '^# .*%admin.*retiré par Full Clear' /etc/sudoers)" = 2 ] && ok "les lignes gardées en commentaire" || ko "commentaires"
 for v in $VISUDOS; do

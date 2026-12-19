@@ -3,6 +3,8 @@
 #  1. Toujours : refus sans TANG_THP ; refus d'un miroir dont SHA256SUMS n'est pas signé par Ubuntu.
 #  2. ISO_REEL=1 : fabrique les deux vraies ISO (Ubuntu et Xubuntu 26.04) et contrôle leur contenu.
 #     CACHE_ISO=<dossier> évite de retélécharger les ISO officielles (environ 10,5 Go).
+#  3. COMMIT_REEL=1 (avec CACHE_ISO) : fichier COMMIT de l'ISO Xubuntu selon le clone (propre et publié, modifié,
+#     commit local non publié).
 # À lancer depuis postes/poste.
 set -euo pipefail
 racine="$PWD"
@@ -60,6 +62,31 @@ if [ "${ISO_REEL:-0}" = 1 ]; then
     xorriso -indev "$iso" -report_el_torito plain 2>/dev/null | grep -qiE "El Torito boot img|Boot record" && ok "$s : démarrage El Torito conservé" || ko "$s : démarrage"
   done
   (cd "$sortie" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS des deux ISO vérifié" || ko "SHA256SUMS"
+fi
+
+if [ "${COMMIT_REEL:-0}" = 1 ]; then
+  echo "3. Fichier COMMIT de l'ISO selon le clone"
+  g() { git -c user.name=Essai -c user.email=essai@example.invalid -c commit.gpgsign=false "$@"; }
+  mkdir -p "$travail/c/src"; rsync -a --exclude tests "$racine/" "$travail/c/src/"
+  g -C "$travail/c/src" init -q -b main && g -C "$travail/c/src" add -A && g -C "$travail/c/src" commit -qm essai
+  git init -q --bare "$travail/c/origine.git" && g -C "$travail/c/src" push -q "$travail/c/origine.git" main
+  git clone -q "$travail/c/origine.git" "$travail/c/clone"
+  publie="$(git -C "$travail/c/clone" rev-parse HEAD)"
+  commit_iso() {  # cas : fabrique l'ISO Xubuntu depuis le clone, affiche le contenu de /fullclear/poste/COMMIT
+    rm -rf "$travail/c/s"; mkdir -p "$travail/c/s"
+    (cd "$travail/c/clone" && SORTIE_ISO="$travail/c/s" TANG_THP="$THP_ESSAI" CACHE_ISO="${CACHE_ISO:-$travail/cache}" \
+       SAVEURS=xubuntu MOIS=202612 bash outils/preparer-iso.sh) > "$travail/c/$1.txt" 2>&1 || { echo "ÉCHEC_FABRICATION"; return; }
+    rm -f "$travail/c/COMMIT"
+    xorriso -osirrox on -indev "$travail/c/s/fullclear-xubuntu-26.04-202612.iso" \
+      -extract /fullclear/poste/COMMIT "$travail/c/COMMIT" >/dev/null 2>&1 || true
+    cat "$travail/c/COMMIT" 2>/dev/null || echo "ABSENT"
+  }
+  r="$(commit_iso propre)"; [ "$r" = "$publie" ] && ok "clone propre, HEAD publié : COMMIT = $(echo "$r" | cut -c1-12)" || { ko "clone propre ($r)"; tail -5 "$travail/c/propre.txt"; }
+  echo modif >> "$travail/c/clone/README.md"
+  r="$(commit_iso modifie)"; [ "$r" = ABSENT ] && grep -q "clone modifié" "$travail/c/modifie.txt" && ok "clone modifié : pas de COMMIT, avertissement" || ko "clone modifié ($r)"
+  g -C "$travail/c/clone" commit -qam "local"
+  r="$(commit_iso local)"; [ "$r" = ABSENT ] && grep -q "n'est pas publié sur origin/main" "$travail/c/local.txt" && ok "commit local non publié : pas de COMMIT, avertissement" || ko "commit local ($r)"
+  rm -rf "$travail/c/s"
 fi
 
 echo

@@ -50,11 +50,18 @@ TANG_HOTE="$(printf '%s' "$TANG_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
 printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nTANG_URL="%s"\nTANG_HOTE="%s"\nTANG_THP="%s"\n' \
   "$TANG_URL" "$TANG_HOTE" "$TANG_THP" > "$contenu/poste/premier-demarrage/tang.conf"
 # Commit du dépôt mis sur la clé : point de départ de la mise à jour automatique (installer-poste.sh le lit).
+# Seulement depuis un clone propre dont HEAD est publié sur la branche suivie par les postes (BRANCHE_ISO, main par
+# défaut) : un commit local ou modifié serait inconnu des postes et bloquerait leur mise à jour automatique.
+BRANCHE_ISO="${BRANCHE_ISO:-main}"
 commit_iso="$(git -C "$racine" rev-parse HEAD 2>/dev/null || true)"
-if [ -d "$racine/.git" ] && [[ "$commit_iso" =~ ^[0-9a-f]{40}$ ]]; then
-  echo "$commit_iso" > "$contenu/poste/COMMIT"; echo_ "Commit du dépôt : $commit_iso"
-else
+if [ ! -d "$racine/.git" ] || ! [[ "$commit_iso" =~ ^[0-9a-f]{40}$ ]]; then
   echo_ "ATTENTION : pas de clone git ($racine) : l'ISO n'aura pas de COMMIT (avertissement au premier démarrage)"
+elif [ -n "$(git -C "$racine" status --porcelain 2>/dev/null)" ]; then
+  echo_ "ATTENTION : clone modifié (git status) : l'ISO n'aura pas de COMMIT"
+elif ! git -C "$racine" merge-base --is-ancestor "$commit_iso" "origin/$BRANCHE_ISO" 2>/dev/null; then
+  echo_ "ATTENTION : HEAD ($commit_iso) n'est pas publié sur origin/$BRANCHE_ISO : l'ISO n'aura pas de COMMIT"
+else
+  echo "$commit_iso" > "$contenu/poste/COMMIT"; echo_ "Commit du dépôt : $commit_iso (publié sur origin/$BRANCHE_ISO)"
 fi
 # Garde-fou : aucun secret dans ce qui part sur la clé.
 if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \

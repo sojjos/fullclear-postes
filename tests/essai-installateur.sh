@@ -121,6 +121,8 @@ else ko "message clair en cas d'échec"; tail -5 "$travail/sortie-7.txt"; fi
 echo "3e passage : l'annuaire répond (essai OpenLDAP imitant authentik), SSSD ajouté"
 docker cp tests/essai-ldap.sh poste-installe:/root/essai-ldap.sh
 dans bash /root/essai-ldap.sh preparer > "$travail/ldap-prep.txt" 2>&1 || { ko "annuaire d'essai"; tail "$travail/ldap-prep.txt"; }
+# Compte système (uid < 1000) dont le dossier est sous /home : son nom de dossier doit être exclu des cn de l'annuaire.
+dans useradd -r -M -d /home/svcdir -s /usr/sbin/nologin svcsys
 installer "$LIAISON\n\n$CLE\n" "" 4 || true
 grep -q "répond : SSSD sera configuré" "$travail/sortie-4.txt" && ok "serveur détecté" || ko "serveur détecté"
 grep -q "ATTENTION : commit installé inconnu" "$travail/sortie-4.txt" && ok "archive sans identifiant de commit : avertissement affiché" || ko "avertissement commit inconnu"
