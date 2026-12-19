@@ -134,7 +134,7 @@ dans sha256sum /etc/sssd/conf.d/90-liaison.conf > "$travail/liaison-avant.txt"
 dans bash -c 'cd /root/depot-pull/ansible && ansible-playbook -i localhost, -c local poste-pull.yml' > "$travail/pull.txt" 2>&1 \
   && ok "poste-pull.yml appliqué sans aucun secret ($(grep -E 'localhost +: ok=' "$travail/pull.txt" | tail -1 | tr -s ' '))" \
   || { ko "poste-pull.yml"; grep -E "fatal|msg" "$travail/pull.txt" | head -5; }
-grep -q "TASK \[base : Écrire le mot de passe du compte de liaison\]" "$travail/pull.txt" && ko "le mot de passe de liaison n'est pas réécrit" || ok "le mot de passe de liaison n'est pas réécrit"
+grep -A1 "TASK \[base : Écrire le mot de passe du compte de liaison\]" "$travail/pull.txt" | grep -q "^skipping:" && ok "le mot de passe de liaison n'est pas réécrit (tâche sautée)" || ko "le mot de passe de liaison n'est pas réécrit"
 dans sha256sum /etc/sssd/conf.d/90-liaison.conf | cmp -s - "$travail/liaison-avant.txt" && ok "90-liaison.conf inchangé" || ko "90-liaison.conf modifié"
 grep -q "TASK \[base : Recontrôler la configuration SSSD après le démarrage\]" "$travail/pull.txt" && ok "configuration SSSD remise et recontrôlée" || ko "SSSD dans le passage automatique"
 dans rm -rf /root/depot-pull
