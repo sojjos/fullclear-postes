@@ -1,0 +1,42 @@
+---
+- name: Vérifier le format du fond d'écran
+  ansible.builtin.assert:
+    that: base_fond_ecran_format in ['auto', '16x9', '16x10', '3x2']
+    fail_msg: "base_fond_ecran_format vaut auto, 16x9, 16x10 ou 3x2 (reçu : {{ base_fond_ecran_format }})."
+    quiet: true
+
+# « auto » : résolution native de l'écran lue dans /sys/class/drm (écran intégré eDP/LVDS/DSI d'abord, sinon le
+# premier écran branché), sans session graphique ; le format le plus proche est retenu (16:9 par défaut).
+- name: Lire la résolution native de l'écran
+  ansible.builtin.shell: |
+    set -o pipefail
+    dossier={{ base_fond_ecran_drm | quote }}
+    for motif in '*-eDP-*' '*-LVDS-*' '*-DSI-*' '*'; do
+      for c in "$dossier"/card*$motif; do
+        [ -r "$c/status" ] && [ "$(cat "$c/status")" = connected ] && [ -s "$c/modes" ] || continue
+        head -1 "$c/modes"; exit 0
+      done
+    done
+    echo inconnue
+  args:
+    executable: /bin/bash
+  register: base_ecran_resolution
+  changed_when: false
+  failed_when: false
+  when: base_fond_ecran_format == 'auto'
+
+- name: Choisir le format du fond d'écran
+  vars:
+    base_ecran_lh: "{{ (base_ecran_resolution.stdout | default('')) | regex_findall('^([0-9]+)x([0-9]+)') }}"
+    base_ecran_rapport: "{{ (base_ecran_lh[0][0] | float / base_ecran_lh[0][1] | float) if base_ecran_lh | length > 0 else 1.7778 }}"
+  ansible.builtin.set_fact:
+    base_fond_ecran_retenu: >-
+      {{ base_fond_ecran_format if base_fond_ecran_format != 'auto'
+         else ('3x2' if (base_ecran_rapport | float) < 1.55
+         else ('16x10' if (base_ecran_rapport | float) < 1.69 else '16x9')) }}
+
+- name: Afficher le format du fond d'écran
+  ansible.builtin.debug:
+    msg: >-
+      Fond d'écran : {{ base_fond_ecran_retenu }}{{ ' (écran ' ~ (base_ecran_resolution.stdout | default('?')) ~ ')'
+      if base_fond_ecran_format == 'auto' else ' (forcé)' }}

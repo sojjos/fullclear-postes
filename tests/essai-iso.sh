@@ -46,7 +46,7 @@ if [ "${ISO_REEL:-0}" = 1 ]; then
     [ -s "$iso" ] && ok "$(basename "$iso") ($(du -h "$iso" | cut -f1))" || { ko "$s : ISO absente"; continue; }
     xorriso -indev "$iso" -find / -type f 2>/dev/null | tr -d "'" | sort > "$travail/$s.txt"
     for f in /autoinstall.yaml /fullclear/poste/installer-poste.sh /fullclear/poste/premier-demarrage/premier-demarrage.sh \
-             /fullclear/poste/premier-demarrage/tang.conf /fullclear/poste/ansible/roles/base/tasks/main.yml /fullclear/poste/images/fond-ecran.png; do
+             /fullclear/poste/premier-demarrage/tang.conf /fullclear/poste/ansible/roles/base/tasks/main.yml /fullclear/poste/images/fond-ecran-16x9.png; do
       grep -qx "$f" "$travail/$s.txt" || ko "$s : $f absent"
     done
     ok "$s : autoinstall.yaml, installer-poste.sh, premier démarrage, rôle et images présents"

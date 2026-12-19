@@ -71,11 +71,12 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
 | `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
 | `logiciels/` | installation des applications ArtCraft aux versions épinglées (script lancé par Ansible) |
-| `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
+| `images/`, `marque/` | fond Full Clear (16:9 et 16:10), logo de connexion et icônes, générés depuis le set graphique officiel copié dans `marque/` (`outils/generer-images.sh`, `outils/fond-ecran.py`, voir `images/LISEZMOI.md`) ; aperçu `docs/apercu-fond-ecran.png` |
 | `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
 | `pull/`, `ansible/poste-pull.yml`, `cles/signataires-autorises` | mise à jour automatique signée (timer toutes les 4 h, commits signés seulement) |
+| `docs/surface-laptop-go.md` | installer un Microsoft Surface Laptop Go avec la clé USB : réglages Surface UEFI, clé, adaptateur USB-Ethernet, ce qui marche ou pas |
 | `docs/publication.md` | procédure de publication : clé de signature, fusion, `publier-version.sh`, ISO, contrôles |
 | `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
@@ -243,6 +244,26 @@ message du commit, donc cette ligne. Un commit signé préparé sur une autre br
 publier sur `main`. **Protéger `main` sur GitHub** contre le push forcé et la suppression (règle de branche
 « Block force pushes » et « Restrict deletions ») : c'est la barrière qui reste si quelqu'un obtient l'accès au compte
 qui publie sans la clé de signature.
+
+## Habillage Full Clear
+
+Fond sombre Full Clear (bleu nuit presque noir, logo FC à droite, « FULL CLEAR » et trait rouge), fidèle à la
+référence du set graphique : voir `images/LISEZMOI.md` et l'aperçu `docs/apercu-fond-ecran.png`. Installé sous
+`/usr/share/fullclear/images/fond-ecran.png`, au format de l'écran : `base_fond_ecran_format: auto` (par défaut)
+choisit 16:9, 16:10 ou 3:2 d'après la résolution native lue dans `/sys/class/drm` (écran intégré d'abord, 16:9 si
+inconnue) ; `16x9`, `16x10` ou `3x2` pour forcer.
+
+| Où | Comment | Verrouillé |
+|---|---|---|
+| bureau GNOME (Ubuntu) | dconf `org/gnome/desktop/background` (`picture-uri`, `picture-uri-dark`) | oui |
+| écran verrouillé GNOME | dconf `org/gnome/desktop/screensaver/picture-uri` | oui |
+| écran de connexion GDM | dconf de GDM `com/ubuntu/login-screen` (réglage d'Ubuntu, 24.04 et 26.04) | oui |
+| bureau XFCE (Xubuntu) | xfdesktop (`xfce4-desktop.xml`), remis à chaque ouverture de session | remis à chaque session |
+| écran de connexion LightDM | `lightdm-gtk-greeter` : `background`, thème `Greybird-dark` | fichier système |
+| thème sombre | GNOME : `color-scheme='prefer-dark'`, `Yaru-dark` ; XFCE : `Greybird-dark` posé à la première session | non (par défaut, l'employé peut changer) |
+
+Pas de logo au démarrage (Plymouth) : il faudrait refaire l'initramfs, qui contient aussi le déverrouillage
+Clevis et Tang des disques chiffrés ; à essayer d'abord sur un vrai PC, pas par défaut.
 
 ## Logiciels
 

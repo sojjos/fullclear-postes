@@ -34,6 +34,12 @@ autoinstall:
     layout:
       name: lvm
       password: "fullclear-installation-temporaire"
+      # Le plus grand disque branché, HORS clé d'installation (jamais choisie par « size ») : SSD, NVMe ou eMMC
+      # /dev/mmcblk0 du Surface Laptop Go. ATTENTION : un disque ou une clé USB externe plus grand serait effacé.
+      # Pendant l'installation, ne brancher aucun autre disque ni clé que la clé d'installation (et l'adaptateur
+      # réseau).
+      match:
+        size: largest
 
   # Toutes les mises à jour pendant l'installation ; ensuite, unattended-upgrades (sécurité et Chrome).
   updates: all

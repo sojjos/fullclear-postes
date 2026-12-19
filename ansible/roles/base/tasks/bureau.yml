@@ -17,6 +17,22 @@
     mode: "0644"
     directory_mode: "0755"
 
+- name: Choisir le format du fond d'écran (16:9, 16:10 ou 3:2)
+  ansible.builtin.include_tasks: fond-ecran-format.yml
+
+- name: Installer le fond Full Clear au format choisi
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/images/fond-ecran-{{ base_fond_ecran_retenu }}.png"
+    dest: /usr/share/fullclear/images/fond-ecran.png
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Retirer l'ancien fond de l'écran verrouillé (remplacé par le fond Full Clear)
+  ansible.builtin.file:
+    path: /usr/share/fullclear/images/fond-verrouillage.png
+    state: absent
+
 - name: Installer les raccourcis Odoo, Google Drive et Assistant IA
   ansible.builtin.copy:
     src: "{{ base_racine }}/raccourcis/{{ item }}"

@@ -13,6 +13,13 @@ base_racine: "{{ playbook_dir }}/.."
 # existe ; sinon GNOME), gnome ou xfce pour forcer.
 base_bureau: auto
 
+# Fond d'écran Full Clear (bureau, écran verrouillé, écrans de connexion GDM et LightDM) : auto (par défaut : format
+# le plus proche de la résolution native de l'écran, lue dans /sys/class/drm ; 16x9 si elle est inconnue), 16x9
+# (3840 x 2160), 16x10 (2560 x 1600) ou 3x2 (3000 x 2000, Surface Laptop Go et format de la référence). Avec un autre
+# écran (externe), GNOME et XFCE rognent un peu les bords en mode zoom ; le logo reste entier.
+base_fond_ecran_format: auto
+base_fond_ecran_drm: /sys/class/drm
+
 # Google Chrome (dépôt officiel de Google, pas de snap), mis à jour automatiquement par son dépôt.
 # Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
 # (relevée le 16 décembre 2026 sur https://dl.google.com/linux/linux_signing_key.pub et dans le paquet Chrome).

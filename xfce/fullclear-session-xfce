@@ -1,8 +1,16 @@
 #!/bin/sh
 # Full Clear (XFCE) : lancé à chaque ouverture de session (/etc/xdg/autostart/fullclear-session-xfce.desktop).
 # 1. Remet le fond d'écran Full Clear : efface les réglages personnels du fond (retour aux valeurs système).
-# 2. Pose les raccourcis Odoo, Google Drive et Assistant IA sur le bureau de l'utilisateur, et les marque comme sûrs.
+# 2. Thème sombre (Greybird-dark) à la première session seulement : l'employé peut ensuite en changer.
+# 3. Pose les raccourcis Odoo, Google Drive et Assistant IA sur le bureau de l'utilisateur, et les marque comme sûrs.
 xfconf-query -c xfce4-desktop -p /backdrop -r -R 2>/dev/null || true
+
+marque="${XDG_CONFIG_HOME:-$HOME/.config}/fullclear/theme-sombre-pose"
+if [ ! -e "$marque" ] && [ -d /usr/share/themes/Greybird-dark ]; then
+  xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Greybird-dark 2>/dev/null || true
+  xfconf-query -c xfwm4 -p /general/theme -n -t string -s Greybird-dark 2>/dev/null || true
+  mkdir -p "$(dirname "$marque")" && : > "$marque"
+fi
 
 bureau="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$bureau" ] && [ "$bureau" != "$HOME" ] || bureau="$HOME/Bureau"

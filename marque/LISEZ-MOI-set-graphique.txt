@@ -1,0 +1,28 @@
+FULL CLEAR - SET GRAPHIQUE DU LOGO FC
+=====================================
+
+Couleurs de la marque
+  Bleu marine   #012C62   (RGB 1, 44, 98)     CMJN approx. 100 / 80 / 20 / 30
+  Rouge         #970B13   (RGB 151, 11, 19)   CMJN approx. 20 / 100 / 95 / 15
+  Police        Montserrat (Google Fonts, gratuite)
+
+Dossiers
+  01_logo_<variante>        logo horizontal, recadré sans marge, fond transparent
+                            variantes : couleur (bleu + rouge), noir, blanc, bleu (monochrome), rouge (monochrome)
+                            formats : SVG (vectoriel, calques), PDF (vectoriel), PNG 256 / 512 / 1000 / 2000 / 4000 px
+  02_logo_carre_<variante>  même logo centré dans un carré avec marge, fond transparent
+                            PNG 128 / 256 / 512 / 1024 / 2048 px + SVG (avatars, profils, icônes)
+  03_jpg_sur_fond           versions aplaties sans transparence (mails, documents Word, sites qui refusent le PNG)
+                            logo couleur / noir sur blanc, logo blanc sur bleu, avatars 1024 px
+  04_favicon_icones         favicon.ico (16-64 px), favicon.svg, PNG 16 à 512 px (site web, icône d'app, Apple touch 180)
+
+Quel fichier pour quel usage
+  Impression (imprimeur, Vistaprint, enseigne, vêtements) : SVG ou PDF du dossier 01
+  Site web, Odoo, signature mail                           : PNG 512 ou 1000 px du dossier 01
+  Réseaux sociaux (photo de profil)                        : 03_jpg_sur_fond/fullclear_avatar_* ou 02_logo_carre_* 1024 px
+  Fond foncé                                               : variante blanc
+  Noir et blanc, tampon, gravure, broderie 1 couleur       : variante noir
+  Favicon / onglet navigateur                              : 04_favicon_icones/favicon.ico ou favicon.svg
+
+Règles simples : ne pas déformer, ne pas changer les couleurs en dehors des variantes fournies,
+garder un espace vide autour du logo d'au moins la hauteur du F.

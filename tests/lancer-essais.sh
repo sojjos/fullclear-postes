@@ -111,6 +111,9 @@ tests/essai-pull.sh
 etape "17c. Sudoers : règles %admin neutralisées (sudo et sudo-rs), contrôle des groupes autorisés"
 tests/essai-sudoers.sh
 
+etape "17d. Fond d'écran : choix du format selon l'écran (16:9, 16:10, 3:2)"
+tests/essai-fond-ecran.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   etape "18. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh

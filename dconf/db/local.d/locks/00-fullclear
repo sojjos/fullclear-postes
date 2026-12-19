@@ -14,3 +14,5 @@
 /org/gnome/desktop/privacy/remove-old-trash-files
 /org/gnome/desktop/privacy/remove-old-temp-files
 /org/gnome/desktop/privacy/old-files-age
+/org/gnome/desktop/background/primary-color
+/org/gnome/desktop/screensaver/picture-options

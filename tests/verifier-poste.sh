@@ -109,17 +109,27 @@ test_ "apt connaît Chrome depuis le dépôt de Google" sh -c 'apt-cache policy 
 echo "Images Full Clear"
 taille_png() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
 verif_png() { [ "$(taille_png "$1")" = "$2" ]; }
-for f in fond-ecran:3840x2160 fond-verrouillage:3840x2160 icone-odoo:256x256 icone-google-drive:256x256 icone-assistant-ia:256x256; do
+for f in fond-ecran-16x9:3840x2160 fond-ecran-16x10:2560x1600 fond-ecran-3x2:3000x2000 icone-odoo:256x256 icone-google-drive:256x256 icone-assistant-ia:256x256; do
   test_ "${f%%:*}.png : PNG ${f##*:}" verif_png "/usr/share/fullclear/images/${f%%:*}.png" "${f##*:}"
 done
+test_ "fond Full Clear installé (fond-ecran.png = version 16:9, 16:10 ou 3:2)" sh -c 'for v in 16x9 16x10 3x2; do cmp -s /usr/share/fullclear/images/fond-ecran.png /usr/share/fullclear/images/fond-ecran-$v.png && exit 0; done; exit 1'
+test_ "ancien fond de l'écran verrouillé retiré" test ! -e /usr/share/fullclear/images/fond-verrouillage.png
 test_ "logo de connexion présent (PNG)" sh -c 'head -c 4 /usr/share/fullclear/images/logo-connexion.png | grep -q PNG'
 for d in /usr/share/applications/fullclear-odoo.desktop /usr/share/applications/fullclear-google-drive.desktop /usr/share/applications/fullclear-assistant-ia.desktop; do
   test_ "icône de $(basename $d .desktop) présente" sh -c "test -s \"\$(sed -n 's/^Icon=//p' $d)\""
 done
+FOND="'file:///usr/share/fullclear/images/fond-ecran.png'"
 if [ "$BUREAU" = gnome ]; then
+  test_ "GNOME : fond du bureau = fond Full Clear, verrouillé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri-dark)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings writable org.gnome.desktop.background picture-uri-dark)\" = false ]"
+  test_ "GNOME : écran verrouillé = fond Full Clear, verrouillé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.screensaver picture-uri)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings writable org.gnome.desktop.screensaver picture-uri)\" = false ]"
+  test_ "GNOME : thème sombre par défaut" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.interface color-scheme)" = "'"'prefer-dark'"'" ]'
+  test_ "GDM : fond de l'écran de connexion = fond Full Clear, verrouillé" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /com/ubuntu/login-screen/background-picture-uri)\" = \"$FOND\" ] && grep -qx /com/ubuntu/login-screen/background-picture-uri /etc/dconf/db/gdm.d/locks/00-fullclear-connexion"
   test_ "GNOME : le fond configuré existe" sh -c 'test -s "$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri | tr -d "'"'"'" | sed "s|^file://||")"'
 else
   test_ "XFCE : le fond configuré existe" sh -c 'test -s "$(sed -n "s/.*name=\"image-path\" type=\"string\" value=\"\([^\"]*\)\".*/\1/p" /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml | head -1)"'
+  test_ "XFCE : fond = fond Full Clear" grep -q 'name="image-path" type="string" value="/usr/share/fullclear/images/fond-ecran.png"' /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+  test_ "LightDM : fond du greeter = fond Full Clear, thème sombre" sh -c 'grep -qx "background=/usr/share/fullclear/images/fond-ecran.png" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf && grep -qx "theme-name=Greybird-dark" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf'
+  test_ "XFCE : thème sombre posé à la première session" grep -q "Greybird-dark" /usr/local/bin/fullclear-session-xfce
   test_ "LightDM : le fond du greeter existe" sh -c 'test -s "$(sed -n "s/^background=//p" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf)"'
 fi
 
@@ -129,6 +139,22 @@ test_ "service rustdesk activé" systemctl is-enabled rustdesk
 if [ -e /etc/fullclear/rustdesk-reglages.sha256 ]; then
   test_ "empreinte des réglages root 0600" sh -c '[ "$(stat -c %U:%a /etc/fullclear/rustdesk-reglages.sha256)" = root:600 ]'
 else echo "  INFO  réglages RustDesk non appliqués (serveur RustDesk non fourni)"; fi
+
+echo "Initramfs (chiffrement Clevis et Tang)"
+noyau_recent="$(ls /lib/modules 2>/dev/null | sort -V | tail -1)"
+if [ ! -f /etc/dracut.conf.d/90-fullclear-clevis.conf ]; then
+  echo "  INFO  pas de chiffrement Clevis avec dracut sur ce poste : contrôle de l'initramfs sauté"
+elif [ -z "$noyau_recent" ] || [ ! -e "/boot/initrd.img-$noyau_recent" ] || ! command -v lsinitrd >/dev/null; then
+  echo "  INFO  pas de noyau ou pas d'initramfs (conteneur d'essai) : contrôle de l'initramfs sauté"
+else
+  liste_initrd="$(mktemp)"
+  lsinitrd "/boot/initrd.img-$noyau_recent" > "$liste_initrd" 2>/dev/null || true
+  for m in r8152 ax88179_178a asix cdc_ether cdc_ncm usbnet; do
+    test_ "initramfs $noyau_recent : pilote USB-Ethernet $m" grep -qE "/$m\.ko" "$liste_initrd"
+  done
+  test_ "initramfs $noyau_recent : clevis-decrypt-tang et certificats" sh -c 'grep -q "usr/bin/clevis-decrypt-tang" "$1" && grep -q "etc/ssl/certs/ca-certificates.crt" "$1"' _ "$liste_initrd"
+  rm -f "$liste_initrd"
+fi
 
 echo "Sudoers"
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
