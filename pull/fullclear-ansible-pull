@@ -8,7 +8,9 @@
 # 2. git fetch de la branche (dépôt local /var/lib/fullclear/depot).
 # 3. git verify-commit du commit de tête avec /etc/fullclear/signataires-autorises (signatures SSH, format
 #    allowed_signers) : commit non signé, mal signé ou signé par une autre clé = REFUS, rien n'est appliqué.
-# 4. Refus aussi d'un retour en arrière : le nouveau commit doit descendre du dernier commit appliqué.
+#    Le message signé du commit de tête doit contenir la ligne « Branche: <branche suivie> ».
+# 4. Refus aussi d'un retour en arrière : le nouveau commit doit descendre du dernier commit appliqué (au départ,
+#    celui posé par installer-poste.sh ou site.yml).
 # 5. ansible-playbook ansible/poste-pull.yml sur ce commit exact (pas de secret : voir ce playbook).
 # État du dernier passage : /var/lib/fullclear/dernier-passage (date, sha, résultat, détail), lu par verifier-poste.
 # Journal : journald (journalctl -u fullclear-ansible-pull).
@@ -68,6 +70,12 @@ if ! git -C "$CLONE" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNATAIR
   exit 1
 fi
 signataire="$(grep -o 'Good "git" signature for [^ ]*' "$ETAT_DIR/signature.txt" | head -1 | sed 's/.* for //')"
+
+# La signature couvre le message du commit : il doit nommer la branche suivie (ligne « Branche: main »), sinon un
+# commit signé pour une autre branche, poussé de force sur celle-ci, passerait.
+if ! git -C "$CLONE" log -1 --format=%B "$sha" | grep -qx "Branche: $BRANCHE"; then
+  etat "$sha" refus "le message signé du commit ne contient pas la ligne « Branche: $BRANCHE » : rien n'est appliqué"; exit 1
+fi
 
 precedent="$(cat "$APPLIQUE" 2>/dev/null || true)"
 if [ -n "$precedent" ] && [ "$precedent" != "$sha" ] && ! git -C "$CLONE" merge-base --is-ancestor "$precedent" "$sha" 2>/dev/null; then

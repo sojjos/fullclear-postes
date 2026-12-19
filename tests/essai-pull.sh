@@ -28,7 +28,7 @@ printf '# Clé d essai (tests/essai-pull.sh)\n%s\n' "$autorises" > "$src/cles/si
 g() { git -C "$src" -c user.name=Essai -c user.email=essai@example.invalid -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c commit.gpgsign=false "$@"; }
 signe() { g -c user.signingkey="$travail/cle" commit -q -S "$@"; }
 publier() { git -C "$src" push -q --force "$travail/www/fullclear-postes.git" HEAD:main && git -C "$travail/www/fullclear-postes.git" update-server-info; }
-g init -q -b main; g add -A; signe -m "version 1 signée"
+g init -q -b main; g add -A; signe -m "version 1 signée" -m "Branche: main"
 v1="$(git -C "$src" rev-parse HEAD)"
 mkdir -p "$travail/www"; git init -q --bare "$travail/www/fullclear-postes.git"; publier
 ok "dépôt d'essai : commit $(echo "$v1" | cut -c1-12) signé par la clé d'essai"
@@ -74,20 +74,20 @@ passage && ok "commit signé : passage réussi" || { ko "commit signé : passage
 
 echo "Commit NON signé : refus"
 sed -i 's/^Name=.*/Name=Odoo PIEGE non signé/' "$src/raccourcis/fullclear-odoo.desktop"
-g add -A; g commit -q -m "non signé"; publier
+g add -A; g commit -q -m "non signé" -m "Branche: main"; publier
 passage && ko "commit non signé refusé" || ok "commit non signé : le service échoue"
 [ "$(etat resultat)" = refus ] && etat detail | grep -q "non signé" && ok "état : refus, « $(etat detail | cut -c1-70)… »" || ko "état refus ($(etat resultat) : $(etat detail))"
 [ "$(nom_odoo)" = "$odoo_avant" ] && ok "rien n'est appliqué (raccourci Odoo inchangé : $odoo_avant)" || ko "commit non signé appliqué ($(nom_odoo))"
 dans journalctl -u fullclear-ansible-pull --no-pager | grep -q "refus (commit non signé" && ok "message clair dans journald" || ko "journald"
 
 echo "Commit signé par une clé NON autorisée : refus"
-g -c user.signingkey="$travail/intrus" commit -q -S --amend -m "signé par un intrus"; publier
+g -c user.signingkey="$travail/intrus" commit -q -S --amend -m "signé par un intrus" -m "Branche: main"; publier
 passage && ko "clé non autorisée refusée" || ok "clé non autorisée : le service échoue"
 [ "$(etat resultat)" = refus ] && [ "$(nom_odoo)" = "$odoo_avant" ] && ok "refus, rien appliqué" || ko "clé non autorisée ($(etat resultat), $(nom_odoo))"
 
 echo "Commit signé par la clé autorisée : appliqué"
 sed -i 's/^Name=.*/Name=Odoo essai signé/' "$src/raccourcis/fullclear-odoo.desktop"
-g add -A; signe --amend -m "version 2 signée"; publier
+g add -A; signe --amend -m "version 2 signée" -m "Branche: main"; publier
 v2="$(git -C "$src" rev-parse HEAD)"
 passage && ok "passage réussi" || { ko "passage (commit signé v2)"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -15; }
 [ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v2" ] && ok "état : ok, sha $(echo "$v2" | cut -c1-12)" || ko "état v2 ($(etat resultat) $(etat sha))"
@@ -98,6 +98,26 @@ git -C "$src" checkout -q "$v1" && publier && git -C "$src" checkout -q main
 passage && ko "retour en arrière refusé" || { [ "$(etat resultat)" = refus ] && etat detail | grep -q "retour en arrière" && ok "retour en arrière refusé, rien appliqué" || ko "retour en arrière ($(etat detail))"; }
 [ "$(nom_odoo)" = "Odoo essai signé" ] && ok "le poste garde la version 2" || ko "version gardée ($(nom_odoo))"
 git -C "$src" checkout -q main; publier
+
+echo "Commit signé mais prévu pour une autre branche : refus"
+sed -i 's/^Name=.*/Name=Odoo branche essai/' "$src/raccourcis/fullclear-odoo.desktop"
+g add -A; signe -m "essai sur une autre branche" -m "Branche: essai"; publier
+passage && ko "commit d'une autre branche refusé" || { [ "$(etat resultat)" = refus ] && etat detail | grep -q "Branche: main" && ok "commit signé « Branche: essai » poussé sur main : refusé" || ko "autre branche ($(etat detail))"; }
+signe --amend -m "sans ligne de branche"; publier
+passage && ko "commit signé sans ligne de branche refusé" || { [ "$(etat resultat)" = refus ] && ok "commit signé sans ligne « Branche: » : refusé" || ko "sans ligne de branche ($(etat resultat))"; }
+[ "$(nom_odoo)" = "Odoo essai signé" ] && ok "rien n'est appliqué (le poste garde la version 2)" || ko "version gardée ($(nom_odoo))"
+git -C "$src" reset -q --hard "$v2"; publier
+
+echo "Poste neuf : point de départ posé à l'installation"
+dans rm -f /var/lib/fullclear/dernier-commit-applique
+role -e "$(python3 -c 'import json,sys; print(json.dumps({"base_pull_signataires": sys.argv[1], "base_pull_commit_depart": sys.argv[2]}))' "$autorises" "$v2")" \
+  > "$travail/role-3.txt" 2>&1 && ok "rôle appliqué avec le commit installé" || ko "rôle (point de départ)"
+[ "$(dans cat /var/lib/fullclear/dernier-commit-applique)" = "$v2" ] && ok "point de départ = commit installé" || ko "point de départ ($(dans cat /var/lib/fullclear/dernier-commit-applique))"
+git -C "$src" checkout -q "$v1" && publier && git -C "$src" checkout -q main
+passage && ko "poste neuf : ancien commit signé refusé" || { etat detail | grep -q "retour en arrière" && ok "poste neuf : ancien commit signé refusé (retour en arrière)" || ko "poste neuf ($(etat detail))"; }
+role -e "$(python3 -c 'import json,sys; print(json.dumps({"base_pull_signataires": sys.argv[1], "base_pull_commit_depart": sys.argv[2]}))' "$autorises" "$v1")" > "$travail/role-4.txt" 2>&1
+[ "$(dans cat /var/lib/fullclear/dernier-commit-applique)" = "$v2" ] && ok "un nouveau passage du rôle ne recule pas le point de départ" || ko "point de départ reculé"
+publier
 
 echo "Batterie et verrou"
 dans bash -c 'mkdir -p /root/alim/BAT0 /root/alim/AC; echo Battery > /root/alim/BAT0/type; echo 20 > /root/alim/BAT0/capacity; echo Mains > /root/alim/AC/type; echo 0 > /root/alim/AC/online'

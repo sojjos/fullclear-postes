@@ -163,6 +163,23 @@ homeDirectory: /home/..
 userPassword: $(mdp Essai-Piege-1)
 memberOf: cn=employes,ou=groups,$BASE
 
+dn: cn=lost\+found,ou=users,$BASE
+objectClass: user
+cn: lost+found
+mail: lostfound@fullclear.be
+uidNumber: 2016
+gidNumber: 2016
+homeDirectory: /home/lost+found
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+# Groupe piège : un groupe « sudo » dans l'annuaire, dont alice est membre, ne doit jamais compter sur le poste.
+dn: cn=sudo,ou=groups,$BASE
+objectClass: group
+cn: sudo
+gidNumber: 3999
+member: cn=alice,ou=users,$BASE
+
 dn: cn=employes,ou=groups,$BASE
 objectClass: group
 cn: employes
@@ -173,6 +190,7 @@ member: cn=fauxsudo,ou=users,$BASE
 member: cn=.,ou=users,$BASE
 member: cn=fcadmin,ou=users,$BASE
 member: cn=..,ou=users,$BASE
+member: cn=lost\+found,ou=users,$BASE
 
 dn: cn=administrateurs,ou=groups,$BASE
 objectClass: group
@@ -197,10 +215,13 @@ sortie_id="$(id "$A" 2>&1)" && ! grep -qi "cannot find name" <<< "$sortie_id" &&
 [ "$(getent group 2001 | cut -d: -f1)" = "$A" ] && ok "groupe personnel automatique (gid 2001 = $A)" || ko "groupe personnel 2001 ($(getent group 2001))"
 id -nG "$A" | tr ' ' '\n' | grep -qx employes && ok "$A membre de employes" || ko "$A membre de employes ($(id -nG "$A"))"
 echo "Garde-fous : comptes pièges de l'annuaire refusés"
-for n in fcadmin sudo admin.piege@fullclear.be point@fullclear.be deuxpoints@fullclear.be; do
+for n in fcadmin sudo admin.piege@fullclear.be point@fullclear.be deuxpoints@fullclear.be lostfound@fullclear.be; do
   if getent -s sss passwd "$n" >/dev/null; then ko "compte piège « $n » vu par SSSD ($(getent -s sss passwd "$n"))"; else ok "compte piège « $n » refusé par SSSD"; fi
 done
-getent -s sss group sudo >/dev/null && ko "groupe « sudo » pris dans l'annuaire" || ok "groupe « sudo » jamais pris dans l'annuaire"
+ldapsearch -x -H ldapi:/// -D "cn=admin,$BASE" -w "$ADMIN_MDP" -b "cn=sudo,ou=groups,$BASE" -s base cn 2>/dev/null | grep -q "^cn: sudo" \
+  && ok "l'annuaire d'essai contient bien un groupe « sudo » dont alice est membre" || ko "groupe sudo d'essai absent"
+getent -s sss group sudo >/dev/null && ko "groupe « sudo » pris dans l'annuaire" || ok "groupe « sudo » de l'annuaire ignoré par SSSD"
+id -nG "$A" | tr ' ' '\n' | grep -qx sudo && ko "$A ne reçoit pas sudo par l'annuaire ($(id -nG "$A"))" || ok "$A ne reçoit pas le groupe sudo par l'annuaire"
 if connexion fcadmin Essai-Piege-1 || connexion sudo Essai-Piege-1 || connexion admin.piege@fullclear.be Essai-Piege-1 || connexion point@fullclear.be Essai-Piege-1; then
   ko "connexion d'un compte piège"; else ok "aucune connexion possible avec un compte piège"; fi
 rm -rf /home/alice

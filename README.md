@@ -198,7 +198,11 @@ décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible
 4. **vérifie la signature du commit** avec `git verify-commit` et la liste `cles/signataires-autorises`
    (installée en `/etc/fullclear/signataires-autorises`) : commit non signé, mal signé ou signé par une autre clé
    = **refus, rien n'est appliqué** ;
-5. refuse aussi un retour en arrière (le nouveau commit doit descendre du dernier commit appliqué) ;
+   Le message (signé) du commit de tête doit contenir la ligne **`Branche: main`** (la branche suivie) : un commit
+   signé pour une autre branche, poussé de force sur `main`, est refusé ;
+5. refuse aussi un retour en arrière : le nouveau commit doit descendre du dernier commit appliqué. Le point de
+   départ est le commit installé, posé par `installer-poste.sh` (identifiant de commit de l'archive GitHub) ou par
+   `site.yml` lancé depuis un clone du dépôt ; un poste neuf n'accepte donc pas un commit signé plus ancien ;
 6. applique `ansible/poste-pull.yml`, **sans aucun secret** : bureau, fonds, raccourcis, dconf, Chrome, ArtCraft
    (toujours aux versions épinglées), mises à jour, configuration SSSD (le mot de passe de liaison déjà en place
    n'est ni lu ni réécrit). Le chiffrement, le compte fcadmin et les réglages RustDesk restent le travail
@@ -213,14 +217,14 @@ Pourquoi pas `ansible-pull --verify-commit` tel quel : il se fie à tout le trou
 lire les signatures SSH ; le script fait la même chose (récupérer, vérifier, appliquer en local) avec une liste de
 clés dédiée et le refus des retours en arrière.
 
-**Signer une publication** (clé SSH ed25519 dédiée, la clé privée ne quitte pas la machine de la personne qui publie,
-de préférence protégée par une phrase de passe) :
+**Signer une publication** (clé SSH ed25519 dédiée ; la clé privée ne quitte pas la machine de la personne qui publie
+et **doit être protégée par une phrase de passe** : cette clé vaut root sur tous les postes) :
 
 ```bash
 ssh-keygen -t ed25519 -C "publication-postes" -f ~/.ssh/fullclear-postes-publication
 git config gpg.format ssh
 git config user.signingkey ~/.ssh/fullclear-postes-publication.pub
-git commit -S -m "..."        # ou git config commit.gpgsign true
+git commit -S -m "..." -m "Branche: main"     # ou git config commit.gpgsign true ; la ligne Branche est obligatoire
 ```
 
 Ajouter la clé publique à `cles/signataires-autorises`, une ligne :

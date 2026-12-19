@@ -49,6 +49,11 @@ base_pull: true
 base_pull_depot: "https://github.com/sojjos/fullclear-postes.git"
 base_pull_branche: main
 base_pull_signataires: "{{ lookup('ansible.builtin.file', base_racine ~ '/cles/signataires-autorises') }}"
+# Commit installé, point de départ contre les retours en arrière : donné par installer-poste.sh (identifiant de
+# commit de l'archive GitHub), sinon lu dans le clone git du dépôt fullclear-postes d'où site.yml est lancé.
+base_pull_commit_depart: >-
+  {{ lookup('ansible.builtin.pipe', 'test -d ' ~ (base_racine | quote) ~ '/.git && git -C ' ~ (base_racine | quote)
+     ~ ' rev-parse HEAD 2>/dev/null || true') | trim }}
 # Mis à true par poste-pull.yml (passage automatique, sans secret).
 base_pull_passage: false
 base_sssd_sans_secret: false

@@ -16,9 +16,9 @@ re_expression = (?i)(?P<name>[^@\s/]+@{{ base_ldap.domaine_mail | regex_escape }
 {% endif %}
 
 [nss]
-# Comptes et groupes système, et comptes locaux de ce poste : jamais pris dans l'annuaire.
+# Comptes et groupes système, comptes et groupes locaux de ce poste : jamais pris dans l'annuaire.
 filter_users = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | join(', ') }}
-filter_groups = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | join(', ') }}
+filter_groups = {{ base_sssd_groupes_exclus | default(base_sssd_noms_reserves) | join(', ') }}
 
 [pam]
 # Connexion hors ligne : possible pendant 7 jours après la dernière connexion en ligne réussie.
@@ -44,7 +44,7 @@ ldap_search_base = {{ base_ldap.base_dn }}
 {% if base_ldap.domaine_mail | default('') %}
 # Comptes visibles : adresse @{{ base_ldap.domaine_mail }}, cn utilisable comme nom de dossier (ni vide, ni « . »,
 # ni « .. », sans « / ») et différent des comptes système et des comptes locaux du poste (pas de dossier partagé).
-ldap_user_search_base = {{ base_ldap.utilisateurs }}?subtree?(&(mail=*@{{ base_ldap.domaine_mail }})(cn=*)(!(cn=.))(!(cn=..))(!(cn=*/*)){% for n in base_sssd_noms_exclus | default(base_sssd_noms_reserves) %}(!(cn={{ n }})){% endfor %})
+ldap_user_search_base = {{ base_ldap.utilisateurs }}?subtree?(&(mail=*@{{ base_ldap.domaine_mail }})(cn=*)(!(cn=.))(!(cn=..))(!(cn=*/*)){% for n in base_sssd_cn_exclus | default(base_sssd_noms_reserves) %}(!(cn={{ n }})){% endfor %})
 {% else %}
 ldap_user_search_base = {{ base_ldap.utilisateurs }}
 {% endif %}

@@ -43,7 +43,7 @@ LDAP_PORT=636
 JOURNAL="/var/log/fullclear-installation.log"
 
 sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
-archive_url=""; archive_sha=""; retirer_sudo=()
+archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""
 
 dire()   { printf '\n== %s\n' "$*"; }
 info()   { printf '   %s\n' "$*"; }
@@ -154,6 +154,10 @@ if [ -n "$archive_url" ] || [ -z "$source_locale" ]; then
   echo "$archive_sha  $travail/config.tar.gz" | sha256sum -c --quiet - \
     || arreter "empreinte SHA256 de l'archive incorrecte : rien n'est appliqué"
   info "Empreinte SHA256 vérifiée."
+  # Identifiant du commit de l'archive (en-tête « comment » des archives GitHub, faites par git archive) :
+  # point de départ de la mise à jour automatique contre les retours en arrière.
+  commit_depart="$(python3 -c 'import sys, tarfile; print(tarfile.open(sys.argv[1]).pax_headers.get("comment", ""))' \
+                   "$travail/config.tar.gz" 2>/dev/null | grep -xE '[0-9a-f]{40}' || true)"
   mkdir "$travail/config"
   tar -xzf "$travail/config.tar.gz" -C "$travail/config" </dev/null
   playbook="$(find "$travail/config" -maxdepth 3 -path '*/ansible/poste-local.yml' | head -1)"
@@ -162,6 +166,8 @@ if [ -n "$archive_url" ] || [ -z "$source_locale" ]; then
 else
   racine="$source_locale"
   info "Fichiers locaux : $racine"
+  commit_depart="$(git -C "$racine" rev-parse HEAD 2>/dev/null | grep -xE '[0-9a-f]{40}' || true)"
+  [ -d "$racine/.git" ] || commit_depart=""
 fi
 
 dire "4. Annuaire ($annuaire)"
@@ -246,7 +252,7 @@ trap - ERR
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
     -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
-    "${extra_ca[@]}" "${coffre_opts[@]}" <&3 ) 2>&1 | tee -a "$JOURNAL"
+    "${extra_ca[@]}" "${coffre_opts[@]}" ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
