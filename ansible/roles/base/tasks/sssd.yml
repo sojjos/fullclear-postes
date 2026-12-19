@@ -134,6 +134,7 @@
                            | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
     base_noms_comptes: "{{ base_lignes_passwd | map('regex_replace', ':.*$', '') | list }}"
     base_noms_dossiers: "{{ base_toutes_lignes_passwd | map('regex_replace', '^([^:]*:){5}([^:]*):.*$', '\\2')
+                            | map('regex_replace', '/+', '/') | map('regex_replace', '(.)/$', '\\1')
                             | select('match', '^/home/[^/]+$') | map('basename') | list }}"
     base_noms_groupes: "{{ base_lignes_group | map('regex_replace', ':.*$', '') | list }}"
   ansible.builtin.set_fact:

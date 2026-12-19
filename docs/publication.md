@@ -55,7 +55,12 @@ git clone https://github.com/sojjos/fullclear-postes.git && cd fullclear-postes 
 SORTIE_ISO=/srv/iso/AAAAMM TANG_THP=<empreinte tang-show-keys> CACHE_ISO=/srv/iso/cache bash outils/preparer-iso.sh
 ```
 
-Le script affiche « Commit du dépôt : <sha> » ; s'il affiche ATTENTION (pas de clone git), refaire depuis un clone.
+Le script affiche « Commit du dépôt : <sha> (publié sur origin/main) ». S'il affiche ATTENTION, l'ISO n'a pas de
+fichier COMMIT (les postes installés avec elle afficheront « commit installé inconnu ») ; trois cas :
+- « pas de clone git » : lancé depuis une copie ou une archive, refaire depuis un `git clone` ;
+- « clone modifié (git status) » : fichiers changés dans le clone, repartir d'un clone propre ;
+- « HEAD (...) n'est pas publié sur origin/main » : commit local non poussé, ou branche différente ; pousser d'abord,
+  ou fabriquer depuis `origin/main` (`BRANCHE_ISO` si les postes suivent une autre branche).
 Paquets : git curl ca-certificates gnupg xorriso rsync. Sorties : fullclear-ubuntu-26.04-AAAAMM.iso,
 fullclear-xubuntu-26.04-AAAAMM.iso, SHA256SUMS.
 
