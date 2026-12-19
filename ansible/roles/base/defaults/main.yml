@@ -64,6 +64,9 @@ base_sssd: true
 base_rustdesk: true
 base_admin_local: false
 
+# Seuls groupes lus dans l'annuaire (accès au poste ; administrateurs : outils d'administration).
+base_ldap_groupes_autorises: [employes, administrateurs]
+
 # Noms jamais acceptés depuis l'annuaire (comptes et groupes système du poste) : filtrés par SSSD, et exclus de la
 # recherche des comptes authentik (cn, qui donne le dossier personnel).
 base_sssd_noms_reserves: [root, "{{ base_admin_utilisateur }}", sudo, adm, admin, wheel, daemon, bin, sys, sync, games, man,

@@ -48,7 +48,9 @@ ldap_user_search_base = {{ base_ldap.utilisateurs }}?subtree?(&(mail=*@{{ base_l
 {% else %}
 ldap_user_search_base = {{ base_ldap.utilisateurs }}
 {% endif %}
-ldap_group_search_base = {{ base_ldap.groupes }}
+# Seuls les groupes employes et administrateurs viennent de l'annuaire : un groupe « sudo », « adm »... créé dans
+# l'annuaire n'est jamais lu (filter_groups seul ne suffit pas, vérifié par essai-ldap.sh).
+ldap_group_search_base = {{ base_ldap.groupes }}?subtree?(|{% for g in base_ldap_groupes_autorises %}(cn={{ g }}){% endfor %})
 
 ldap_user_object_class = {{ base_ldap.classe_utilisateur }}
 # Nom de connexion ({{ base_ldap.attribut_nom }}), sans tenir compte des majuscules.
