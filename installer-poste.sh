@@ -168,6 +168,10 @@ else
   info "Fichiers locaux : $racine"
   commit_depart="$(git -C "$racine" rev-parse HEAD 2>/dev/null | grep -xE '[0-9a-f]{40}' || true)"
   [ -d "$racine/.git" ] || commit_depart=""
+  # Clé USB : outils/preparer-iso.sh écrit le commit du dépôt dans COMMIT.
+  if [ -z "$commit_depart" ] && [ -f "$racine/COMMIT" ]; then
+    commit_depart="$(head -1 "$racine/COMMIT" | grep -xE '[0-9a-f]{40}' || true)"
+  fi
 fi
 if [ -n "$commit_depart" ]; then
   info "Commit installé : $commit_depart (point de départ de la mise à jour automatique)."

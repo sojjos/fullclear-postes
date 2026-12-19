@@ -49,6 +49,13 @@ rsync -a --exclude .git --exclude tests/ --exclude 'ansible/inventaire.ini' --ex
 TANG_HOTE="$(printf '%s' "$TANG_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
 printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nTANG_URL="%s"\nTANG_HOTE="%s"\nTANG_THP="%s"\n' \
   "$TANG_URL" "$TANG_HOTE" "$TANG_THP" > "$contenu/poste/premier-demarrage/tang.conf"
+# Commit du dépôt mis sur la clé : point de départ de la mise à jour automatique (installer-poste.sh le lit).
+commit_iso="$(git -C "$racine" rev-parse HEAD 2>/dev/null || true)"
+if [ -d "$racine/.git" ] && [[ "$commit_iso" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "$commit_iso" > "$contenu/poste/COMMIT"; echo_ "Commit du dépôt : $commit_iso"
+else
+  echo_ "ATTENTION : pas de clone git ($racine) : l'ISO n'aura pas de COMMIT (avertissement au premier démarrage)"
+fi
 # Garde-fou : aucun secret dans ce qui part sur la clé.
 if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
      -e '^\s*base_(sssd_liaison_mot_de_passe|rustdesk_mot_de_passe|luks_cle_secours):\s*"[^A"{]' "$contenu" \

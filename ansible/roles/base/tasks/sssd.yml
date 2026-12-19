@@ -112,7 +112,7 @@
     base_sssd_mode: "{{ '0640' if base_sssd_utilisateur == 'sssd' else '0600' }}"
     base_sssd_mode_dossier: "{{ '0751' if base_sssd_utilisateur == 'sssd' else '0711' }}"
 
-# Les comptes et groupes locaux du poste (marie, fcadmin, lxd, libvirt...) ne peuvent pas venir de l'annuaire, et
+# Les comptes et groupes locaux du poste (marie, fcadmin...) ne peuvent pas venir de l'annuaire, et
 # aucun compte de l'annuaire ne peut recevoir leur dossier (/home/<cn>) : leurs noms et les noms de leurs dossiers
 # sont exclus, ainsi que « lost+found ».
 - name: Lire les comptes et groupes locaux du poste
@@ -123,8 +123,13 @@
 
 - name: Construire les listes de noms exclus de l'annuaire
   vars:
-    base_lignes_passwd: "{{ (base_comptes_locaux.results[0].content | b64decode).splitlines() }}"
-    base_lignes_group: "{{ (base_comptes_locaux.results[1].content | b64decode).splitlines() }}"
+    # Comptes et groupes humains seulement (identifiant 1000 et plus, sauf nobody/nogroup 65534) : les comptes
+    # système sont dans base_sssd_noms_reserves, n'ont pas de dossier sous /home, et des paquets en ajoutent
+    # pendant l'installation (la liste changerait d'un passage à l'autre).
+    base_lignes_passwd: "{{ (base_comptes_locaux.results[0].content | b64decode).splitlines()
+                            | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,4}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
+    base_lignes_group: "{{ (base_comptes_locaux.results[1].content | b64decode).splitlines()
+                           | select('match', '^[^:]*:[^:]*:[1-9][0-9]{3,4}:') | reject('match', '^[^:]*:[^:]*:65534:') | list }}"
     base_noms_comptes: "{{ base_lignes_passwd | map('regex_replace', ':.*$', '') | list }}"
     base_noms_dossiers: "{{ base_lignes_passwd | map('regex_replace', '^([^:]*:){5}([^:]*):.*$', '\\2')
                             | select('match', '^/home/[^/]+$') | map('basename') | list }}"

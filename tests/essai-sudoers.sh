@@ -49,8 +49,12 @@ visudo_classique="$(dans sh -c 'test -x /usr/sbin/visudo.ws && echo /usr/sbin/vi
 SUDOS="$classique /usr/lib/cargo/bin/sudo"; VISUDOS="$visudo_classique /usr/lib/cargo/bin/visudo"
 # Deux règles %admin (dont une décalée) et un compte membre d'un groupe local « admin », comme si l'annuaire
 # en donnait un.
-dans bash -c 'printf "\n  %%admin   ALL=(ALL) NOPASSWD: ALL\n" >> /etc/sudoers; groupadd -f admin; useradd -m -G admin piege'
-[ "$(dans grep -cE '^[[:space:]]*%admin[[:space:]]' /etc/sudoers)" = 2 ] && ok "deux règles %admin avant le rôle" || ko "préparation"
+dans bash -c 'printf "\n  %%admin   ALL=(ALL) NOPASSWD: ALL\n" >> /etc/sudoers; groupadd -f admin; useradd -m -G admin piege
+  printf "%%admin ALL=(ALL) NOPASSWD: ALL\n" > /etc/sudoers.d/90-piege; chmod 0440 /etc/sudoers.d/90-piege
+  cp -p /etc/sudoers /etc/sudoers-rs'
+actives() { dans sh -c 'grep -hcE "^[[:space:]]*%admin[[:space:]]" /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/90-piege | paste -sd+ | bc'; }
+dans sh -c 'command -v bc >/dev/null || (apt-get install -y -qq bc >/dev/null 2>&1)'
+[ "$(actives)" = 5 ] && ok "cinq règles %admin avant le rôle (sudoers : 2, sudoers-rs : 2, sudoers.d/90-piege : 1)" || ko "préparation ($(actives))"
 for s in $SUDOS; do
   dans "$s" -l -U piege 2>&1 | grep -q "may run" && ok "avant : $s donne des droits au groupe admin (faille montrée)" || ko "avant : $s"
 done
@@ -66,11 +70,14 @@ cat > "$travail/sudoers.yml" <<EOF
 EOF
 jouer() { (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/sudoers.yml" 2>&1); }
 jouer > "$travail/r1.txt" && ok "tâche appliquée" || { ko "tâche"; tail -5 "$travail/r1.txt"; }
-[ "$(dans grep -cE '^[[:space:]]*%admin[[:space:]]' /etc/sudoers)" = 0 ] && ok "plus aucune règle %admin active (les deux traitées)" || ko "règles %admin restantes : $(dans grep -nE '^[[:space:]]*%admin' /etc/sudoers)"
-[ "$(dans grep -c '^# .*%admin.*retiré par Full Clear' /etc/sudoers)" = 2 ] && ok "les deux lignes gardées en commentaire" || ko "commentaires"
+[ "$(actives)" = 0 ] && ok "plus aucune règle %admin active (sudoers, sudoers-rs, sudoers.d)" || ko "règles %admin restantes : $(dans grep -nE '^[[:space:]]*%admin' /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/90-piege)"
+[ "$(dans grep -c '^# .*%admin.*retiré par Full Clear' /etc/sudoers)" = 2 ] && ok "les lignes gardées en commentaire" || ko "commentaires"
 for v in $VISUDOS; do
-  dans "$v" -cf /etc/sudoers >/dev/null 2>&1 && ok "$v -cf : fichier valide" || ko "$v -cf"
+  for f in /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/90-piege; do
+    dans "$v" -cf "$f" >/dev/null 2>&1 && ok "$v -cf $f : valide" || ko "$v -cf $f"
+  done
 done
+dans stat -c '%a %U:%G' /etc/sudoers.d/90-piege | grep -q '^440 root:root$' && ok "droits de sudoers.d/90-piege gardés (0440 root:root)" || ko "droits sudoers.d ($(dans stat -c '%a %U:%G' /etc/sudoers.d/90-piege))"
 for s in $SUDOS; do
   r="$(dans "$s" -l -U piege 2>&1 || true)"
   grep -q "not allowed" <<< "$r" && ok "après : $s -l -U piege refuse ($(head -1 <<< "$r" | cut -c1-70))" || ko "après : $s ($(dans "$s" -l -U piege 2>&1 | head -1))"

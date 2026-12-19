@@ -1,10 +1,24 @@
 ---
 # Ubuntu donne sudo complet au groupe « admin » (/etc/sudoers), qui n'existe pas en local : un groupe de ce nom venu
 # de l'annuaire donnerait root. TOUTES les lignes %admin sont neutralisées en un passage (replace, pas lineinfile qui
-# ne traite que la dernière) ; le fichier est vérifié par visudo -cf avant d'être remplacé (sudo et sudo-rs).
+# ne traite que la dernière), dans /etc/sudoers, /etc/sudoers-rs (lu en priorité par sudo-rs s'il existe) et
+# /etc/sudoers.d/* ; chaque fichier est vérifié par visudo -cf avant d'être remplacé (sudo et sudo-rs).
+# Limite : une règle %admin coupée par « \ » en fin de ligne n'est pas traitée ; visudo refuserait alors le
+# fichier modifié, la tâche échouerait et le fichier resterait tel quel (l'écrire sur une seule ligne).
+- name: Repérer les fichiers sudoers
+  ansible.builtin.find:
+    paths: [/etc, /etc/sudoers.d]
+    patterns: ["sudoers", "sudoers-rs", "*"]
+    file_type: file
+    recurse: false
+  register: base_sudoers_trouves
+
 - name: Neutraliser les règles %admin des sudoers
   ansible.builtin.replace:
-    path: /etc/sudoers
+    path: "{{ item }}"
     regexp: '^([ \t]*%admin[ \t].*)$'
     replace: '# \1   (retiré par Full Clear : un groupe « admin » de l annuaire donnerait root)'
     validate: visudo -cf %s
+  loop: >-
+    {{ base_sudoers_trouves.files | map(attribute='path')
+       | select('match', '^(/etc/sudoers|/etc/sudoers-rs|/etc/sudoers[.]d/[^/]+)$') | sort | list }}

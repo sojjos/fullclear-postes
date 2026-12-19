@@ -57,6 +57,8 @@ uuid="$(dans blkid -s UUID -o value "$dev")"
 dans bash -c "echo 'dm_crypt-0 UUID=$uuid none luks' > /etc/crypttab"
 rsync -a --exclude tests/ --exclude .git "$racine/" "$travail/poste/"
 printf 'TANG_URL="https://tang-pd"\nTANG_HOTE="tang-pd"\nTANG_THP="%s"\n' "$thp" > "$travail/poste/premier-demarrage/tang.conf"
+COMMIT_ESSAI=0123456789abcdef0123456789abcdef01234567   # comme outils/preparer-iso.sh l'écrit dans COMMIT
+echo "$COMMIT_ESSAI" > "$travail/poste/COMMIT"
 docker exec poste-pd mkdir -p /usr/share/fullclear /etc/fullclear
 docker cp "$travail/poste" poste-pd:/usr/share/fullclear/poste
 dans bash -c 'cp /usr/share/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /etc/systemd/system/
@@ -73,6 +75,8 @@ printf '%s\n%s\n\n%s\n%s\n%s\n' "$SECOURS" "$SECOURS" "Essai-Admin-Factice-1" "E
 grep -q "Installation terminée" "$travail/pd.txt" && ok "premier démarrage terminé" || { ko "premier démarrage terminé"; grep -E "ARRÊT|fatal|msg" "$travail/pd.txt" | head -6; }
 grep -q "Appliqué : disque lié au serveur Tang" "$travail/pd.txt" && ok "bilan : disque lié à Tang" || ko "bilan Tang"
 dans test ! -e /etc/fullclear/premier-demarrage && ok "drapeau du premier démarrage retiré" || ko "drapeau retiré"
+grep -q "Commit installé : $COMMIT_ESSAI" "$travail/pd.txt" && ok "commit de la clé USB lu (fichier COMMIT)" || ko "commit de la clé USB"
+[ "$(dans cat /var/lib/fullclear/dernier-commit-applique 2>/dev/null)" = "$COMMIT_ESSAI" ] && ok "point de départ de la mise à jour automatique = commit de la clé" || ko "point de départ ($(dans cat /var/lib/fullclear/dernier-commit-applique 2>&1))"
 dans systemctl is-enabled fullclear-premier-demarrage.service >/dev/null 2>&1 && ko "service désactivé" || ok "service du premier démarrage désactivé"
 
 echo "Disque"

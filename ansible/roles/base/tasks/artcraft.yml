@@ -34,9 +34,9 @@
     - name: Vérifier les épinglages (nom, version, SHA256)
       ansible.builtin.assert:
         that:
-          - item.nom is match('^[a-z][a-z0-9-]*$')
-          - (item.version | string) is match('^[0-9][0-9A-Za-z.+~]*$')
-          - (item.sha256 | string) is match('^[0-9a-f]{64}$')
+          - item.nom is match('^[a-z][a-z0-9-]*\\Z')
+          - (item.version | string) is match('^[0-9][0-9A-Za-z.+~]*\\Z')
+          - (item.sha256 | string) is match('^[0-9a-f]{64}\\Z')
         fail_msg: "Épinglage ArtCraft invalide : {{ item }}"
         quiet: true
       loop: "{{ base_artcraft_applications }}"
