@@ -29,8 +29,13 @@ for v in '["employes", "sudo"]' '["admin"]' '["Employes"]' '["employes\n"]' '["a
 done
 
 echo "Poste Ubuntu avec sudo classique et sudo-rs"
+image_poste=fullclear/poste-essai
+if [ -n "${IMAGE_UBUNTU:-}" ]; then
+  image_poste=fullclear/poste-essai-variante-gnome
+  docker build -q -t "$image_poste" --build-arg IMAGE="$IMAGE_UBUNTU" --build-arg PAQUETS="" -f tests/Dockerfile.poste-essai tests >/dev/null
+fi
 docker run -d --name poste-sudoers --privileged --cgroupns=host -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" \
-  --tmpfs /run --tmpfs /run/lock "${IMAGE_UBUNTU:-fullclear/poste-essai}" >/dev/null
+  --tmpfs /run --tmpfs /run/lock "$image_poste" >/dev/null
 sleep 3
 if [ -n "${CA_PROXY:-}" ]; then
   docker cp "$CA_PROXY" poste-sudoers:/usr/local/share/ca-certificates/proxy-essai.crt
@@ -38,11 +43,15 @@ if [ -n "${CA_PROXY:-}" ]; then
 fi
 dans bash -c 'apt-get update -qq >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo sudo-rs python3 >/dev/null 2>&1'
 dans dpkg-query -W sudo sudo-rs | sed 's/^/        /'
+# Sudo classique : sudo.ws/visudo.ws (26.04) ou /usr/bin/sudo et /usr/sbin/visudo (24.04) ; sudo-rs : /usr/lib/cargo/bin.
+classique="$(dans sh -c 'test -x /usr/bin/sudo.ws && echo /usr/bin/sudo.ws || readlink -f /usr/bin/sudo')"
+visudo_classique="$(dans sh -c 'test -x /usr/sbin/visudo.ws && echo /usr/sbin/visudo.ws || readlink -f /usr/sbin/visudo')"
+SUDOS="$classique /usr/lib/cargo/bin/sudo"; VISUDOS="$visudo_classique /usr/lib/cargo/bin/visudo"
 # Deux règles %admin (dont une décalée) et un compte membre d'un groupe local « admin », comme si l'annuaire
 # en donnait un.
 dans bash -c 'printf "\n  %%admin   ALL=(ALL) NOPASSWD: ALL\n" >> /etc/sudoers; groupadd -f admin; useradd -m -G admin piege'
 [ "$(dans grep -cE '^[[:space:]]*%admin[[:space:]]' /etc/sudoers)" = 2 ] && ok "deux règles %admin avant le rôle" || ko "préparation"
-for s in /usr/bin/sudo.ws /usr/lib/cargo/bin/sudo; do
+for s in $SUDOS; do
   dans "$s" -l -U piege 2>&1 | grep -q "may run" && ok "avant : $s donne des droits au groupe admin (faille montrée)" || ko "avant : $s"
 done
 
@@ -59,11 +68,12 @@ jouer() { (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/
 jouer > "$travail/r1.txt" && ok "tâche appliquée" || { ko "tâche"; tail -5 "$travail/r1.txt"; }
 [ "$(dans grep -cE '^[[:space:]]*%admin[[:space:]]' /etc/sudoers)" = 0 ] && ok "plus aucune règle %admin active (les deux traitées)" || ko "règles %admin restantes : $(dans grep -nE '^[[:space:]]*%admin' /etc/sudoers)"
 [ "$(dans grep -c '^# .*%admin.*retiré par Full Clear' /etc/sudoers)" = 2 ] && ok "les deux lignes gardées en commentaire" || ko "commentaires"
-for v in /usr/sbin/visudo.ws /usr/lib/cargo/bin/visudo; do
+for v in $VISUDOS; do
   dans "$v" -cf /etc/sudoers >/dev/null 2>&1 && ok "$v -cf : fichier valide" || ko "$v -cf"
 done
-for s in /usr/bin/sudo.ws /usr/lib/cargo/bin/sudo; do
-  dans "$s" -l -U piege 2>&1 | grep -q "not allowed to run sudo" && ok "après : $s -l -U piege répond « not allowed »" || ko "après : $s ($(dans "$s" -l -U piege 2>&1 | head -1))"
+for s in $SUDOS; do
+  r="$(dans "$s" -l -U piege 2>&1 || true)"
+  grep -q "not allowed" <<< "$r" && ok "après : $s -l -U piege refuse ($(head -1 <<< "$r" | cut -c1-70))" || ko "après : $s ($(dans "$s" -l -U piege 2>&1 | head -1))"
 done
 echo "        sudo actif (/usr/bin/sudo) : $(dans readlink -f /usr/bin/sudo)"
 jouer > "$travail/r2.txt"
