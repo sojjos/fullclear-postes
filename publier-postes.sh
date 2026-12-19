@@ -1,24 +1,37 @@
 #!/bin/bash
-# publier-postes.sh : publication des réglages des PC Full Clear, depuis le Mac de Joska.
+# publier-postes.sh : publication des réglages des PC Full Clear, depuis le Mac de Joska (version 2).
 #
-#   bash publier-postes.sh cle       crée la clé de signature (une seule fois) et affiche la clé PUBLIQUE
-#   bash publier-postes.sh publier   publie la version préparée (branche « publication ») sur main, signée
+#   bash publier-postes.sh cle            crée la clé de signature (une seule fois) et affiche la clé PUBLIQUE
+#   bash publier-postes.sh mettre-a-jour  publie la mise à jour préparée (branche « publication-2 ») sur main, signée
 #
 # La clé privée reste sur ce Mac, protégée par ta phrase de passe. Rien d'autre ne sort du Mac que des commits signés.
-# Si le script s'arrête après l'étape 3, relance simplement « publier » : il reprend à l'étape 4.
+# Si le script s'arrête, relance simplement « mettre-a-jour » : il reprend là où il en était, sans rien refaire.
+# (La première publication, mode « publier », est faite : version 1 du script, branche outil-publication.)
 set -eu
 
 CLE="$HOME/.ssh/fullclear-postes-publication"
 DEPOT_SSH="git@github.com:sojjos/fullclear-postes.git"
 DEPOT_WEB="https://github.com/sojjos/fullclear-postes"
 DOSSIER="$HOME/fullclear-postes-publication"
-ATTENDU="3fb6d30cabc7f12dc8dfcdc445a9d15461032a30"   # tête de la branche « publication » relue par la sécurité
 HOTES="$HOME/.ssh/known_hosts_github_fullclear"
 CLE_GITHUB="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+# Mise à jour relue par la sécurité : main de départ, branche préparée, arbre attendu (contenu exact, au fichier près).
+MAIN_DEPART="5ca3d7ec877f4535c39beb192f95c4e26a8a0f58"
+BRANCHE_PREPAREE="publication-2"
+ARBRE_ATTENDU="f0802ab18dfe71450649bccd59160162841396df"
 
-stop() { echo; echo "ARRÊT : $*"; echo "Envoie-moi ce message. Si l'étape 3 était finie, relancer « publier » reprend à l'étape 4."; exit 1; }
+stop() { echo; echo "ARRÊT : $*"; echo "Envoie-moi ce message. Relancer « mettre-a-jour » reprend là où il en était."; exit 1; }
 hexa() { case "$1" in ""|*[!0-9a-f]*) return 1;; esac; [ ${#1} -eq "$2" ]; }
 sans_phrase() { ssh-keygen -y -P "" -f "$CLE" >/dev/null 2>&1; }
+# Commit signé par NOTRE clé seulement (fichier $moi), avec la ligne « Branche: main » dans son message signé.
+signe_par_nous() { git -c gpg.ssh.allowedSignersFile="$moi" verify-commit "$1" >/dev/null 2>&1 \
+                   && git log -1 --format=%B "$1" | grep -qx "Branche: main"; }
+# Commit d'épinglage : enfant de $2, seul installer-poste.sh change, VERSION_CONFIG=$2, signé par nous.
+epinglage_de() {
+  [ "$(git rev-parse "$1^" 2>/dev/null || true)" = "$2" ] && signe_par_nous "$1" \
+    && [ "$(git diff --name-only "$2" "$1")" = "installer-poste.sh" ] \
+    && git show "$1:installer-poste.sh" | grep -qx "VERSION_CONFIG=\"$2\""
+}
 
 case "${1:-}" in
 cle)
@@ -39,7 +52,7 @@ cle)
   echo
   ;;
 
-publier)
+mettre-a-jour)
   command -v git >/dev/null 2>&1 || stop "git manque. Lance : xcode-select --install"
   [ -f "$CLE" ] || stop "pas de clé. Lance d'abord : bash publier-postes.sh cle"
   sans_phrase && stop "la clé n'a pas de phrase de passe."
@@ -56,45 +69,59 @@ publier)
 
   echo "2/6 Copie du dépôt"
   rm -rf "$DOSSIER"
-  git clone -q "$DEPOT_SSH" "$DOSSIER" || stop "accès GitHub refusé : la clé est-elle ajoutée dans Deploy keys, avec « Allow write access » ?"
+  git clone -q "$DEPOT_SSH" "$DOSSIER" || stop "accès GitHub refusé : la clé est-elle dans Deploy keys, avec « Allow write access » ?"
   cd "$DOSSIER"
   git config user.name "Full Clear publication"
   git config user.email "noreply@fullclear.be"
   git config gpg.format ssh
+  git config gpg.ssh.program ssh-keygen
   git config user.signingkey "$CLE.pub"
   git config commit.gpgsign true
   git checkout -q main
+  git fetch -q origin "$BRANCHE_PREPAREE" 2>/dev/null || true
 
   ligne="publication-postes namespaces=\"git\" $(cut -d' ' -f1,2 "$CLE.pub")"
-  tete="$(git rev-parse origin/main)"
-  attendu_cles="$(git show "$ATTENDU:cles/signataires-autorises")
-$ligne"
   moi="$(mktemp)"; printf '%s\n' "$ligne" > "$moi"
-  if [ "$(git rev-parse "$tete^" 2>/dev/null || true)" = "$ATTENDU" ] \
-     && [ "$(git diff --name-only "$ATTENDU" "$tete")" = "cles/signataires-autorises" ] \
-     && [ "$(git show "$tete:cles/signataires-autorises")" = "$attendu_cles" ] \
-     && git -c gpg.ssh.allowedSignersFile="$moi" verify-commit "$tete" 2>/dev/null; then
+  tete="$(git rev-parse origin/main)"
+  A=""
+  # Reprise sûre : on regarde où en est main, sans rien supposer.
+  if [ "$(git rev-parse "$tete^{tree}")" = "$ARBRE_ATTENDU" ] && signe_par_nous "$tete" \
+     && git merge-base --is-ancestor "$MAIN_DEPART" "$tete"; then
     echo "3/6 Déjà fait lors d'un passage précédent : je reprends à l'étape 4."
     A="$tete"
+  elif git rev-parse -q --verify "$tete^" >/dev/null && a="$(git rev-parse "$tete^")" \
+       && [ "$(git rev-parse "$a^{tree}")" = "$ARBRE_ATTENDU" ] && signe_par_nous "$a" \
+       && git merge-base --is-ancestor "$MAIN_DEPART" "$a" && epinglage_de "$tete" "$a"; then
+    echo
+    echo "Déjà publié entièrement lors d'un passage précédent. Rien à faire."
+    echo "Commit A : $a"
+    echo "Commit B : $tete"
+    exit 0
   else
-    [ "$(git rev-parse origin/publication)" = "$ATTENDU" ] || stop "la branche publication n'est pas celle relue par la sécurité."
-    git merge -q --ff-only origin/publication || stop "main a changé entre-temps."
-    [ "$(git rev-parse HEAD)" = "$ATTENDU" ] || stop "main contient des commits non relus par la sécurité."
+    [ "$tete" = "$MAIN_DEPART" ] || stop "main n'est plus au commit attendu ($MAIN_DEPART) : quelqu'un a publié entre-temps."
+    p="$(git rev-parse -q --verify "origin/$BRANCHE_PREPAREE" || true)"
+    hexa "$p" 40 || stop "la branche $BRANCHE_PREPAREE est introuvable sur GitHub."
+    git merge-base --is-ancestor "$MAIN_DEPART" "$p" || stop "la branche $BRANCHE_PREPAREE ne part pas de main."
+    [ "$(git rev-parse "$p^{tree}")" = "$ARBRE_ATTENDU" ] || stop "le contenu de $BRANCHE_PREPAREE n'est pas celui relu par la sécurité."
+    git show "$p:cles/signataires-autorises" | grep -qxF "$ligne" || stop "ta clé ne serait plus autorisée sur les postes."
+    git merge -q --ff-only "$p" || stop "avance rapide impossible."
 
-    echo "3/6 Ajout de la clé publique et commit signé"
-    grep -qxF "$ligne" cles/signataires-autorises || printf '%s\n' "$ligne" >> cles/signataires-autorises
-    git add cles/signataires-autorises
-    git commit -q -S -m "Clé de signature des publications" -m "Branche: main"
-    git -c gpg.ssh.allowedSignersFile=cles/signataires-autorises verify-commit HEAD 2>/dev/null || stop "signature non vérifiée."
+    echo "3/6 Commit signé de la mise à jour"
+    git commit -q --allow-empty -S -m "Publication : mise à jour des postes ($(echo "$p" | cut -c1-7))" -m "Branche: main"
+    signe_par_nous HEAD || stop "signature non vérifiée."
+    [ "$(git rev-parse "HEAD^{tree}")" = "$ARBRE_ATTENDU" ] || stop "contenu inattendu."
     git push -q origin main || stop "envoi refusé."
     A="$(git rev-parse HEAD)"
   fi
   hexa "$A" 40 || stop "identifiant du commit A invalide."
+  git checkout -q --detach "$A" && git branch -q -f main "$A" && git checkout -q main
 
   echo "4/6 Empreinte de l'archive publiée"
-  sleep 5
   tmp="$(mktemp -d)"
-  curl -fsSL -o "$tmp/a.tar.gz" "$DEPOT_WEB/archive/$A.tar.gz" || stop "archive introuvable sur GitHub."
+  essai=0
+  until curl -fsSL -o "$tmp/a.tar.gz" "$DEPOT_WEB/archive/$A.tar.gz"; do
+    essai=$((essai + 1)); [ "$essai" -lt 6 ] || stop "archive introuvable sur GitHub."; sleep 10
+  done
   sha="$(shasum -a 256 "$tmp/a.tar.gz" | cut -d' ' -f1)"
   hexa "$sha" 64 || stop "empreinte invalide."
   tar -tzf "$tmp/a.tar.gz" | grep -q '/ansible/poste-local.yml$' || stop "archive incomplète."
@@ -105,7 +132,7 @@ $ligne"
   grep -qx "SHA256=\"$sha\"" installer-poste.sh || stop "SHA256 non mis à jour."
   [ "$(git diff --name-only)" = "installer-poste.sh" ] || stop "changement inattendu : $(git diff --name-only)"
   git commit -q -S -am "installer-poste.sh : version $(echo "$A" | cut -c1-7)" -m "Branche: main"
-  git -c gpg.ssh.allowedSignersFile=cles/signataires-autorises verify-commit HEAD 2>/dev/null || stop "signature non vérifiée."
+  epinglage_de HEAD "$A" || stop "commit d'épinglage non conforme ou signature non vérifiée."
   git push -q origin main || stop "envoi refusé."
 
   echo "6/6 Fini."
@@ -116,7 +143,7 @@ $ligne"
   ;;
 
 *)
-  echo "Usage : bash publier-postes.sh cle   puis   bash publier-postes.sh publier"
+  echo "Usage : bash publier-postes.sh cle   puis   bash publier-postes.sh mettre-a-jour"
   exit 1
   ;;
 esac
