@@ -202,7 +202,10 @@ décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible
    signé pour une autre branche, poussé de force sur `main`, est refusé ;
 5. refuse aussi un retour en arrière : le nouveau commit doit descendre du dernier commit appliqué. Le point de
    départ est le commit installé, posé par `installer-poste.sh` (identifiant de commit de l'archive GitHub) ou par
-   `site.yml` lancé depuis un clone du dépôt ; un poste neuf n'accepte donc pas un commit signé plus ancien ;
+   `site.yml` lancé depuis un clone du dépôt ; un poste neuf n'accepte donc pas un commit signé plus ancien. Si ce
+   commit est inconnu (archive sans identifiant de commit, comme une archive refaite à la main, ou `site.yml` lancé
+   hors d'un clone git), `installer-poste.sh` l'écrit en **ATTENTION** : le poste accepte alors n'importe quel commit
+   signé jusqu'à son premier passage réussi ;
 6. applique `ansible/poste-pull.yml`, **sans aucun secret** : bureau, fonds, raccourcis, dconf, Chrome, ArtCraft
    (toujours aux versions épinglées), mises à jour, configuration SSSD (le mot de passe de liaison déjà en place
    n'est ni lu ni réécrit). Le chiffrement, le compte fcadmin et les réglages RustDesk restent le travail
@@ -232,6 +235,13 @@ Ajouter la clé publique à `cles/signataires-autorises`, une ligne :
 refusent tout passage automatique. Le premier ajout de clé arrive sur les postes par `installer-poste.sh` (ou
 `site.yml`) ; ensuite, changer la liste demande un commit signé par une clé déjà autorisée.
 `base_pull: false` retire le timer.
+
+**Attention à la ligne `Branche: main`** : `git cherry-pick`, `git commit --amend` et `git rebase` recopient le
+message du commit, donc cette ligne. Un commit signé préparé sur une autre branche (essai, brouillon) ne doit
+**jamais** la porter : sinon, poussé de force sur `main`, il serait accepté. N'ajouter la ligne qu'au moment de
+publier sur `main`. **Protéger `main` sur GitHub** contre le push forcé et la suppression (règle de branche
+« Block force pushes » et « Restrict deletions ») : c'est la barrière qui reste si quelqu'un obtient l'accès au compte
+qui publie sans la clé de signature.
 
 ## Logiciels
 

@@ -169,6 +169,13 @@ else
   commit_depart="$(git -C "$racine" rev-parse HEAD 2>/dev/null | grep -xE '[0-9a-f]{40}' || true)"
   [ -d "$racine/.git" ] || commit_depart=""
 fi
+if [ -n "$commit_depart" ]; then
+  info "Commit installé : $commit_depart (point de départ de la mise à jour automatique)."
+else
+  info "ATTENTION : commit installé inconnu (archive sans identifiant de commit, ou fichiers locaux hors d'un clone git)."
+  info "            La mise à jour automatique n'aura pas de point de départ : jusqu'à son premier passage réussi, elle"
+  info "            accepterait n'importe quel commit signé par une clé autorisée, même plus ancien."
+fi
 
 dire "4. Annuaire ($annuaire)"
 sssd=true
