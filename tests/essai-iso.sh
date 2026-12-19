@@ -69,7 +69,7 @@ if [ "${COMMIT_REEL:-0}" = 1 ]; then
   g() { git -c user.name=Essai -c user.email=essai@example.invalid -c commit.gpgsign=false "$@"; }
   mkdir -p "$travail/c/src"; rsync -a --exclude tests "$racine/" "$travail/c/src/"
   g -C "$travail/c/src" init -q -b main && g -C "$travail/c/src" add -A && g -C "$travail/c/src" commit -qm essai
-  git init -q --bare "$travail/c/origine.git" && g -C "$travail/c/src" push -q "$travail/c/origine.git" main
+  git init -q --bare -b main "$travail/c/origine.git" && g -C "$travail/c/src" push -q "$travail/c/origine.git" main
   git clone -q "$travail/c/origine.git" "$travail/c/clone"
   publie="$(git -C "$travail/c/clone" rev-parse HEAD)"
   commit_iso() {  # cas : fabrique l'ISO Xubuntu depuis le clone, affiche le contenu de /fullclear/poste/COMMIT
