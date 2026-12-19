@@ -314,7 +314,13 @@ Le bureau retenu est affiché par Ansible et dans le bilan de `installer-poste.s
 | RustDesk | capture DRM (Wayland) | capture X11 classique, pas de capture DRM |
 
 **Nom de connexion** : avec authentik, l'employé tape son **adresse mail** `prenom.nom@fullclear.be` (attribut `mail`,
-majuscules indifférentes) ; son dossier est `/home/<nom d'utilisateur authentik (cn)>`, sans « @ ». authentik donne à
+majuscules indifférentes) ; son dossier est `/home/<nom d'utilisateur authentik (cn)>`, sans « @ ». Garde-fous
+dans SSSD : seuls les comptes dont l'adresse finit par `@fullclear.be` sont vus (recherche et `re_expression`), jamais
+un compte dont le `cn` ferait un dossier dangereux (vide, `.`, `..`, avec `/`) ni dont le `cn` ou le nom est celui
+d'un compte système (`root`, `fcadmin`, `sudo`, `adm`… : `base_sssd_noms_reserves`) ou d'un compte local du poste
+(lu dans `/etc/passwd` à chaque passage). **Côté authentik** (réglage de l'équipe serveur, verrouillé dans son
+blueprint) : l'utilisateur ne peut changer **ni son adresse mail ni son nom d'utilisateur**, et chaque adresse est
+**unique** ; la synchro Google refuse déjà un identifiant égal à un compte système d'Ubuntu. authentik donne à
 chaque compte un `gidNumber` égal à son `uidNumber` sans groupe correspondant : SSSD crée ce groupe personnel
 (`auto_private_groups`). Un poste déjà configuré avec l'ancien nom de connexion (`cn`, comme le premier ThinkPad) est
 repris au passage suivant d'Ansible : même uid, même dossier, le cache SSSD est vidé une fois (une connexion en ligne

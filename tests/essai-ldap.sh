@@ -112,11 +112,67 @@ gidNumber: 2002
 homeDirectory: /home/bob
 userPassword: $(mdp Essai-Bob-1)
 
+# Comptes pièges (garde-fous) : mail sans @fullclear.be, cn qui ferait un dossier dangereux ou celui de fcadmin.
+dn: cn=fauxadmin,ou=users,$BASE
+objectClass: user
+cn: fauxadmin
+mail: fcadmin
+uidNumber: 2011
+gidNumber: 2011
+homeDirectory: /home/fauxadmin
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+dn: cn=fauxsudo,ou=users,$BASE
+objectClass: user
+cn: fauxsudo
+mail: sudo
+uidNumber: 2012
+gidNumber: 2012
+homeDirectory: /home/fauxsudo
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+dn: cn=.,ou=users,$BASE
+objectClass: user
+cn: .
+mail: point@fullclear.be
+uidNumber: 2013
+gidNumber: 2013
+homeDirectory: /home/.
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+dn: cn=fcadmin,ou=users,$BASE
+objectClass: user
+cn: fcadmin
+mail: admin.piege@fullclear.be
+uidNumber: 2014
+gidNumber: 2014
+homeDirectory: /home/fcadmin
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
+dn: cn=..,ou=users,$BASE
+objectClass: user
+cn: ..
+mail: deuxpoints@fullclear.be
+uidNumber: 2015
+gidNumber: 2015
+homeDirectory: /home/..
+userPassword: $(mdp Essai-Piege-1)
+memberOf: cn=employes,ou=groups,$BASE
+
 dn: cn=employes,ou=groups,$BASE
 objectClass: group
 cn: employes
 gidNumber: 3001
 member: cn=alice,ou=users,$BASE
+member: cn=fauxadmin,ou=users,$BASE
+member: cn=fauxsudo,ou=users,$BASE
+member: cn=.,ou=users,$BASE
+member: cn=fcadmin,ou=users,$BASE
+member: cn=..,ou=users,$BASE
 
 dn: cn=administrateurs,ou=groups,$BASE
 objectClass: group
@@ -140,6 +196,13 @@ if getent passwd alice >/dev/null; then ko "l'ancien nom (cn) ne sert plus à se
 sortie_id="$(id "$A" 2>&1)" && ! grep -qi "cannot find name" <<< "$sortie_id" && ok "id $A sans erreur de groupe ($sortie_id)" || ko "id $A : $sortie_id"
 [ "$(getent group 2001 | cut -d: -f1)" = "$A" ] && ok "groupe personnel automatique (gid 2001 = $A)" || ko "groupe personnel 2001 ($(getent group 2001))"
 id -nG "$A" | tr ' ' '\n' | grep -qx employes && ok "$A membre de employes" || ko "$A membre de employes ($(id -nG "$A"))"
+echo "Garde-fous : comptes pièges de l'annuaire refusés"
+for n in fcadmin sudo admin.piege@fullclear.be point@fullclear.be deuxpoints@fullclear.be; do
+  if getent -s sss passwd "$n" >/dev/null; then ko "compte piège « $n » vu par SSSD ($(getent -s sss passwd "$n"))"; else ok "compte piège « $n » refusé par SSSD"; fi
+done
+getent -s sss group sudo >/dev/null && ko "groupe « sudo » pris dans l'annuaire" || ok "groupe « sudo » jamais pris dans l'annuaire"
+if connexion fcadmin Essai-Piege-1 || connexion sudo Essai-Piege-1 || connexion admin.piege@fullclear.be Essai-Piege-1 || connexion point@fullclear.be Essai-Piege-1; then
+  ko "connexion d'un compte piège"; else ok "aucune connexion possible avec un compte piège"; fi
 rm -rf /home/alice
 if connexion "$A" Essai-Alice-1; then ok "connexion de $A (groupe employes)"; else ko "connexion de $A"; fi
 if [ -d /home/alice ] && [ "$(stat -c %u /home/alice)" = 2001 ]; then ok "dossier personnel créé à la première connexion"; else ko "dossier personnel créé à la première connexion"; fi

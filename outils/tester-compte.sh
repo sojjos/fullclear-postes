@@ -24,11 +24,14 @@ IFS=: read -r nom _ uid gid _ dossier shell <<< "$ligne"
 echo "        getent : $nom, uid $uid, gid $gid, $dossier, $shell"
 qui_min="$(printf '%s' "$qui" | tr '[:upper:]' '[:lower:]')"
 [ "$nom" = "$qui_min" ] && ok "nom de connexion = adresse mail ($nom)" || ko "nom de connexion inattendu : $nom (attendu $qui_min)"
-case "$dossier" in
-  /home/*@*) ko "dossier personnel avec « @ » : $dossier" ;;
-  /home/?*) ok "dossier personnel $dossier (sans « @ »)" ;;
-  *) ko "dossier personnel inattendu : $dossier" ;;
-esac
+element="${dossier#/home/}"
+if [[ "$dossier" =~ ^/home/[^/@[:space:]]+$ ]] && [ "$element" != . ] && [ "$element" != .. ]; then
+  ok "dossier personnel $dossier (un seul élément sous /home, sans « @ »)"
+else ko "dossier personnel dangereux ou inattendu : « $dossier »"; fi
+local_meme_dossier="$(awk -F: -v d="$dossier" '$6 == d {print $1}' /etc/passwd | head -1)"
+local_meme_nom="$(awk -F: -v n="$element" '$1 == n {print $1}' /etc/passwd | head -1)"
+if [ -z "$local_meme_dossier" ] && [ -z "$local_meme_nom" ]; then ok "dossier qui n'appartient à aucun compte local du poste"
+else ko "dossier $dossier déjà celui du compte local « ${local_meme_dossier:-$local_meme_nom} »"; fi
 if [ -d "$dossier" ]; then
   [ "$(stat -c %u "$dossier")" = "$uid" ] && ok "dossier existant, appartient bien à l'uid $uid" || ko "dossier $dossier n'appartient pas à l'uid $uid ($(stat -c %u "$dossier"))"
 else

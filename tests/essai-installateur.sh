@@ -150,7 +150,7 @@ dans bash /root/tester-compte.sh bob.durand@fullclear.be > "$travail/compte-b.tx
   || { grep -q "ni employes ni administrateurs" "$travail/compte-b.txt" && ok "tester-compte.sh signale bob (ni employes ni administrateurs)" || { ko "tester-compte.sh bob"; sed 's/^/        /' "$travail/compte-b.txt"; }; }
 
 echo "Reprise d'un poste configuré avec l'ancien nom de connexion (cn, comme le ThinkPad)"
-dans bash -c 'sed -i "s/^ldap_user_name = mail$/ldap_user_name = cn/" /etc/sssd/sssd.conf; echo cn > /etc/fullclear/sssd-identifiant
+dans bash -c 'sed -i -e "s/^ldap_user_name = mail$/ldap_user_name = cn/" -e "/^re_expression = /d" /etc/sssd/sssd.conf; echo cn > /etc/fullclear/sssd-identifiant
   systemctl stop sssd; rm -f /var/lib/sss/db/* /var/lib/sss/mc/*; systemctl reset-failed sssd; systemctl start sssd; sleep 2
   getent passwd alice >/dev/null && echo document > /home/alice/document.txt && chown 2001:2001 /home/alice/document.txt' \
   && ok "ancien poste simulé : alice connue sous « alice », un document dans /home/alice" || ko "ancien poste simulé"

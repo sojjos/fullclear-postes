@@ -59,6 +59,12 @@ base_sssd: true
 base_rustdesk: true
 base_admin_local: false
 
+# Noms jamais acceptés depuis l'annuaire (comptes et groupes système du poste) : filtrés par SSSD, et exclus de la
+# recherche des comptes authentik (cn, qui donne le dossier personnel).
+base_sssd_noms_reserves: [root, "{{ base_admin_utilisateur }}", sudo, adm, admin, wheel, daemon, bin, sys, sync, games, man,
+                          lp, mail, news, uucp, proxy, www-data, backup, list, irc, nobody, systemd-network, syslog,
+                          messagebus, polkitd, gdm, lightdm, sssd, ubuntu, lpadmin, shadow, disk, kvm, docker]
+
 # Annuaire : « authentik » (par défaut) ou « lldap » (variante légère, en option).
 # Valeurs données par l'équipe serveur. base_ldap_surcharges permet d'en changer une seule.
 base_annuaire: authentik
@@ -66,7 +72,11 @@ base_annuaires:
   authentik:
     uri: "ldaps://postes.fullclear.be:636"
     base_dn: "dc=ldap,dc=goauthentik,dc=io"
+    # Seuls les comptes dont l'adresse finit par @fullclear.be sont visibles, et jamais un cn qui ferait un
+    # dossier dangereux (« . », « .. », vide, avec « / ») ni un cn égal à un compte système du poste
+    # (base_sssd_noms_reserves) : voir sssd.conf.j2.
     utilisateurs: "ou=users,dc=ldap,dc=goauthentik,dc=io"
+    domaine_mail: fullclear.be
     groupes: "ou=groups,dc=ldap,dc=goauthentik,dc=io"
     classe_utilisateur: user
     # Connexion par l'adresse mail @fullclear.be (même identifiant que Google, connexion unique Google vers

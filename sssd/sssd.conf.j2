@@ -9,13 +9,16 @@
 [sssd]
 services = nss, pam
 domains = fullclear
-# Le nom de connexion peut être une adresse mail : « prenom.nom@fullclear.be » est un nom entier,
-# pas « prenom.nom » dans un domaine « fullclear.be ».
-re_expression = (?P<name>.+)
+{% if base_ldap.domaine_mail | default('') %}
+# Le nom de connexion est une adresse mail : « prenom.nom@{{ base_ldap.domaine_mail }} » est un nom entier (pas
+# « prenom.nom » dans un domaine). Tout autre nom (sans « @{{ base_ldap.domaine_mail }} », ou avec « / ») est refusé.
+re_expression = (?i)(?P<name>[^@\s/]+@{{ base_ldap.domaine_mail | regex_escape }})
+{% endif %}
 
 [nss]
-filter_users = root
-filter_groups = root
+# Comptes et groupes système, et comptes locaux de ce poste : jamais pris dans l'annuaire.
+filter_users = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | join(', ') }}
+filter_groups = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | join(', ') }}
 
 [pam]
 # Connexion hors ligne : possible pendant 7 jours après la dernière connexion en ligne réussie.
@@ -38,7 +41,13 @@ enumerate = false
 ldap_uri = {{ base_ldap.uri }}
 ldap_schema = rfc2307bis
 ldap_search_base = {{ base_ldap.base_dn }}
+{% if base_ldap.domaine_mail | default('') %}
+# Comptes visibles : adresse @{{ base_ldap.domaine_mail }}, cn utilisable comme nom de dossier (ni vide, ni « . »,
+# ni « .. », sans « / ») et différent des comptes système et des comptes locaux du poste (pas de dossier partagé).
+ldap_user_search_base = {{ base_ldap.utilisateurs }}?subtree?(&(mail=*@{{ base_ldap.domaine_mail }})(cn=*)(!(cn=.))(!(cn=..))(!(cn=*/*)){% for n in base_sssd_noms_exclus | default(base_sssd_noms_reserves) %}(!(cn={{ n }})){% endfor %})
+{% else %}
 ldap_user_search_base = {{ base_ldap.utilisateurs }}
+{% endif %}
 ldap_group_search_base = {{ base_ldap.groupes }}
 
 ldap_user_object_class = {{ base_ldap.classe_utilisateur }}

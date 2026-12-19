@@ -112,6 +112,19 @@
     base_sssd_mode: "{{ '0640' if base_sssd_utilisateur == 'sssd' else '0600' }}"
     base_sssd_mode_dossier: "{{ '0751' if base_sssd_utilisateur == 'sssd' else '0711' }}"
 
+# Les comptes locaux du poste (marie, fcadmin...) ne peuvent pas venir de l'annuaire, et aucun compte de
+# l'annuaire ne peut recevoir leur dossier (/home/<cn>).
+- name: Lire les comptes locaux du poste
+  ansible.builtin.slurp:
+    src: /etc/passwd
+  register: base_passwd_local
+
+- name: Construire la liste des noms exclus de l'annuaire
+  ansible.builtin.set_fact:
+    base_sssd_noms_exclus: >-
+      {{ (base_sssd_noms_reserves + ((base_passwd_local.content | b64decode).splitlines()
+          | map('regex_replace', ':.*$', '') | select('match', '^[A-Za-z0-9._-]+$') | list)) | unique }}
+
 - name: Installer sssd.conf
   ansible.builtin.template:
     src: "{{ base_racine }}/sssd/sssd.conf.j2"

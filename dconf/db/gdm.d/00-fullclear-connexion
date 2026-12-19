@@ -6,4 +6,4 @@ logo='/usr/share/fullclear/images/logo-connexion.png'
 # Postes partagés : pas de liste des comptes, chacun tape son identifiant authentik.
 disable-user-list=true
 banner-message-enable=true
-banner-message-text='Poste Full Clear. Connectez-vous avec votre identifiant Full Clear.'
+banner-message-text='Poste Full Clear. Connectez-vous avec votre adresse mail prenom.nom@fullclear.be.'
