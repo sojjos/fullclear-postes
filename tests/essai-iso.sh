@@ -18,6 +18,8 @@ THP_ESSAI="EssaiEmpreinteTangFactice0123456789abcd"
 echo "1. Refus"
 if SORTIE_ISO="$travail/s0" bash outils/preparer-iso.sh >"$travail/r0.txt" 2>&1; then ko "refus sans TANG_THP"; else
   grep -q "TANG_THP manquant" "$travail/r0.txt" && ok "refus sans TANG_THP" || ko "message sans TANG_THP"; fi
+if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" HORS_LIGNE=peut-etre bash outils/preparer-iso.sh >"$travail/r0b.txt" 2>&1; then ko "refus d'un HORS_LIGNE invalide"; else
+  grep -q "HORS_LIGNE vaut oui ou non" "$travail/r0b.txt" && ok "refus d'un HORS_LIGNE invalide" || ko "message HORS_LIGNE"; fi
 mkdir -p "$travail/miroir/iso"; echo factice > "$travail/miroir/iso/LISEZMOI.txt"
 xorriso -as mkisofs -quiet -o "$travail/miroir/ubuntu-26.04.1-desktop-amd64.iso" "$travail/miroir/iso"
 (cd "$travail/miroir" && sha256sum ubuntu-26.04.1-desktop-amd64.iso | sed 's/  / */' > SHA256SUMS && echo "signature factice" > SHA256SUMS.gpg)
@@ -46,7 +48,7 @@ if [ "${ISO_REEL:-0}" = 1 ]; then
     [ -s "$iso" ] && ok "$(basename "$iso") ($(du -h "$iso" | cut -f1))" || { ko "$s : ISO absente"; continue; }
     xorriso -indev "$iso" -find / -type f 2>/dev/null | tr -d "'" | sort > "$travail/$s.txt"
     for f in /autoinstall.yaml /fullclear/poste/installer-poste.sh /fullclear/poste/premier-demarrage/premier-demarrage.sh \
-             /fullclear/poste/premier-demarrage/tang.conf /fullclear/poste/ansible/roles/base/tasks/main.yml /fullclear/poste/images/fond-ecran.png; do
+             /fullclear/poste/premier-demarrage/tang.conf /fullclear/poste/ansible/roles/base/tasks/main.yml /fullclear/poste/images/fond-ecran-16x9.png; do
       grep -qx "$f" "$travail/$s.txt" || ko "$s : $f absent"
     done
     ok "$s : autoinstall.yaml, installer-poste.sh, premier démarrage, rôle et images présents"
@@ -56,6 +58,8 @@ if [ "${ISO_REEL:-0}" = 1 ]; then
     xorriso -osirrox on -indev "$iso" -extract /fullclear "$travail/x-$s/fullclear" -extract /autoinstall.yaml "$travail/x-$s/autoinstall.yaml" >/dev/null 2>&1
     cmp -s "$travail/x-$s/autoinstall.yaml" autoinstall.yaml && ok "$s : autoinstall.yaml identique à celui du dépôt" || ko "$s : autoinstall.yaml"
     grep -q "TANG_THP=\"$THP_ESSAI\"" "$travail/x-$s/fullclear/poste/premier-demarrage/tang.conf" && ok "$s : empreinte Tang écrite" || ko "$s : tang.conf"
+    grep -q 'HORS_LIGNE="non"' "$travail/x-$s/fullclear/poste/premier-demarrage/tang.conf" && [ ! -e "$travail/x-$s/fullclear/paquets" ] \
+      && ok "$s : sans HORS_LIGNE, ni mode hors ligne ni pool" || ko "$s : HORS_LIGNE par défaut"
     if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -e '\$6\$[A-Za-z0-9./]{8,}\$' -e 'ssh-(ed25519|rsa) AAAA' "$travail/x-$s" | grep -vE '/(installer-poste\.sh|coffre\.exemple\.yml|defaults/main\.yml)$' | grep -q .; then
       ko "$s : secret trouvé dans l'ISO"
     else ok "$s : aucun secret (clé privée, hachage de mot de passe, clé SSH réelle) dans l'ISO"; fi

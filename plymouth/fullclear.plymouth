@@ -1,0 +1,59 @@
+# Full Clear : écran de démarrage sombre, logo Full Clear centré, sans texte.
+# Thème « two-step » comme le spinner d'Ubuntu (dont il reprend l'animation, le champ de saisie et le cadenas) :
+# il affiche la demande de mot de passe du disque (clé de secours) quand Tang ne répond pas.
+# Installé dans /usr/share/plymouth/themes/fullclear/ par le rôle (base_plymouth_fullclear).
+[Plymouth Theme]
+Name=Full Clear
+Description=Écran de démarrage Full Clear
+ModuleName=two-step
+
+[two-step]
+Font=DejaVu Sans 12
+TitleFont=DejaVu Sans 24
+ImageDir=/usr/share/plymouth/themes/fullclear
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.75
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.382
+HorizontalAlignment=.5
+VerticalAlignment=.75
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.42
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x030407
+BackgroundEndColor=0x030407
+ProgressBarBackgroundColor=0x0c1320
+ProgressBarForegroundColor=0x970b13
+DialogClearsFirmwareBackground=true
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Mise à jour en cours
+SubTitle=Ne pas éteindre l'ordinateur
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Mise à niveau en cours
+SubTitle=Ne pas éteindre l'ordinateur
+
+[firmware-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Mise à jour du microprogramme
+SubTitle=Ne pas éteindre l'ordinateur

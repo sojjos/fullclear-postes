@@ -1,0 +1,23 @@
+# Full Clear (poste installé hors ligne) : menu Wi-Fi en mode texte sur la console 6 (Ctrl+Alt+F6), avant toute
+# session. Seulement le choix d'un réseau Wi-Fi (connexion système) : pas de shell, pas d'autre commande.
+# Utile surtout avec LightDM (Xubuntu), dont l'écran de connexion n'a pas de menu réseau.
+[Unit]
+Description=Full Clear : menu Wi-Fi sur la console 6
+After=NetworkManager.service systemd-user-sessions.service
+Conflicts=getty@tty6.service
+ConditionPathExists=/usr/bin/nmcli
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/fullclear-wifi --console
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty6
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

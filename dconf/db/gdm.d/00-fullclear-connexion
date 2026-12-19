@@ -7,3 +7,10 @@ logo='/usr/share/fullclear/images/logo-connexion.png'
 disable-user-list=true
 banner-message-enable=true
 banner-message-text='Poste Full Clear. Connectez-vous avec votre adresse mail prenom.nom@fullclear.be.'
+
+[com/ubuntu/login-screen]
+# Fond de l'écran de connexion : réglage propre à Ubuntu (gnome-shell-common, 24.04 et 26.04).
+background-picture-uri='file:///usr/share/fullclear/images/fond-ecran.png'
+background-color='#030407'
+background-size='cover'
+background-repeat='no-repeat'

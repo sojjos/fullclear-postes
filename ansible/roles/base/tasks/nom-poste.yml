@@ -1,0 +1,103 @@
+---
+# Nom du PC automatique, unique et facile à retrouver (base_nom_poste_auto) : base_nom_poste_schema, où {serie} est le
+# numéro de série court du PC (/sys/class/dmi/id/product_serial, minuscules ASCII, derniers caractères), ou, si le
+# numéro manque ou ne sert à rien (« To be filled by O.E.M. », « Default string », que des zéros...), 6 caractères
+# stables du machine-id. Fixé UNE fois et noté dans /etc/fullclear/nom-poste ; ensuite le rôle le remet s'il a changé.
+# Prudence : un PC déjà nommé autrement que par défaut (ubuntu, xubuntu, localhost, fc-poste-...) garde son nom.
+# Changer le nom d'un PC : écrire le nouveau nom dans /etc/fullclear/nom-poste (administrateur), puis relancer.
+- name: Créer le dossier Full Clear de configuration
+  ansible.builtin.file:
+    path: /etc/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Lire le nom fixé du PC
+  ansible.builtin.slurp:
+    src: /etc/fullclear/nom-poste
+  register: base_nom_poste_lu
+  failed_when: false
+
+- name: Calculer le nom du PC
+  ansible.builtin.shell: |
+    set -euo pipefail
+    fixe="$FC_FIXE"
+    actuel="$(hostnamectl --static 2>/dev/null || cat /etc/hostname 2>/dev/null || true)"
+    actuel="$(printf '%s' "$actuel" | tr -d '[:space:]')"
+    valide() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+    if [ -n "$fixe" ]; then
+      valide "$fixe" || { echo "ERREUR nom fixé invalide dans /etc/fullclear/nom-poste : $fixe"; exit 3; }
+      echo "NOM=$fixe SOURCE=fixe"; exit 0
+    fi
+    if [ -n "$actuel" ] && ! [[ "$actuel" =~ ^(ubuntu|xubuntu|localhost|localhost\.localdomain|fc-poste-[a-z0-9]+)$ ]] && valide "$actuel"; then
+      echo "NOM=$actuel SOURCE=actuel"; exit 0
+    fi
+    serie="$(tr '[:upper:]' '[:lower:]' < "$FC_DMI" 2>/dev/null | tr -dc 'a-z0-9' || true)"
+    case "$serie" in
+      ""|tobefilledbyoem|defaultstring|systemserialnumber|chassisserialnumber|none|notapplicable|notspecified|\
+      notavailable|unknown|oem|0123456789|123456789|1234567890|serialnumber|xxxxxxxxxxxx) serie="" ;;
+    esac
+    # Que des zéros, ou un seul caractère répété, ou trop court : inutilisable.
+    if [ -n "$serie" ] && { [ "$(printf '%s' "$serie" | wc -c)" -lt 4 ] || [ -z "$(printf '%s' "$serie" | tr -d "${serie:0:1}")" ]; }; then serie=""; fi
+    if [ -n "$serie" ]; then
+      court="${serie: -$FC_LONGUEUR}"; source=serie
+    else
+      court="$(tr -dc 'a-f0-9' < "$FC_MACHINE_ID" | head -c 6)"; source=machine-id
+    fi
+    [ -n "$court" ] || { echo "ERREUR ni numéro de série ni machine-id"; exit 3; }
+    schema="$FC_SCHEMA"
+    nom="${schema//\{serie\}/$court}"
+    valide "$nom" || { echo "ERREUR nom calculé invalide : $nom"; exit 3; }
+    echo "NOM=$nom SOURCE=$source"
+  args:
+    executable: /bin/bash
+  environment:
+    FC_FIXE: "{{ base_nom_poste_lu.content | default('') | b64decode | trim }}"
+    FC_DMI: "{{ base_nom_poste_dmi }}"
+    FC_MACHINE_ID: "{{ base_nom_poste_machine_id }}"
+    FC_SCHEMA: "{{ base_nom_poste_schema }}"
+    FC_LONGUEUR: "{{ base_nom_poste_longueur_serie | int }}"
+  register: base_nom_poste_calcul
+  changed_when: false
+
+- name: Retenir le nom du PC
+  ansible.builtin.set_fact:
+    base_nom_poste: "{{ base_nom_poste_calcul.stdout | regex_search('NOM=([a-z0-9-]+)', '\\1') | first }}"
+    base_nom_poste_source: "{{ base_nom_poste_calcul.stdout | regex_search('SOURCE=([a-z-]+)', '\\1') | first }}"
+
+- name: Noter le nom fixé du PC
+  ansible.builtin.copy:
+    dest: /etc/fullclear/nom-poste
+    content: "{{ base_nom_poste }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+# hostnamectl sur un vrai PC ; en conteneur d'essai, /etc/hostname est monté par Docker et ne peut pas être remplacé :
+# écriture en place et nom du noyau.
+- name: Donner son nom au PC
+  ansible.builtin.shell: |
+    set -euo pipefail
+    [ "$(tr -d '[:space:]' < /etc/hostname 2>/dev/null)" = "$FC_NOM" ] && [ "$(hostname)" = "$FC_NOM" ] && { echo INCHANGE; exit 0; }
+    hostnamectl set-hostname "$FC_NOM" 2>/dev/null || { printf '%s\n' "$FC_NOM" > /etc/hostname; hostname "$FC_NOM"; }
+    echo MODIFIE
+  args:
+    executable: /bin/bash
+  environment:
+    FC_NOM: "{{ base_nom_poste }}"
+  register: base_nom_poste_pose
+  changed_when: "'MODIFIE' in base_nom_poste_pose.stdout"
+
+- name: Faire correspondre /etc/hosts au nom du PC
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ base_nom_poste }}"
+    insertafter: '^127\.0\.0\.1\s'
+    unsafe_writes: true
+
+- name: Afficher le nom du PC
+  ansible.builtin.debug:
+    msg: "Nom du PC : {{ base_nom_poste }} ({{ {'fixe': 'nom déjà fixé', 'actuel': 'nom existant gardé', 'serie': 'numéro de série',
+          'machine-id': 'machine-id, numéro de série inutilisable'}[base_nom_poste_source] }})"

@@ -1,0 +1,11 @@
+# Full Clear : contrôle du VPN (lancé par fullclear-vpn-controle.timer) : refait tailscale up s'il n'est pas en marche.
+[Unit]
+Description=Full Clear : contrôle du VPN
+Wants=network-online.target
+After=network-online.target tailscaled.service
+ConditionPathExists=/var/lib/fullclear/vpn-inscrit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fullclear-vpn controle
+TimeoutStartSec=180

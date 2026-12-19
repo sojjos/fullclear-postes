@@ -97,6 +97,7 @@ echo "        $origines"
 test_ "origine sécurité autorisée" sh -c "printf '%s' \"$origines\" | grep -q -- '-security'"
 test_ "aucune origine hors sécurité (sauf Google Chrome)" sh -c "! printf '%s' \"$origines\" | sed 's/^.*are: //' | tr ',' '\\n' | grep -E '^ ?a=' | grep -v -e security -e 'a=stable' | grep -q ."
 test_ "Google Chrome mis à jour automatiquement (o=Google LLC,a=stable)" sh -c "printf '%s' \"$origines\" | grep -q 'o=Google LLC,a=stable'"
+test_ "Tailscale (VPN) mis à jour automatiquement s'il est installé (origin=Tailscale, série du poste)" sh -c "printf '%s' \"$origines\" | grep -q 'origin=Tailscale,codename='"
 test_ "mises à jour quotidiennes" grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades
 
 echo "Google Chrome"
@@ -109,17 +110,37 @@ test_ "apt connaît Chrome depuis le dépôt de Google" sh -c 'apt-cache policy 
 echo "Images Full Clear"
 taille_png() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
 verif_png() { [ "$(taille_png "$1")" = "$2" ]; }
-for f in fond-ecran:3840x2160 fond-verrouillage:3840x2160 icone-odoo:256x256 icone-google-drive:256x256 icone-assistant-ia:256x256; do
+for f in fond-ecran-16x9:3840x2160 fond-ecran-16x10:2560x1600 fond-ecran-3x2:3000x2000 icone-odoo:256x256 icone-google-drive:256x256 icone-assistant-ia:256x256; do
   test_ "${f%%:*}.png : PNG ${f##*:}" verif_png "/usr/share/fullclear/images/${f%%:*}.png" "${f##*:}"
 done
+if [ -s /usr/share/fullclear/images/fond-ecran.empreinte ]; then
+  # Fond avec le nom du PC : empreinte au nom actuel, même taille que la version officielle du format noté.
+  fond_format="$(cut -d' ' -f3 /usr/share/fullclear/images/fond-ecran.empreinte)"
+  test_ "fond Full Clear installé avec le nom du PC ($(cut -d' ' -f2,3 /usr/share/fullclear/images/fond-ecran.empreinte))" \
+    sh -c '[ "$(cut -d" " -f2 /usr/share/fullclear/images/fond-ecran.empreinte)" = "$(hostname)" ] && python3 -I -c "
+import struct, sys
+t = lambda f: struct.unpack(\">II\", open(f, \"rb\").read(24)[16:24])
+sys.exit(t(sys.argv[1]) != t(sys.argv[2]))" /usr/share/fullclear/images/fond-ecran.png /usr/share/fullclear/images/fond-ecran-$1.png' _ "$fond_format"
+else
+  test_ "fond Full Clear installé (fond-ecran.png = version 16:9, 16:10 ou 3:2)" sh -c 'for v in 16x9 16x10 3x2; do cmp -s /usr/share/fullclear/images/fond-ecran.png /usr/share/fullclear/images/fond-ecran-$v.png && exit 0; done; exit 1'
+fi
+test_ "ancien fond de l'écran verrouillé retiré" test ! -e /usr/share/fullclear/images/fond-verrouillage.png
 test_ "logo de connexion présent (PNG)" sh -c 'head -c 4 /usr/share/fullclear/images/logo-connexion.png | grep -q PNG'
 for d in /usr/share/applications/fullclear-odoo.desktop /usr/share/applications/fullclear-google-drive.desktop /usr/share/applications/fullclear-assistant-ia.desktop; do
   test_ "icône de $(basename $d .desktop) présente" sh -c "test -s \"\$(sed -n 's/^Icon=//p' $d)\""
 done
+FOND="'file:///usr/share/fullclear/images/fond-ecran.png'"
 if [ "$BUREAU" = gnome ]; then
+  test_ "GNOME : fond du bureau = fond Full Clear, verrouillé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri-dark)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings writable org.gnome.desktop.background picture-uri-dark)\" = false ]"
+  test_ "GNOME : écran verrouillé = fond Full Clear, verrouillé" sh -c "[ \"\$(runuser -u testeur -- gsettings get org.gnome.desktop.screensaver picture-uri)\" = \"$FOND\" ] && [ \"\$(runuser -u testeur -- gsettings writable org.gnome.desktop.screensaver picture-uri)\" = false ]"
+  test_ "GNOME : thème sombre par défaut" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.interface color-scheme)" = "'"'prefer-dark'"'" ]'
+  test_ "GDM : fond de l'écran de connexion = fond Full Clear, verrouillé" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /com/ubuntu/login-screen/background-picture-uri)\" = \"$FOND\" ] && grep -qx /com/ubuntu/login-screen/background-picture-uri /etc/dconf/db/gdm.d/locks/00-fullclear-connexion"
   test_ "GNOME : le fond configuré existe" sh -c 'test -s "$(runuser -u testeur -- gsettings get org.gnome.desktop.background picture-uri | tr -d "'"'"'" | sed "s|^file://||")"'
 else
   test_ "XFCE : le fond configuré existe" sh -c 'test -s "$(sed -n "s/.*name=\"image-path\" type=\"string\" value=\"\([^\"]*\)\".*/\1/p" /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml | head -1)"'
+  test_ "XFCE : fond = fond Full Clear" grep -q 'name="image-path" type="string" value="/usr/share/fullclear/images/fond-ecran.png"' /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+  test_ "LightDM : fond du greeter = fond Full Clear, thème sombre" sh -c 'grep -qx "background=/usr/share/fullclear/images/fond-ecran.png" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf && grep -qx "theme-name=Greybird-dark" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf'
+  test_ "XFCE : thème sombre posé à la première session" grep -q "Greybird-dark" /usr/local/bin/fullclear-session-xfce
   test_ "LightDM : le fond du greeter existe" sh -c 'test -s "$(sed -n "s/^background=//p" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf)"'
 fi
 
@@ -129,6 +150,85 @@ test_ "service rustdesk activé" systemctl is-enabled rustdesk
 if [ -e /etc/fullclear/rustdesk-reglages.sha256 ]; then
   test_ "empreinte des réglages root 0600" sh -c '[ "$(stat -c %U:%a /etc/fullclear/rustdesk-reglages.sha256)" = root:600 ]'
 else echo "  INFO  réglages RustDesk non appliqués (serveur RustDesk non fourni)"; fi
+
+echo "Initramfs (chiffrement Clevis et Tang)"
+noyau_recent="$(ls /lib/modules 2>/dev/null | sort -V | tail -1)"
+if [ ! -f /etc/dracut.conf.d/90-fullclear-clevis.conf ]; then
+  echo "  INFO  pas de chiffrement Clevis avec dracut sur ce poste : contrôle de l'initramfs sauté"
+elif [ -z "$noyau_recent" ] || [ ! -e "/boot/initrd.img-$noyau_recent" ] || ! command -v lsinitrd >/dev/null; then
+  echo "  INFO  pas de noyau ou pas d'initramfs (conteneur d'essai) : contrôle de l'initramfs sauté"
+else
+  liste_initrd="$(mktemp)"
+  lsinitrd "/boot/initrd.img-$noyau_recent" > "$liste_initrd" 2>/dev/null || true
+  for m in r8152 ax88179_178a asix cdc_ether cdc_ncm usbnet; do
+    test_ "initramfs $noyau_recent : pilote USB-Ethernet $m" grep -qE "/$m\.ko" "$liste_initrd"
+  done
+  test_ "initramfs $noyau_recent : clevis-decrypt-tang et certificats" sh -c 'grep -q "usr/bin/clevis-decrypt-tang" "$1" && grep -q "etc/ssl/certs/ca-certificates.crt" "$1"' _ "$liste_initrd"
+  rm -f "$liste_initrd"
+fi
+
+echo "Bureautique"
+if grep -qx "base_logiciels_bureautique: true" /etc/fullclear/poste.yml 2>/dev/null; then
+  for p in libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-l10n-fr hunspell-fr fonts-crosextra-carlito language-pack-fr; do
+    test_ "$p installé" sh -c "dpkg-query -W -f='\${Status}' $p | grep -q 'install ok installed'"
+  done
+else echo "  INFO  bureautique non demandée sur ce poste (base_logiciels_bureautique)"; fi
+
+echo "Nom du PC"
+if [ -s /etc/fullclear/nom-poste ]; then
+  test_ "nom du PC = nom fixé ($(cat /etc/fullclear/nom-poste))" sh -c '[ "$(hostname)" = "$(tr -d "[:space:]" < /etc/fullclear/nom-poste)" ] && [ "$(tr -d "[:space:]" < /etc/hostname)" = "$(hostname)" ]'
+  test_ "/etc/hosts : 127.0.1.1 au nom du PC" grep -qE "^127\.0\.1\.1[[:space:]]+$(hostname)$" /etc/hosts
+else echo "  INFO  pas de nom fixé (base_nom_poste_auto coupé ou nom d'inventaire)"; fi
+politique_nom=/usr/share/polkit-1/actions/org.freedesktop.hostname1.policy
+if [ -r "$politique_nom" ]; then
+  test_ "changer le nom du PC demande un administrateur (polkit : pas de « yes », aucune règle sur le nom permanent)" sh -c 'python3 -I -c "
+import sys, xml.etree.ElementTree as ET
+a = [x for x in ET.parse(sys.argv[1]).getroot().iter(\"action\") if x.get(\"id\") == \"org.freedesktop.hostname1.set-static-hostname\"][0]
+d = a.find(\"defaults\")
+sys.exit(any((d.findtext(k) or \"\").strip() == \"yes\" for k in (\"allow_any\", \"allow_inactive\", \"allow_active\")))" "$1" && ! grep -rqs "hostname1.set-static-hostname" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d' _ "$politique_nom"
+fi
+
+echo "Écran de démarrage"
+if [ "$(readlink -f /usr/share/plymouth/themes/default.plymouth 2>/dev/null)" != /usr/share/plymouth/themes/fullclear/fullclear.plymouth ]; then
+  echo "  INFO  écran de démarrage Full Clear non activé (base_plymouth_fullclear) : thème d'Ubuntu"
+else
+  ok "thème de démarrage par défaut : fullclear"
+  test_ "logo du thème présent" test -s /usr/share/plymouth/themes/fullclear/watermark.png
+  noyau_recent="$(ls /lib/modules 2>/dev/null | sort -V | tail -1)"
+  if [ -n "$noyau_recent" ] && [ -e "/boot/initrd.img-$noyau_recent" ] && command -v lsinitrd >/dev/null; then
+    liste_initrd="$(mktemp)"; lsinitrd "/boot/initrd.img-$noyau_recent" > "$liste_initrd" 2>/dev/null || true
+    test_ "initramfs $noyau_recent : thème Full Clear et logo" sh -c 'grep -q "usr/share/plymouth/themes/fullclear/fullclear.plymouth" "$1" && grep -q "usr/share/plymouth/themes/fullclear/watermark.png" "$1"' _ "$liste_initrd"
+    rm -f "$liste_initrd"
+  else echo "  INFO  pas de noyau ou pas d'initramfs : contrôle de l'initramfs sauté"; fi
+fi
+
+echo "VPN"
+if grep -qx "base_vpn_actif: true" /etc/fullclear/poste.yml 2>/dev/null; then
+  test_ "tailscale installé depuis le dépôt signé (clé épinglée)" sh -c 'command -v tailscale && [ -s /usr/share/keyrings/tailscale-archive-keyring.gpg ] && grep -q "Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg" /etc/apt/sources.list.d/tailscale.sources'
+  test_ "tailscaled activé et relancé toujours (Restart=always)" sh -c 'systemctl is-enabled tailscaled && [ "$(systemctl show -p Restart --value tailscaled)" = always ]'
+  for f in /usr/local/sbin/fullclear-vpn /etc/systemd/system/fullclear-vpn-inscription.service /etc/systemd/system/fullclear-vpn-controle.service /etc/systemd/system/fullclear-vpn-controle.timer /etc/fullclear/vpn.conf; do
+    test_ "$f à root, non modifiable par un employé" sh -c '[ "$(stat -c %U:%G "$1")" = root:root ] && [ $(( 0$(stat -c %a "$1") & 022 )) -eq 0 ]' _ "$f"
+  done
+  test_ "inscription unique au démarrage (activée, condition vpn-inscrit)" sh -c 'systemctl is-enabled fullclear-vpn-inscription.service && grep -q "^ConditionPathExists=!/var/lib/fullclear/vpn-inscrit$" /etc/systemd/system/fullclear-vpn-inscription.service'
+  test_ "contrôle du VPN toutes les 10 minutes (timer activé)" systemctl is-enabled fullclear-vpn-controle.timer
+  test_ "options de tailscale up : serveur, nom du PC, tag:poste, sans DNS ni routes" sh -c 'f=/usr/local/sbin/fullclear-vpn; for o in "--login-server=" "--hostname=" "--advertise-tags=" "--accept-dns=false" "--accept-routes=false" "--timeout=0"; do grep -q -- "$o" "$f" || exit 1; done'
+  test_ "jamais d'operator (un employé ne pilote pas tailscale)" sh -c '! grep -rqs -- "--operator" /usr/local/sbin/fullclear-vpn /etc/systemd/system/fullclear-vpn-*.service /etc/default/tailscaled'
+  if [ "$(tailscale status --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("BackendState",""))' 2>/dev/null)" = Running ]; then
+    test_ "tailscale : aucun operator dans les préférences" sh -c '! tailscale debug prefs | grep -Eq "\"OperatorUser\": *\"[^\"]"'
+  fi
+  test_ "pas d'icône tailscale au démarrage de session" sh -c '! ls /etc/xdg/autostart/ 2>/dev/null | grep -qi tailscale'
+  if [ -d /etc/NetworkManager ]; then
+    test_ "NetworkManager ne gère pas tailscale0" grep -q "unmanaged-devices=interface-name:tailscale0" /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf
+  fi
+  # Règles d'origine relues : NetworkManager.rules (groupes sudo et netdev seulement), 20-gnome-initial-setup.rules
+  # (compte gnome-initial-setup seulement). Toute autre règle qui cite ces actions est refusée, et seuls des
+  # administrateurs (groupe sudo) peuvent être dans netdev ou empower.
+  test_ "aucune règle polkit n'ouvre la gestion des services ni NetworkManager aux employés" sh -c '
+    grep -rlsE "systemd1\.manage-units|org\.freedesktop\.(NetworkManager|systemd1)" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d /etc/polkit-1/localauthority /var/lib/polkit-1/localauthority 2>/dev/null \
+      | grep -vxE "/usr/share/polkit-1/rules.d/(org\.freedesktop\.NetworkManager|20-gnome-initial-setup)\.rules" | grep -q . && exit 1
+    for g in netdev empower; do for u in $(getent group "$g" | cut -d: -f4 | tr , " "); do id -nG "$u" | tr " " "\n" | grep -qx sudo || exit 1; done; done
+    ! grep -Eqs "^[^#].*(netdev|empower)" /etc/security/group.conf'
+else echo "  INFO  VPN non demandé sur ce poste (base_vpn_actif)"; fi
 
 echo "Sudoers"
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'

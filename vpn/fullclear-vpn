@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Full Clear : VPN du poste (Tailscale vers le serveur Headscale de Full Clear), en root seulement.
+#   fullclear-vpn inscription   première inscription (service fullclear-vpn-inscription) : affiche l'adresse et le QR
+#                               d'approbation dans le journal, attend l'approbation, puis note /var/lib/fullclear/vpn-inscrit
+#   fullclear-vpn controle      (timer) si le poste est inscrit et que le VPN n'est pas « Running », refait tailscale up
+#   fullclear-vpn etat          (ou fullclear-vpn-etat) aide pour Joska : état, nom, adresse VPN, et dernière adresse d'approbation du journal
+# Chaque poste crée sa propre clé (état de tailscaled, /var/lib/tailscale) : aucun secret partagé dans l'ISO ni le dépôt.
+# Jamais d'« operator » : seul root pilote tailscale. Le nom est le nom du système (source unique, voir nom-poste.yml).
+set -uo pipefail
+CONF=/etc/fullclear/vpn.conf
+SERVEUR="https://vpn.fullclear.be"
+ETIQUETTES="tag:poste"
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+INSCRIT=/var/lib/fullclear/vpn-inscrit
+[ "$(id -u)" = 0 ] || { echo "fullclear-vpn : à lancer en root (sudo)." >&2; exit 1; }
+
+options() {
+  printf '%s\n' "--login-server=$SERVEUR" "--hostname=$(hostname)" "--advertise-tags=$ETIQUETTES" \
+    --accept-dns=false --accept-routes=false --qr --timeout=0
+}
+etat_backend() { tailscale status --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("BackendState",""))' 2>/dev/null; }
+
+mode="${1:-}"
+[ "$(basename "$0")" = fullclear-vpn-etat ] && mode=etat
+case "$mode" in
+inscription)
+  mkdir -p /var/lib/fullclear
+  echo "fullclear-vpn : inscription de $(hostname) auprès de $SERVEUR. Approuver le poste depuis l'adresse ou le QR ci-dessous."
+  mapfile -t opts < <(options)
+  if tailscale up "${opts[@]}"; then
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$INSCRIT"; chmod 0644 "$INSCRIT"
+    echo "fullclear-vpn : inscrit ($(tailscale ip -4 2>/dev/null | head -1))."
+  else
+    echo "fullclear-vpn : inscription non terminée (nouvel essai plus tard)."; exit 1
+  fi
+  ;;
+controle)
+  [ -e "$INSCRIT" ] || { echo "fullclear-vpn : pas encore inscrit, rien à contrôler."; exit 0; }
+  e="$(etat_backend)"
+  [ "$e" = Running ] && { echo "fullclear-vpn : en marche."; exit 0; }
+  echo "fullclear-vpn : état « ${e:-inconnu} », reconnexion."
+  mapfile -t opts < <(options)
+  timeout 120 tailscale up "${opts[@]}" || { echo "fullclear-vpn : reconnexion impossible pour l'instant."; exit 1; }
+  ;;
+etat)
+  echo "Poste      : $(hostname)"
+  echo "Serveur    : $SERVEUR"
+  echo "Inscrit    : $(cat "$INSCRIT" 2>/dev/null || echo non)"
+  echo "État       : $(etat_backend || true)"
+  echo "Adresse    : $(tailscale ip -4 2>/dev/null | head -1)"
+  echo "Approbation (dernière adresse vue dans le journal) :"
+  journalctl -u fullclear-vpn-inscription -u fullclear-vpn-controle --no-pager -o cat 2>/dev/null \
+    | grep -oE 'https?://[^ ]+' | tail -1 | sed 's/^/  /'
+  echo "Journal complet : journalctl -u fullclear-vpn-inscription"
+  ;;
+*) echo "Usage : fullclear-vpn inscription | controle | etat" >&2; exit 2 ;;
+esac

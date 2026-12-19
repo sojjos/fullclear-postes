@@ -71,12 +71,15 @@
   ansible.builtin.copy:
     dest: /etc/dracut.conf.d/90-fullclear-clevis.conf
     content: |
-      # Full Clear : réseau filaire au démarrage pour joindre le serveur Tang en HTTPS.
+      # Full Clear : réseau FILAIRE au démarrage pour joindre le serveur Tang en HTTPS (pas de Wi-Fi dans l'initramfs).
       kernel_cmdline="rd.neednet=1 ip=dhcp"
       # Résolution du nom du serveur Tang.
       add_dracutmodules+=" systemd-resolved "
       # Autorités de certification, pour vérifier le certificat HTTPS de Tang.
       install_items+=" /etc/ssl/certs/ca-certificates.crt "
+      # Adaptateurs USB-Ethernet courants (Realtek, ASIX, CDC), même s'ils n'étaient pas branchés au moment de
+      # fabriquer l'initramfs : portables sans prise réseau (Surface Laptop Go). Le Wi-Fi n'est pas utilisable ici.
+      add_drivers+=" r8152 ax88179_178a asix cdc_ether cdc_ncm usbnet "
     owner: root
     group: root
     mode: "0644"

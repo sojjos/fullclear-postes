@@ -14,6 +14,13 @@
 #   CACHE_ISO    dossier où garder les ISO officielles entre deux fabrications (défaut : dossier temporaire)
 #   MOIS         défaut : mois courant (AAAAMM)
 #   MIROIR_UBUNTU, MIROIR_XUBUNTU  autre source des ISO officielles (la signature Ubuntu reste exigée)
+#   HORS_LIGNE   oui : ISO qui s'installe SANS RÉSEAU (pool local de paquets fabriqué par outils/preparer-paquets.sh,
+#                en root, dans un conteneur ubuntu:26.04 ; premier démarrage sans réseau ; finalisation au premier
+#                réseau). non (défaut) : comportement d'avant (premier démarrage avec le câble réseau).
+#   FC_INSTALL_MDP mot de passe du compte d'installation « install » (administrateur, sudo), donné par
+#                l'environnement (Coolify, valeur verrouillée). Seule son empreinte SHA-512 (openssl passwd -6, lu sur
+#                l'entrée standard) entre dans l'autoinstall de l'ISO, qui ne demande alors plus de compte. Le texte en
+#                clair n'est ni affiché, ni journalisé, ni écrit sur disque. Absent : l'installateur demande le compte.
 #
 # Sécurité : l'ISO officielle n'est utilisée que si SHA256SUMS porte une signature valide de la clé des images
 # Ubuntu (outils/cles/ubuntu-cdimage.asc, empreinte vérifiée ci-dessous) et si son SHA256 correspond.
@@ -26,11 +33,13 @@ SAVEURS="${SAVEURS:-ubuntu xubuntu}"
 MOIS="${MOIS:-$(date +%Y%m)}"
 TANG_URL="${TANG_URL:-https://tang.fullclear.be}"
 TANG_THP="${TANG_THP:-}"
+HORS_LIGNE="${HORS_LIGNE:-non}"
 CLE_UBUNTU_EMPREINTE="843938DF228D22F7B3742BC0D94AA3F0EFE21092"   # Ubuntu CD Image Automatic Signing Key (2012)
 
 echo_() { printf '== %s\n' "$*"; }
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 printf '%s' "$TANG_THP" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || arreter "TANG_THP manquant ou invalide (empreinte du serveur Tang)"
+case "$HORS_LIGNE" in oui|non) ;; *) arreter "HORS_LIGNE vaut oui ou non" ;; esac
 mkdir -p "$SORTIE_ISO"
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
@@ -47,8 +56,8 @@ mkdir -p "$contenu/poste"
 rsync -a --exclude .git --exclude tests/ --exclude 'ansible/inventaire.ini' --exclude 'ansible/coffre.yml' \
   --exclude '*.iso' "$racine/" "$contenu/poste/"
 TANG_HOTE="$(printf '%s' "$TANG_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
-printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nTANG_URL="%s"\nTANG_HOTE="%s"\nTANG_THP="%s"\n' \
-  "$TANG_URL" "$TANG_HOTE" "$TANG_THP" > "$contenu/poste/premier-demarrage/tang.conf"
+printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nTANG_URL="%s"\nTANG_HOTE="%s"\nTANG_THP="%s"\nHORS_LIGNE="%s"\n' \
+  "$TANG_URL" "$TANG_HOTE" "$TANG_THP" "$HORS_LIGNE" > "$contenu/poste/premier-demarrage/tang.conf"
 # Commit du dépôt mis sur la clé : point de départ de la mise à jour automatique (installer-poste.sh le lit).
 # Seulement depuis un clone propre dont HEAD est publié sur la branche suivie par les postes (BRANCHE_ISO, main par
 # défaut) : un commit local ou modifié serait inconnu des postes et bloquerait leur mise à jour automatique.
@@ -70,6 +79,33 @@ if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
   arreter "un fichier ressemble à un secret dans le contenu de l'ISO"
 fi
 [ ! -e "$contenu/poste/ansible/coffre.yml" ] || arreter "coffre.yml ne doit pas entrer dans l'ISO"
+if [ "$HORS_LIGNE" = oui ]; then
+  echo_ "Pool local de paquets (installation sans réseau)"
+  bash "$racine/outils/preparer-paquets.sh" "$contenu/paquets" || arreter "pool de paquets hors ligne"
+fi
+
+# autoinstall de l'ISO : celui du dépôt, ou, avec FC_INSTALL_MDP, le compte « install » déjà rempli.
+autoinstall_iso="$racine/autoinstall.yaml"
+if [ -n "${FC_INSTALL_MDP:-}" ]; then
+  echo_ "Compte d'installation « install » (empreinte SHA-512 du mot de passe, jamais le mot de passe)"
+  empreinte="$(printf '%s' "$FC_INSTALL_MDP" | openssl passwd -6 -stdin)"
+  unset FC_INSTALL_MDP
+  [[ "$empreinte" =~ ^\$6\$ ]] || arreter "empreinte du mot de passe d'installation"
+  autoinstall_iso="$travail/autoinstall.yaml"
+  EMPREINTE="$empreinte" awk '
+    /^  interactive-sections:$/ { saute = 1; next }
+    saute && /^    - identity$/ { saute = 0
+      print "  identity:"
+      print "    hostname: fc-poste"
+      print "    realname: Installation Full Clear"
+      print "    username: install"
+      print "    password: \"" ENVIRON["EMPREINTE"] "\""
+      next }
+    { saute = 0; print }' "$racine/autoinstall.yaml" > "$autoinstall_iso"
+  unset empreinte
+  grep -q '^    username: install$' "$autoinstall_iso" && ! grep -q '^  interactive-sections:' "$autoinstall_iso" \
+    || arreter "autoinstall : compte d'installation non écrit"
+fi
 
 for saveur in $SAVEURS; do
   case "$saveur" in
@@ -96,7 +132,7 @@ for saveur in $SAVEURS; do
   echo_ "$saveur : fabrication de $(basename "$sortie")"
   rm -f "$sortie"
   xorriso -indev "$cache/$iso" -outdev "$sortie" \
-    -map "$racine/autoinstall.yaml" /autoinstall.yaml \
+    -map "$autoinstall_iso" /autoinstall.yaml \
     -map "$contenu" /fullclear \
     -boot_image any replay >"$travail/xorriso-$saveur.log" 2>&1 \
     || { tail -20 "$travail/xorriso-$saveur.log" >&2; arreter "$saveur : xorriso a échoué"; }

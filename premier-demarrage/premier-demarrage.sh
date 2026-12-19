@@ -9,6 +9,22 @@ racine=/usr/share/fullclear/poste
 drapeau=/etc/fullclear/premier-demarrage
 # Empreinte du serveur Tang, écrite dans la clé USB à sa fabrication (pas un secret).
 . "$racine/premier-demarrage/tang.conf"
+# ISO fabriquée avec HORS_LIGNE=oui : sans réseau, rien ne bloque. Si le serveur Tang ne répond pas dans les
+# 20 secondes, le premier démarrage passe seul en « plus tard » et l'écran de connexion arrive. Les logiciels sont
+# installés au premier réseau par fullclear-finalisation ; cet écran revient à chaque démarrage jusqu'à ce qu'il soit
+# fait avec le câble (clé de secours, Tang, annuaire).
+if [ "${HORS_LIGNE:-non}" = oui ]; then
+  joignable=0
+  for _ in 1 2 3 4; do
+    if timeout 5 bash -c "exec 3<>/dev/tcp/${TANG_HOTE}/443" 2>/dev/null; then joignable=1; break; fi
+    sleep 1
+  done
+  if [ "$joignable" = 0 ]; then
+    echo "Poste Full Clear : pas de réseau, premier démarrage reporté. Se connecter avec le compte d'installation,"
+    echo "choisir le Wi-Fi (icône réseau). Les logiciels s'installent seuls dès que le réseau est là."
+    sleep 3; exit 0
+  fi
+fi
 clear
 cat <<TXT
 ==============================================================================

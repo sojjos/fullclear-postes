@@ -1,0 +1,81 @@
+---
+# Écran de démarrage Full Clear (Plymouth) : thème « fullclear » (two-step, comme le spinner d'Ubuntu, logo Full Clear
+# centré sur fond #030407, demande de la clé de secours si Tang ne répond pas). base_plymouth_fullclear (false par
+# défaut : il faut refaire l'initramfs, qui porte aussi le déverrouillage Clevis ; à activer après un essai sur un
+# vrai PC). false : le thème d'Ubuntu redevient celui par défaut.
+- name: Installer Plymouth et le thème spinner d'Ubuntu (base du thème Full Clear)
+  ansible.builtin.apt:
+    name: [plymouth, plymouth-theme-spinner]
+    state: present
+  when: base_plymouth_fullclear | bool
+
+- name: Créer le dossier du thème Full Clear
+  ansible.builtin.file:
+    path: /usr/share/plymouth/themes/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: base_plymouth_fullclear | bool
+
+# Copie réelle des images du spinner (animation, champ de saisie, cadenas), pas des liens : l'initramfs les reprend.
+- name: Reprendre les images du thème spinner
+  ansible.builtin.shell: |
+    set -euo pipefail
+    avant="$(cd /usr/share/plymouth/themes/fullclear && find . -type f ! -name watermark.png ! -name fullclear.plymouth -exec sha256sum {} + | sort)"
+    find /usr/share/plymouth/themes/spinner -maxdepth 1 -type f -name '*.png' ! -name watermark.png \
+      -exec cp --dereference -f -t /usr/share/plymouth/themes/fullclear/ {} +
+    apres="$(cd /usr/share/plymouth/themes/fullclear && find . -type f ! -name watermark.png ! -name fullclear.plymouth -exec sha256sum {} + | sort)"
+    [ "$avant" = "$apres" ] && echo inchange || echo modifie
+  args:
+    executable: /bin/bash
+  register: base_plymouth_images
+  changed_when: "'modifie' in base_plymouth_images.stdout"
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
+  when: base_plymouth_fullclear | bool
+
+- name: Installer le logo et la description du thème
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/usr/share/plymouth/themes/fullclear/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: "{{ base_racine }}/images/logo-demarrage.png", dest: watermark.png }
+    - { src: "{{ base_racine }}/plymouth/fullclear.plymouth", dest: fullclear.plymouth }
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
+  when: base_plymouth_fullclear | bool
+
+- name: Lire le thème de démarrage actuel
+  ansible.builtin.command: readlink -f /usr/share/plymouth/themes/default.plymouth
+  register: base_plymouth_actuel
+  changed_when: false
+  failed_when: false
+
+- name: Choisir le thème Full Clear
+  ansible.builtin.shell: |
+    set -euo pipefail
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
+      /usr/share/plymouth/themes/fullclear/fullclear.plymouth 200
+    update-alternatives --set default.plymouth /usr/share/plymouth/themes/fullclear/fullclear.plymouth
+  args:
+    executable: /bin/bash
+  changed_when: true
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
+  when:
+    - base_plymouth_fullclear | bool
+    - base_plymouth_actuel.stdout != '/usr/share/plymouth/themes/fullclear/fullclear.plymouth'
+
+- name: Rendre le thème d'Ubuntu (interrupteur coupé)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    update-alternatives --remove default.plymouth /usr/share/plymouth/themes/fullclear/fullclear.plymouth
+    update-alternatives --auto default.plymouth
+  args:
+    executable: /bin/bash
+  changed_when: true
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
+  when:
+    - not (base_plymouth_fullclear | bool)
+    - base_plymouth_actuel.stdout == '/usr/share/plymouth/themes/fullclear/fullclear.plymouth'

@@ -111,6 +111,24 @@ tests/essai-pull.sh
 etape "17c. Sudoers : règles %admin neutralisées (sudo et sudo-rs), contrôle des groupes autorisés"
 tests/essai-sudoers.sh
 
+etape "17f. Écran de démarrage Plymouth sur un vrai noyau 26.04 (thème, Clevis, pilotes dans l'initramfs)"
+tests/essai-plymouth.sh
+
+etape "17g. Nom du PC automatique et nom sur le fond d'écran"
+tests/essai-nom-poste.sh
+
+etape "17h. Bureautique en français (vraie installation de LibreOffice)"
+tests/essai-bureautique.sh
+
+etape "17i. VPN : Tailscale depuis le dépôt signé, unités, options, droits, pas d'operator (sans vrai serveur)"
+tests/essai-vpn.sh
+
+etape "17j. Installation sans réseau : pool local hors ligne, premier démarrage sans réseau, finalisation au premier réseau, Wi-Fi"
+tests/essai-hors-ligne.sh
+
+etape "17d. Fond d'écran : choix du format selon l'écran (16:9, 16:10, 3:2)"
+tests/essai-fond-ecran.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   etape "18. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh

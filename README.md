@@ -65,17 +65,19 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `autoinstall.yaml` | installation automatique (Ubuntu et Xubuntu), sans secret : disque chiffré (LUKS sous LVM, phrase temporaire publique), compte d'administration demandé par l'installateur, mises à jour, copie de ce dossier et service du premier démarrage |
 | `premier-demarrage/` | service et script du premier démarrage : demande les secrets au clavier, lie le disque à Tang, configure le poste |
 | `installer-poste.sh` | une commande pour configurer un PC déjà installé (voir plus haut) |
+| `hors-ligne/`, `outils/preparer-paquets.sh` | ISO qui s'installe sans réseau (`HORS_LIGNE=oui`) : pool local de paquets, premier démarrage sans réseau, Wi-Fi depuis l'écran de connexion, finalisation au premier réseau (voir `docs/installation-hors-ligne.md`) |
 | `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
 | `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
 | `logiciels/` | installation des applications ArtCraft aux versions épinglées (script lancé par Ansible) |
-| `images/`, `marque/` | fonds, logo de connexion et icônes Full Clear, générés depuis le logo (`outils/generer-images.sh`, voir `images/LISEZMOI.md`) |
+| `images/`, `marque/` | fond Full Clear (16:9 et 16:10), logo de connexion et icônes, générés depuis le set graphique officiel copié dans `marque/` (`outils/generer-images.sh`, `outils/fond-ecran.py`, voir `images/LISEZMOI.md`) ; aperçu `docs/apercu-fond-ecran.png` |
 | `outils/preparer-iso.sh` | fabrique les ISO Ubuntu et Xubuntu 26.04 (chaque mois, sur le serveur) ; `outils/cles/` : clé publique des images Ubuntu |
 | `outils/publier-version.sh` | fige la version téléchargée par `installer-poste.sh` (empreinte SHA256) |
 | `outils/diagnostic-annuaire.sh` | diagnostic d'un poste « Offline » : certificat, TLS, liaison, journal SSSD |
 | `pull/`, `ansible/poste-pull.yml`, `cles/signataires-autorises` | mise à jour automatique signée (timer toutes les 4 h, commits signés seulement) |
+| `docs/surface-laptop-go.md` | installer un Microsoft Surface Laptop Go avec la clé USB : réglages Surface UEFI, clé, adaptateur USB-Ethernet, ce qui marche ou pas |
 | `docs/publication.md` | procédure de publication : clé de signature, fusion, `publier-version.sh`, ISO, contrôles |
 | `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
@@ -114,6 +116,10 @@ liaison, RustDesk, clé SSH) sont tapés au premier démarrage.
 L'installateur demande une confirmation avant d'effacer le disque : on la garde volontairement.
 
 ### Installer un PC avec la clé
+
+Sans câble réseau (Surface Laptop Go, Wi-Fi seulement) : utiliser l'ISO fabriquée avec `HORS_LIGNE=oui` et suivre
+`docs/installation-hors-ligne.md` (installation et premier démarrage sans réseau, finalisation seule au premier réseau).
+Avec l'ISO habituelle :
 
 1. **Câble réseau branché** (obligatoire : mises à jour, Tang, logiciels).
 2. Démarrer sur la clé, confirmer l'installation automatique et l'effacement.
@@ -180,7 +186,9 @@ installe les vraies versions épinglées), `essai-pull.sh` (mise à jour automat
 autre clé = refus sans rien appliquer, commit signé appliqué, retour en arrière refusé, batterie faible, verrou), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
 fabrique les deux vraies ISO et contrôle leur contenu), `essai-premier-demarrage.sh` (poste « sorti de la clé » :
 disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
-valables, aucun secret écrit) et `essai-iso-qemu.sh` (démarrage d'une ISO dans QEMU, captures d'écran).
+valables, aucun secret écrit), `essai-hors-ligne.sh` (installation sans réseau : pool local installé dans un conteneur
+coupé du réseau, premier démarrage hors ligne, finalisation au retour du réseau, polkit Wi-Fi, menu Wi-Fi ; voir
+`docs/installation-hors-ligne.md`) et `essai-iso-qemu.sh` (démarrage d'une ISO dans QEMU, captures d'écran).
 
 Non essayé ici, à faire sur un vrai PC : démarrage de la clé et installation complète (dont la disposition `lvm`
 chiffrée), déverrouillage par Tang pendant un vrai démarrage (DHCP, DNS et HTTPS dans l'initramfs dracut), option TPM, ouverture réelle du
@@ -244,6 +252,42 @@ publier sur `main`. **Protéger `main` sur GitHub** contre le push forcé et la 
 « Block force pushes » et « Restrict deletions ») : c'est la barrière qui reste si quelqu'un obtient l'accès au compte
 qui publie sans la clé de signature.
 
+## Habillage Full Clear
+
+Fond sombre Full Clear (bleu nuit presque noir, logo FC à droite, « FULL CLEAR » et trait rouge), fidèle à la
+référence du set graphique : voir `images/LISEZMOI.md` et l'aperçu `docs/apercu-fond-ecran.png`. Installé sous
+`/usr/share/fullclear/images/fond-ecran.png`, au format de l'écran : `base_fond_ecran_format: auto` (par défaut)
+choisit 16:9, 16:10 ou 3:2 d'après la résolution native lue dans `/sys/class/drm` (écran intégré d'abord, 16:9 si
+inconnue) ; `16x9`, `16x10` ou `3x2` pour forcer.
+
+| Où | Comment | Verrouillé |
+|---|---|---|
+| bureau GNOME (Ubuntu) | dconf `org/gnome/desktop/background` (`picture-uri`, `picture-uri-dark`) | oui |
+| écran verrouillé GNOME | dconf `org/gnome/desktop/screensaver/picture-uri` | oui |
+| écran de connexion GDM | dconf de GDM `com/ubuntu/login-screen` (réglage d'Ubuntu, 24.04 et 26.04) | oui |
+| bureau XFCE (Xubuntu) | xfdesktop (`xfce4-desktop.xml`), remis à chaque ouverture de session | remis à chaque session |
+| écran de connexion LightDM | `lightdm-gtk-greeter` : `background`, thème `Greybird-dark` | fichier système |
+| thème sombre | GNOME : `color-scheme='prefer-dark'`, `Yaru-dark` ; XFCE : `Greybird-dark` posé à la première session | non (par défaut, l'employé peut changer) |
+
+**Nom du PC** (`base_nom_poste_auto`, vrai par défaut) : `fc-<8 derniers caractères du numéro de série>` en
+minuscules (`base_nom_poste_schema: "fc-{serie}"`, numéro lu dans `/sys/class/dmi/id/product_serial`), ou
+`fc-<6 caractères du machine-id>` si le numéro manque ou est générique (« To be filled by O.E.M. », que des zéros...).
+Fixé une seule fois dans `/etc/fullclear/nom-poste`, puis remis à chaque passage s'il a changé ; un PC déjà nommé
+autrement que par défaut garde son nom. Pour renommer un PC : écrire le nouveau nom dans `/etc/fullclear/nom-poste`
+(administrateur) et relancer. Un employé ne peut pas le changer (hostnamed demande un administrateur).
+
+**Nom du PC sur le fond** (`base_fond_nom_poste`, vrai par défaut) : petit texte gris `#8B93A5` en bas à droite
+(Montserrat, sinon DejaVu Sans), écrit sur le poste par ImageMagick à partir du PNG officiel ; donc aussi sur
+l'écran verrouillé et les écrans de connexion. Refait seulement si le nom, le format, le PNG ou la police changent
+(`/usr/share/fullclear/images/fond-ecran.empreinte`).
+
+**Écran de démarrage** (Plymouth) : thème `fullclear` (logo Full Clear centré sur fond `#030407`, sans texte ; base
+« two-step » du spinner d'Ubuntu, qui garde la demande de la clé de secours si Tang ne répond pas). Interrupteur
+`base_plymouth_fullclear`, **false par défaut** : il faut refaire l'initramfs, qui porte aussi le déverrouillage
+Clevis et Tang ; à activer après un essai sur un vrai PC (false rend le thème d'Ubuntu). Vérifié sur un vrai noyau
+26.04 en conteneur (`tests/essai-plymouth.sh`) : thème, logo, Clevis, certificats et pilotes USB-Ethernet dans
+l'initramfs. Aperçu : `docs/apercu-demarrage.png`.
+
 ## Logiciels
 
 **Google Chrome** (paquet `google-chrome-stable`) est installé sur tous les postes, GNOME et XFCE, depuis le dépôt
@@ -273,7 +317,51 @@ Environ 724 Mo à télécharger la première fois.
 **Raccourci « Assistant IA Full Clear »** vers `https://chat.fullclear.be`, comme Odoo et Google Drive : menu,
 favoris GNOME, bureau XFCE, icône générique Full Clear (bulle de dialogue).
 
-D'autres logiciels sont à confirmer ; en attendant, `logiciel.yml` installe un paquet sur un poste ou un groupe.
+**Bureautique en français** (`base_logiciels_bureautique`, vrai par défaut ; `--sans-bureautique` dans
+l'installateur pour les essais) : Ubuntu Desktop 26.04 n'installe plus LibreOffice, alors que les favoris le
+montrent. LibreOffice Writer, Calc et Impress en français (aide comprise), dictionnaire, coupure de mots et
+synonymes français, polices Carlito et Caladea (documents Microsoft : Calibri et Cambria), paquets de langue.
+
+**Inventaire** (installé par le rôle, en plus d'Ubuntu Desktop ou Xubuntu : Firefox en snap, lecteur PDF, impression,
+pilotes et codecs de l'installateur) :
+
+| Logiciel | Source | Mises à jour |
+|---|---|---|
+| Google Chrome | dépôt officiel Google, clé vérifiée | automatiques (unattended-upgrades) |
+| PdfCraft, VectorCraft, LightCraft, DesignCraft | `.deb` GitHub épinglés (version et SHA256 dans le dépôt) | par commit relu |
+| LibreOffice en français, polices, langue | Ubuntu | automatiques (sécurité) |
+| RustDesk (assistance à distance) | `.deb` GitHub épinglé (`base_rustdesk_version`, SHA256) | par commit relu |
+| Raccourcis Odoo, Google Drive, Assistant IA | pages web (Chrome ou Firefox) | sans objet |
+| Tailscale (VPN, si activé) | dépôt officiel pkgs.tailscale.com, clé vérifiée par son empreinte | automatiques (unattended-upgrades, origine Tailscale) |
+| SSSD, Clevis, Plymouth (thème, si activé), ImageMagick et Montserrat (nom sur le fond), Ansible et git (mise à jour signée) | Ubuntu | automatiques (sécurité) |
+
+`logiciel.yml` installe un paquet en plus sur un poste ou un groupe.
+
+## VPN (Tailscale vers le serveur Headscale de Full Clear)
+
+Coupé par défaut : `base_vpn_actif: false`. À activer quand le serveur `base_vpn_serveur`
+(défaut `https://vpn.fullclear.be`) est prêt. Tang, LDAPS et le reste du poste marchent sans le VPN.
+
+- Paquet `tailscale` du dépôt signé `pkgs.tailscale.com/stable/ubuntu` (série du poste, `resolute` en 26.04) ; la clé
+  est refusée si son empreinte n'est pas `2596A99EAAB33821893C0A79458CA832957F5868` (`base_vpn_cle_empreinte`).
+- `tailscaled` activé, relancé toujours (complément `Restart=always`).
+- `fullclear-vpn-inscription.service` (root, après `network-online.target`, tant que `/var/lib/fullclear/vpn-inscrit`
+  n'existe pas) lance `tailscale up --login-server=<serveur> --hostname=<nom du PC> --advertise-tags=tag:poste
+  --accept-dns=false --accept-routes=false --qr --timeout=0`. Il est de type `simple` (pas `oneshot`) pour ne pas
+  retarder l'écran de connexion pendant l'attente de l'approbation ; il se relance toutes les minutes s'il échoue.
+  Une fois le poste approuvé, il crée `vpn-inscrit` et ne se relance plus.
+- L'adresse et le QR d'approbation sont dans le journal : `sudo fullclear-vpn-etat` affiche le nom, le serveur,
+  l'état, l'adresse VPN et la dernière adresse d'approbation ; `journalctl -u fullclear-vpn-inscription` le détail.
+- `fullclear-vpn-controle.timer` (2 minutes après le démarrage, puis toutes les 10 minutes) refait `tailscale up` avec
+  les mêmes options si le poste est inscrit et que l'état n'est pas `Running`.
+- Le nom VPN est le nom du système (voir « Nom du PC » : `fc-<8 derniers caractères du numéro de série>`, ou
+  `fc-<6 premiers caractères du machine-id>` si le numéro de série manque ou est générique).
+- Verrouillage : jamais `--operator` (seul root pilote tailscale), pas d'icône dans la barre, fichiers à root,
+  `tailscale0` non géré par NetworkManager, et `verifier-poste.sh` refuse toute règle polkit qui ouvrirait la gestion
+  des services ou NetworkManager aux employés.
+- Aucun secret partagé : chaque poste crée sa propre clé dans `/var/lib/tailscale` à l'inscription.
+- Couper l'interrupteur retire les unités, le script et la règle NetworkManager ; le paquet reste (`apt purge
+  tailscale` pour l'enlever).
 
 ## Annuaire : authentik (par défaut) ou LLDAP
 
@@ -395,7 +483,8 @@ faite après la rotation, et le PC ne s'ouvre pas sans réseau filaire.
 
 **Ethernet obligatoire au démarrage.** dracut monte le réseau filaire, pas le Wi-Fi (pas de `wpa_supplicant` par défaut,
 voir [Fedora](https://discussion.fedoraproject.org/t/using-tang-clevis-via-wifi-connection-wifi-via-initrd/156439)).
-Un poste en Wi-Fi seulement demandera la clé de secours à chaque démarrage.
+Un poste en Wi-Fi seulement demandera la clé de secours à chaque démarrage (aussi après une installation sans réseau :
+voir `docs/installation-hors-ligne.md`).
 
 ### Option TPM + Tang (désactivée, au choix de la direction)
 

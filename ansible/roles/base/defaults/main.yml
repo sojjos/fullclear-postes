@@ -13,10 +13,28 @@ base_racine: "{{ playbook_dir }}/.."
 # existe ; sinon GNOME), gnome ou xfce pour forcer.
 base_bureau: auto
 
+# Fond d'écran Full Clear (bureau, écran verrouillé, écrans de connexion GDM et LightDM) : auto (par défaut : format
+# le plus proche de la résolution native de l'écran, lue dans /sys/class/drm ; 16x9 si elle est inconnue), 16x9
+# (3840 x 2160), 16x10 (2560 x 1600) ou 3x2 (3000 x 2000, Surface Laptop Go et format de la référence). Avec un autre
+# écran (externe), GNOME et XFCE rognent un peu les bords en mode zoom ; le logo reste entier.
+base_fond_ecran_format: auto
+base_fond_ecran_drm: /sys/class/drm
+# Nom du PC en petit, en bas à droite du fond (bureau, écran verrouillé, écrans de connexion), gris #8B93A5,
+# Montserrat (sinon DejaVu Sans) : fond fabriqué sur le poste (ImageMagick), refait si le nom change.
+base_fond_nom_poste: true
+
+# Écran de démarrage Full Clear (Plymouth : logo centré, fond #030407, demande de la clé de secours conservée).
+# false par défaut : il faut refaire l'initramfs, qui porte aussi le déverrouillage Clevis et Tang ; à activer après
+# un essai sur un vrai PC. Remettre false rend le thème d'Ubuntu.
+base_plymouth_fullclear: false
+
 # Google Chrome (dépôt officiel de Google, pas de snap), mis à jour automatiquement par son dépôt.
 # Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
 # (relevée le 16 décembre 2026 sur https://dl.google.com/linux/linux_signing_key.pub et dans le paquet Chrome).
 base_chrome: true
+
+# Bureautique en français : LibreOffice (Writer, Calc, Impress), dictionnaires, polices compatibles Microsoft, langue.
+base_logiciels_bureautique: true
 base_chrome_cle_url: "https://dl.google.com/linux/linux_signing_key.pub"
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
@@ -41,6 +59,16 @@ base_artcraft_applications:
   - nom: designcraft
     version: "0.22.0"
     sha256: "f8f15868641670ca866fa065e2d414d50b9d9c452ddea4ac2a892043c242d4c7"
+
+# VPN du poste : Tailscale vers le serveur Headscale de Full Clear. false par défaut (à activer avec l'équipe serveur).
+# Clé du dépôt pkgs.tailscale.com épinglée par son empreinte principale (relevée le 19 décembre 2026, identique pour
+# les séries resolute et noble).
+base_vpn_actif: false
+base_vpn_serveur: "https://vpn.fullclear.be"
+base_vpn_etiquettes: "tag:poste"
+base_vpn_serie: "{{ ansible_facts.distribution_release }}"
+base_vpn_cle_url: "https://pkgs.tailscale.com/stable/ubuntu/{{ base_vpn_serie }}.noarmor.gpg"
+base_vpn_cle_empreinte: "2596A99EAAB33821893C0A79458CA832957F5868"
 
 # Mise à jour automatique depuis le dépôt (timer fullclear-ansible-pull : 5 min après le démarrage puis toutes
 # les 4 h, sauté sur batterie à 30 % ou moins). Seuls les commits signés par une clé de
@@ -153,6 +181,16 @@ base_groupe_admin: sudo
 
 # Nom d'hôte : true pour donner au poste le nom qu'il a dans l'inventaire.
 base_nom_hote_depuis_inventaire: false
+
+# Nom automatique du PC (si base_nom_hote_depuis_inventaire est false) : base_nom_poste_schema, où {serie} devient
+# les base_nom_poste_longueur_serie derniers caractères du numéro de série (minuscules ASCII), ou 6 caractères du
+# machine-id si le numéro manque ou est générique. Fixé une fois dans /etc/fullclear/nom-poste. Un PC déjà nommé
+# autrement que par défaut (ubuntu, xubuntu, localhost, fc-poste-...) garde son nom.
+base_nom_poste_auto: true
+base_nom_poste_schema: "fc-{serie}"
+base_nom_poste_longueur_serie: 8
+base_nom_poste_dmi: /sys/class/dmi/id/product_serial
+base_nom_poste_machine_id: /etc/machine-id
 
 # Chiffrement du disque : LUKS posé par autoinstall.yaml, puis déverrouillage réseau Clevis + Tang.
 # Mettre à false seulement pour un poste sans LUKS (essais en conteneur).

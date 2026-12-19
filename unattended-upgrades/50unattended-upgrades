@@ -2,12 +2,18 @@
 // Ce fichier remplace /etc/apt/apt.conf.d/50unattended-upgrades fourni par Ubuntu.
 // Les autres mises à jour (non sécurité) se font à la main, avec Ansible.
 // Exception : Google Chrome, mis à jour automatiquement depuis le dépôt de Google (sécurité du navigateur).
+// Exception : Tailscale (VPN), depuis son dépôt signé, seulement s'il est installé (base_vpn_actif).
 
 Unattended-Upgrade::Allowed-Origins {
 	"${distro_id}:${distro_codename}-security";
 	"${distro_id}ESMApps:${distro_codename}-apps-security";
 	"${distro_id}ESM:${distro_codename}-infra-security";
 	"Google LLC:stable";
+};
+
+// Le dépôt Tailscale n'a pas de champ Suite : on le désigne par son origine et la série du poste.
+Unattended-Upgrade::Origins-Pattern {
+	"origin=Tailscale,codename=${distro_codename}";
 };
 
 Unattended-Upgrade::Package-Blacklist {

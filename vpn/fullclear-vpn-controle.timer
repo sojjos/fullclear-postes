@@ -1,0 +1,10 @@
+# Full Clear : contrôle du VPN 2 minutes après le démarrage, puis toutes les 10 minutes.
+[Unit]
+Description=Full Clear : contrôle du VPN toutes les 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

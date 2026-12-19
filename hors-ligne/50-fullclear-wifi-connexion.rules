@@ -1,0 +1,17 @@
+// Full Clear (poste installé hors ligne) : l'écran de connexion peut choisir un réseau Wi-Fi, en connexion SYSTÈME,
+// avant toute session : utile au premier réseau (finalisation) et à la première connexion d'un employé (annuaire).
+// Seulement les comptes des écrans de connexion (GDM : gdm et gdm-greeter-N ; LightDM : lightdm) et les membres du
+// groupe sudo (compte d'installation « install », icône réseau de la session XFCE), et seulement ces actions de
+// NetworkManager : une connexion Wi-Fi créée ainsi est enregistrée pour tout le système.
+polkit.addRule(function(action, subject) {
+    var actions = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.enable-disable-wifi"
+    ];
+    var ecran = subject.user == "gdm" || subject.user == "lightdm" || /^gdm-greeter(-[0-9]+)?$/.test(subject.user);
+    if ((ecran || subject.isInGroup("sudo")) && actions.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

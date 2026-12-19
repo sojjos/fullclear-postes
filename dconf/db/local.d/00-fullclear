@@ -1,16 +1,25 @@
 # Réglages du bureau des postes Full Clear (base dconf « local »).
 # Les clés listées dans locks/00-fullclear ne peuvent pas être changées par les employés.
-# Images : fichiers à fournir plus tard dans images/ (voir images/LISEZMOI.md).
+# Images : images/ (voir images/LISEZMOI.md) ; fond-ecran.png est le fond Full Clear au format choisi (16:9 ou 16:10).
 
 [org/gnome/desktop/background]
 picture-uri='file:///usr/share/fullclear/images/fond-ecran.png'
 picture-uri-dark='file:///usr/share/fullclear/images/fond-ecran.png'
 picture-options='zoom'
+primary-color='#030407'
+color-shading-type='solid'
 
 [org/gnome/desktop/screensaver]
-picture-uri='file:///usr/share/fullclear/images/fond-verrouillage.png'
+picture-uri='file:///usr/share/fullclear/images/fond-ecran.png'
+picture-options='zoom'
+primary-color='#030407'
 lock-enabled=true
 lock-delay=uint32 0
+
+[org/gnome/desktop/interface]
+# Thème sombre par défaut (non verrouillé : l'employé peut repasser en clair).
+color-scheme='prefer-dark'
+gtk-theme='Yaru-dark'
 
 [org/gnome/desktop/session]
 # Verrouillage après 10 minutes sans activité.

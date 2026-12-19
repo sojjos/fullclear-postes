@@ -1,31 +1,44 @@
 #!/usr/bin/env bash
-# Génère les images des postes Full Clear à partir du logo (marque/*.svg) et des couleurs de la marque.
+# Génère les images des postes Full Clear à partir du set graphique officiel (marque/, copié de la branche
+# « graphique » de fullclear-postes : SVG, LISEZ-MOI-set-graphique.txt) et des couleurs de la marque.
 # Reproductible : relancer après un changement de logo ou de couleur, puis commiter les PNG.
-# Outils : rsvg-convert (paquet librsvg2-bin) et ImageMagick (convert ou magick).
-#   outils/generer-images.sh            écrit dans images/
+# Outils (sur la machine qui génère, PAS sur les postes) : python3, rsvg-convert (paquet librsvg2-bin),
+# ImageMagick (convert ou magick), police Montserrat (paquet fonts-montserrat).
+#   outils/generer-images.sh            écrit dans images/ (et l'aperçu dans docs/)
 #   outils/generer-images.sh <dossier>  écrit ailleurs (aperçus)
 set -euo pipefail
 racine="$(cd "$(dirname "$0")/.." && pwd)"
 sortie="${1:-$racine/images}"
+apercu="${1:-$racine/docs}"
 src="$racine/marque"
-NAVY="#012C62"; NAVY_CLAIR="#0B3F82"; ROUGE="#970B13"; BLANC="#FFFFFF"
+NAVY="#012C62"; ROUGE="#970B13"; BLANC="#FFFFFF"
 IM="$(command -v magick || command -v convert)" || { echo "ImageMagick manquant" >&2; exit 1; }
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert manquant (paquet librsvg2-bin)" >&2; exit 1; }
+fc-match -f '%{family}' Montserrat | grep -q Montserrat || { echo "police Montserrat manquante (paquet fonts-montserrat)" >&2; exit 1; }
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
-mkdir -p "$sortie"
+mkdir -p "$sortie" "$apercu"
+png() { "$IM" "$1" -depth 8 -strip -define png:compression-level=9 "$2"; }
 
-# Fond du bureau : dégradé navy discret, logo blanc au centre. 3840 x 2160 (4K, réduit par GNOME et XFCE).
-rsvg-convert -w 1100 "$src/logo-blanc.svg" -o "$t/logo-fond.png"
-"$IM" -size 3840x2160 radial-gradient:"$NAVY_CLAIR"-"$NAVY" \
-  "$t/logo-fond.png" -gravity center -composite -depth 8 -strip -define png:compression-level=9 "$sortie/fond-ecran.png"
+# Fond du bureau, de l'écran verrouillé et des écrans de connexion : fidèle à marque/reference-fond-ecran.png
+# (voir outils/fond-ecran.py). 16:9 en 3840 x 2160, 16:10 en 2560 x 1600 et 3:2 en 3000 x 2000 (format de la
+# référence, Surface Laptop Go) ; le rôle installe l'un des trois sous le nom fond-ecran.png (base_fond_ecran_format). Pas de bruit ajouté : le dégradé reste net et léger.
+for format in 16x9:3840:2160 16x10:2560:1600 3x2:3000:2000; do
+  IFS=: read -r nom l h <<< "$format"
+  python3 "$racine/outils/fond-ecran.py" "$l" "$h" "$src/fullclear_logo_couleur.svg" > "$t/fond-$nom.svg"
+  rsvg-convert "$t/fond-$nom.svg" -o "$t/fond-$nom.png"
+  png "$t/fond-$nom.png" "$sortie/fond-ecran-$nom.png"
+done
+# Aperçu réduit (documentation, pas installé sur les postes).
+"$IM" "$sortie/fond-ecran-16x9.png" -resize 960x540 -strip "$apercu/apercu-fond-ecran.png"
 
-# Fond de l'écran verrouillé : navy uni, logo plus petit et atténué (l'heure s'affiche par-dessus).
-rsvg-convert -w 700 "$src/logo-blanc.svg" -o "$t/logo-verrou.png"
-"$IM" "$t/logo-verrou.png" -channel A -evaluate multiply 0.35 +channel "$t/logo-verrou-attenue.png"
-"$IM" -size 3840x2160 xc:"$NAVY" "$t/logo-verrou-attenue.png" -gravity center -composite -depth 8 -strip -define png:compression-level=9 "$sortie/fond-verrouillage.png"
+# Logo de l'écran de démarrage (Plymouth, « watermark.png » du thème fullclear) : logo officiel F rouge, C et ellipse
+# blancs (bleu remplacé par le blanc officiel, comme sur le fond), 360 px de large, fond transparent.
+sed 's/#012C62/#FFFFFF/' "$src/fullclear_logo_couleur.svg" > "$t/logo-sombre.svg"
+rsvg-convert -w 360 "$t/logo-sombre.svg" -o "$t/logo-demarrage.png"
+"$IM" "$t/logo-demarrage.png" -strip "$sortie/logo-demarrage.png"
 
 # Logo de l'écran de connexion (GDM) : logo blanc sur fond transparent, l'écran de connexion est sombre.
-rsvg-convert -h 120 "$src/logo-blanc.svg" -o "$t/logo-connexion.png"
+rsvg-convert -h 120 "$src/fullclear_logo_blanc.svg" -o "$t/logo-connexion.png"
 "$IM" "$t/logo-connexion.png" -strip "$sortie/logo-connexion.png"
 
 # Icônes génériques Full Clear (pas de logo de marque tiers) : tuile arrondie à la couleur Full Clear et
@@ -53,6 +66,6 @@ tuile "$NAVY" "$t/assistant.png"
   -fill "$ROUGE" -draw "circle 372,472 372,514" -draw "circle 512,472 512,514" -draw "circle 652,472 652,514" \
   -resize 256x256 -strip "$sortie/icone-assistant-ia.png"
 
-for f in fond-ecran fond-verrouillage logo-connexion icone-odoo icone-google-drive icone-assistant-ia; do
+for f in fond-ecran-16x9 fond-ecran-16x10 fond-ecran-3x2 logo-demarrage logo-connexion icone-odoo icone-google-drive icone-assistant-ia; do
   printf '%-22s %s\n' "$f.png" "$("$IM" identify -format '%wx%h' "$sortie/$f.png" 2>/dev/null || identify -format '%wx%h' "$sortie/$f.png")"
 done

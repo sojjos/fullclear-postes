@@ -51,15 +51,25 @@ if [ -n "${CA_PROXY:-}" ]; then
   dans update-ca-certificates >/dev/null 2>&1
 fi
 printf '[postes]\nposte-pull ansible_connection=community.docker.docker ansible_python_interpreter=/usr/bin/python3\n' > "$travail/inventaire.ini"
+# Le timer compte depuis le démarrage de l'HÔTE (conteneur) : il partirait au hasard pendant l'essai et prendrait le
+# verrou (passage « déjà en cours », code 0). On l'arrête après chaque passage du rôle ; il est relancé avant verifier-poste.
 role() {
+  local r=0
   (cd ansible && ansible-playbook -i "$travail/inventaire.ini" site.yml -e @../tests/coffre.essai.yml -e base_chrome=false \
-     -e base_sssd=false -e base_pull_depot=http://serveur-git/fullclear-postes.git "$@")
+     -e base_sssd=false -e base_pull_depot=http://serveur-git/fullclear-postes.git "$@") || r=$?
+  [ -n "${GARDER_TIMER:-}" ] || figer_timer
+  return "$r"
+}
+figer_timer() {
+  dans systemctl stop fullclear-ansible-pull.timer >/dev/null 2>&1 || true
+  while dans systemctl is-active -q fullclear-ansible-pull.service; do sleep 2; done
 }
 
 echo "Installation : aucune clé autorisée (valeur du dépôt)"
-role > "$travail/role-1.txt" 2>&1 && ok "rôle appliqué" || { ko "rôle appliqué"; grep -E "fatal|msg" "$travail/role-1.txt" | head -5; }
+GARDER_TIMER=1 role > "$travail/role-1.txt" 2>&1 && ok "rôle appliqué" || { ko "rôle appliqué"; grep -E "fatal|msg" "$travail/role-1.txt" | head -5; }
 dans systemctl is-enabled fullclear-ansible-pull.timer >/dev/null && dans systemctl is-active fullclear-ansible-pull.timer >/dev/null \
   && ok "timer activé et actif" || ko "timer activé et actif"
+figer_timer
 dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | grep -q "OnBootUSec=5min" \
   && dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | grep -q "OnUnitActiveUSec=4h" \
   && ok "5 min après le démarrage, puis toutes les 4 h" || ko "horaires du timer ($(dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer))"
@@ -78,7 +88,9 @@ g add -A; g commit -q -m "non signé" -m "Branche: main"; publier
 passage && ko "commit non signé refusé" || ok "commit non signé : le service échoue"
 [ "$(etat resultat)" = refus ] && etat detail | grep -q "non signé" && ok "état : refus, « $(etat detail | cut -c1-70)… »" || ko "état refus ($(etat resultat) : $(etat detail))"
 [ "$(nom_odoo)" = "$odoo_avant" ] && ok "rien n'est appliqué (raccourci Odoo inchangé : $odoo_avant)" || ko "commit non signé appliqué ($(nom_odoo))"
-dans journalctl -u fullclear-ansible-pull --no-pager | grep -q "refus (commit non signé" && ok "message clair dans journald" || ko "journald"
+# journald peut écrire la ligne une ou deux secondes après la fin du service : on attend jusqu'à 15 s.
+journal_refus() { for _ in $(seq 15); do dans journalctl -u fullclear-ansible-pull --no-pager | grep -q "refus (commit non signé" && return 0; sleep 1; done; return 1; }
+journal_refus && ok "message clair dans journald" || { ko "journald"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -8; }
 
 echo "Commit signé par une clé NON autorisée : refus"
 g -c user.signingkey="$travail/intrus" commit -q -S --amend -m "signé par un intrus" -m "Branche: main"; publier
@@ -130,6 +142,7 @@ dans bash -c 'flock /run/fullclear-ansible-pull.lock sleep 20 & sleep 1; /usr/lo
 grep -q "déjà en cours" "$travail/verrou.txt" && ok "un seul passage à la fois (verrou)" || ko "verrou ($(cat "$travail/verrou.txt" | head -2))"
 
 echo "verifier-poste.sh : section mise à jour automatique"
+dans systemctl start fullclear-ansible-pull.timer
 docker cp tests/verifier-poste.sh poste-pull:/root/verifier-poste.sh
 dans bash /root/verifier-poste.sh > "$travail/verif.txt" 2>&1 || true
 sed -n '/^Mise à jour automatique signée/,/^$/p' "$travail/verif.txt" | sed 's/^/    /'

@@ -70,7 +70,7 @@ dans systemd-analyze verify /etc/systemd/system/fullclear-premier-demarrage.serv
 echo "Premier démarrage (réponses au clavier)"
 # Questions : clé de secours (deux fois), configuration RustDesk (vide), mot de passe fcadmin (deux fois), clé SSH.
 printf '%s\n%s\n\n%s\n%s\n%s\n' "$SECOURS" "$SECOURS" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
-  | dans script -qec "env FC_PAS_DE_REDEMARRAGE=1 FC_OPTIONS_ESSAI=--sans-artcraft bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
+  | dans script -qec "env FC_PAS_DE_REDEMARRAGE=1 FC_OPTIONS_ESSAI='--sans-artcraft --sans-bureautique' bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
   > "$travail/pd.txt" 2>&1 || true
 grep -q "Installation terminée" "$travail/pd.txt" && ok "premier démarrage terminé" || { ko "premier démarrage terminé"; grep -E "ARRÊT|fatal|msg" "$travail/pd.txt" | head -6; }
 grep -q "Appliqué : disque lié au serveur Tang" "$travail/pd.txt" && ok "bilan : disque lié à Tang" || ko "bilan Tang"

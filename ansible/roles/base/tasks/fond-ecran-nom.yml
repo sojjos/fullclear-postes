@@ -1,0 +1,56 @@
+---
+# Tous les réglages (GNOME, écran verrouillé, GDM, XFCE, LightDM) pointent vers fond-ecran.png.
+- name: Installer le fond Full Clear au format choisi
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/images/fond-ecran-{{ base_fond_ecran_retenu }}.png"
+    dest: /usr/share/fullclear/images/fond-ecran.png
+    owner: root
+    group: root
+    mode: "0644"
+  when: not (base_fond_nom_poste | bool)
+
+# Nom du PC en petit, en bas à droite (base_fond_nom_poste) : fabriqué sur le poste par ImageMagick à partir du PNG
+# officiel, refait seulement si le nom, le format, le PNG ou la police changent (empreinte notée à côté).
+- name: Installer ImageMagick et la police Montserrat (nom du PC sur le fond)
+  ansible.builtin.apt:
+    name: [imagemagick, fonts-montserrat]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: base_fond_nom_poste | bool
+
+- name: Écrire le nom du PC sur le fond d'écran
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dossier=/usr/share/fullclear/images
+    src="$dossier/fond-ecran-$FC_FORMAT.png"
+    police="$(fc-match -f '%{file}' 'Montserrat:style=Regular' 2>/dev/null || true)"
+    case "$police" in *[Mm]ontserrat*) ;; *) police="$(fc-match -f '%{file}' 'DejaVu Sans' 2>/dev/null || true)" ;; esac
+    [ -s "$police" ] || { echo "ERREUR aucune police"; exit 3; }
+    empreinte="v1 $FC_NOM $FC_FORMAT $(sha256sum "$src" | cut -d' ' -f1) $(basename "$police") $(sha256sum "$police" | cut -d' ' -f1)"
+    if [ -s "$dossier/fond-ecran.png" ] && [ "$(cat "$dossier/fond-ecran.empreinte" 2>/dev/null)" = "$empreinte" ]; then
+      echo "INCHANGE"; exit 0
+    fi
+    im="$(command -v magick || command -v convert)"
+    h="$(identify -format '%h' "$src")"
+    taille=$(( h * 125 / 10000 )); marge_x=$(( h * 35 / 1000 )); marge_y=$(( h * 30 / 1000 ))
+    tmp="$(mktemp --suffix=.png)"
+    "$im" "$src" -font "$police" -pointsize "$taille" -kerning 1 -fill '#8B93A5' -gravity SouthEast \
+      -annotate "+$marge_x+$marge_y" "$FC_NOM" -strip -define png:exclude-chunks=date,time "$tmp"
+    install -m 0644 -o root -g root "$tmp" "$dossier/fond-ecran.png"; rm -f "$tmp"
+    printf '%s\n' "$empreinte" > "$dossier/fond-ecran.empreinte"; chmod 0644 "$dossier/fond-ecran.empreinte"
+    echo "MODIFIE $(basename "$police")"
+  args:
+    executable: /bin/bash
+  environment:
+    FC_NOM: "{{ base_nom_poste | default(ansible_facts.hostname) }}"
+    FC_FORMAT: "{{ base_fond_ecran_retenu }}"
+  register: base_fond_nom
+  changed_when: "'MODIFIE' in base_fond_nom.stdout"
+  when: base_fond_nom_poste | bool
+
+- name: Retirer l'empreinte du fond avec nom (interrupteur coupé)
+  ansible.builtin.file:
+    path: /usr/share/fullclear/images/fond-ecran.empreinte
+    state: absent
+  when: not (base_fond_nom_poste | bool)

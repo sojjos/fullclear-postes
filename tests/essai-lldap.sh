@@ -93,7 +93,7 @@ grep -qi "^memberOf: cn=employes,ou=groups,dc=fullclear,dc=be" "$travail/alice.l
 echo "installer-poste.sh --annuaire lldap --ca (fichiers locaux)"
 docker cp "$racine" poste-lldap:/root/poste
 printf '%s\n\n%s\n%s\n%s\n' "$LIAISON" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" | dans script -qec \
-  "sudo bash /root/poste/installer-poste.sh --sans-artcraft --annuaire lldap --ca /root/ca-annuaire.pem" /dev/null > "$travail/inst.txt" 2>&1 || true
+  "sudo bash /root/poste/installer-poste.sh --sans-artcraft --sans-bureautique --annuaire lldap --ca /root/ca-annuaire.pem" /dev/null > "$travail/inst.txt" 2>&1 || true
 if grep -Eq "localhost +: ok=[0-9]+ +changed=[0-9]+ .*failed=0" "$travail/inst.txt"; then ok "installateur appliqué (variante lldap)"; else ko "installateur appliqué"; tail -30 "$travail/inst.txt"; fi
 grep -q "Fichiers locaux" "$travail/inst.txt" && ok "mode fichiers locaux" || ko "mode fichiers locaux"
 

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Full Clear : finalisation d'un poste installé SANS RÉSEAU (ISO HORS_LIGNE=oui), au premier réseau.
+# Simple, sans protection en plus (demande de Joska) : relance ce qui existe déjà.
+#   fullclear-finalisation attendre   (service fullclear-finalisation) attend une connexion, puis fait les étapes ;
+#                                     recommence plus tard si une étape échoue
+#   fullclear-finalisation une-fois   une seule tentative (code 0 terminé, 2 pas de réseau, 1 échec)
+#   fullclear-finalisation etat       état lisible (tout le monde peut le lire)
+# Étapes, chacune notée dans /var/lib/fullclear/finalisation/<étape>.ok quand elle est faite (on reprend après une
+# coupure, un redémarrage ou un échec, sans refaire ce qui est fait) :
+#   1. installation : rôle base complet avec la configuration de l'ISO (installer-poste.sh, sans question et sans
+#      secret) : réglages, Chrome, applications, bureautique, mises à jour, mise à jour automatique signée.
+#      Pas d'annuaire, pas de chiffrement Tang, pas de réglages RustDesk : ils demandent des secrets et restent le
+#      travail du premier démarrage, fait plus tard avec le câble (écran texte avant l'écran de connexion).
+#   2. mise-a-jour : premier passage de la mise à jour signée (fullclear-ansible-pull, branche main). Après 3 passages
+#      sans succès, l'étape est laissée au timer (toutes les 4 h) et la finalisation continue.
+#   3. vpn : si l'interrupteur base_vpn_actif est vrai, lance l'inscription (approbation : fullclear-vpn-etat).
+# Réseau prêt = une route par défaut ET github.com joignable en HTTPS, par câble ou par Wi-Fi.
+set -uo pipefail
+RACINE="${FC_RACINE:-/usr/share/fullclear/poste}"
+ETAT_DIR="${FC_ETAT_DIR:-/var/lib/fullclear/finalisation}"
+SECRETS_DIR=/etc/fullclear/finalisation
+SECRETS="$SECRETS_DIR/secrets"
+PAUSE_RESEAU="${FC_PAUSE_RESEAU:-20}"
+PAUSE_ECHEC="${FC_PAUSE_ECHEC:-300}"
+ESSAIS_MISE_A_JOUR="${FC_ESSAIS_MISE_A_JOUR:-3}"
+ETAT="$ETAT_DIR/etat"
+HOTE_TEST="${FC_HOTE_TEST:-github.com}"
+TANG_URL=""; TANG_HOTE=""; TANG_THP=""
+# shellcheck source=/dev/null
+[ -r "$RACINE/premier-demarrage/tang.conf" ] && . "$RACINE/premier-demarrage/tang.conf"
+
+noter() {  # étape résultat détail
+  mkdir -p "$ETAT_DIR"; chmod 0755 "$ETAT_DIR"
+  printf 'date=%s\netape=%s\nresultat=%s\ndetail=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" > "$ETAT.tmp"
+  chmod 0644 "$ETAT.tmp"
+  # Historique : seulement quand quelque chose change (pas une ligne toutes les 20 s pendant l'attente du réseau).
+  if [ "$(sed -n '2,4p' "$ETAT" 2>/dev/null)" != "$(sed -n '2,4p' "$ETAT.tmp")" ]; then
+    printf '%s %s %s : %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" >> "$ETAT_DIR/historique"
+  fi
+  mv -f "$ETAT.tmp" "$ETAT"
+  echo "fullclear-finalisation : $1 $2 ($3)"
+}
+fait() { [ -e "$ETAT_DIR/$1.ok" ]; }
+marquer() { printf '%s\n' "$2" > "$ETAT_DIR/$1.ok"; chmod 0644 "$ETAT_DIR/$1.ok"; }
+
+reseau_pret() {
+  ip route show default 2>/dev/null | grep -q . || return 1
+  timeout 5 bash -c "exec 3<>/dev/tcp/$HOTE_TEST/443" 2>/dev/null
+}
+
+etape_installation() {
+  fait installation && return 0
+  # Une coupure pendant apt laisse dpkg à moitié : on termine d'abord ce qui était commencé.
+  if [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ]; then
+    DEBIAN_FRONTEND=noninteractive dpkg --configure -a >/dev/null 2>&1 || true
+  fi
+  # Aucun secret : fichier vide, seulement pour que installer-poste.sh ne pose aucune question.
+  mkdir -p "$SECRETS_DIR"; chmod 0700 "$SECRETS_DIR"
+  [ -e "$SECRETS" ] || { : > "$SECRETS"; chmod 0600 "$SECRETS"; }
+  noter installation en-cours "rôle base (journal /var/log/fullclear-installation.log)"
+  # FC_OPTIONS_ESSAI : options en plus pour les essais en conteneur (par exemple --sans-artcraft).
+  # shellcheck disable=SC2086
+  if bash "$RACINE/installer-poste.sh" --sans-serveur --secrets-fichier "$SECRETS" ${FC_OPTIONS_ESSAI:-} </dev/null; then
+    marquer installation "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    noter installation ok "rôle base appliqué"
+    return 0
+  fi
+  noter installation echec "installer-poste.sh a échoué, nouvel essai plus tard (journal /var/log/fullclear-installation.log)"
+  return 1
+}
+
+etape_mise_a_jour() {
+  fait mise-a-jour && return 0
+  if [ ! -x /usr/local/sbin/fullclear-ansible-pull ]; then
+    marquer mise-a-jour "sans objet"; noter mise-a-jour ok "mise à jour automatique coupée (base_pull)"; return 0
+  fi
+  noter mise-a-jour en-cours "premier passage de la mise à jour signée"
+  /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
+  local res det essais
+  res="$(sed -n 's/^resultat=//p' /var/lib/fullclear/dernier-passage 2>/dev/null)"
+  det="$(sed -n 's/^detail=//p' /var/lib/fullclear/dernier-passage 2>/dev/null)"
+  case "$res" in
+    ok) marquer mise-a-jour ok; noter mise-a-jour ok "$det"; return 0 ;;
+    refus) marquer mise-a-jour refus; noter mise-a-jour refus "$det (le timer réessaie toutes les 4 h)"; return 0 ;;
+  esac
+  essais=$(( $(cat "$ETAT_DIR/mise-a-jour.essais" 2>/dev/null || echo 0) + 1 ))
+  echo "$essais" > "$ETAT_DIR/mise-a-jour.essais"
+  if [ "$essais" -ge "$ESSAIS_MISE_A_JOUR" ]; then
+    marquer mise-a-jour reporte
+    noter mise-a-jour reporte "${res:-inconnu} après $essais passages : laissée au timer fullclear-ansible-pull (toutes les 4 h)"
+    return 0
+  fi
+  noter mise-a-jour echec "${res:-inconnu} : ${det:-voir journalctl -u fullclear-ansible-pull} (passage $essais sur $ESSAIS_MISE_A_JOUR)"
+  return 1
+}
+
+etape_vpn() {
+  fait vpn && return 0
+  if grep -qE '^base_vpn_actif: *true' /etc/fullclear/poste.yml 2>/dev/null && [ -e /etc/systemd/system/fullclear-vpn-inscription.service ]; then
+    systemctl start --no-block fullclear-vpn-inscription.service 2>/dev/null || true
+    marquer vpn demande; noter vpn ok "inscription lancée : approuver le poste (sudo fullclear-vpn-etat)"
+  else
+    marquer vpn coupe; noter vpn ok "VPN coupé (interrupteur base_vpn_actif)"
+  fi
+}
+
+une_fois() {
+  exec 9>/run/fullclear-finalisation.lock
+  flock -n 9 || { echo "fullclear-finalisation : déjà en cours."; return 1; }
+  if [ -e "$ETAT_DIR/termine" ]; then echo "fullclear-finalisation : déjà terminée."; return 0; fi
+  if ! reseau_pret; then
+    noter reseau attente "pas encore de connexion vers $HOTE_TEST (brancher le câble, ou choisir le Wi-Fi avec l'icône réseau)"
+    return 2
+  fi
+  etape_installation || return 1
+  etape_mise_a_jour || return 1
+  etape_vpn || return 1
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$ETAT_DIR/termine"; chmod 0644 "$ETAT_DIR/termine"
+  noter termine ok "logiciels installés : brancher le câble et redémarrer pour le premier démarrage (clé de secours, Tang, annuaire)"
+  systemctl disable fullclear-finalisation.service >/dev/null 2>&1 || true
+  return 0
+}
+
+afficher_etat() {
+  local e
+  echo "Finalisation du poste $(hostname) (installé sans réseau)"
+  if [ -e "$ETAT_DIR/termine" ]; then echo "  Terminée le : $(cat "$ETAT_DIR/termine")"; else echo "  Pas encore terminée."; fi
+  for e in installation mise-a-jour vpn; do
+    if fait "$e"; then printf '  %-13s faite (%s)\n' "$e" "$(cat "$ETAT_DIR/$e.ok")"; else printf '  %-13s à faire\n' "$e"; fi
+  done
+  if [ -r "$ETAT" ]; then
+    echo "  Dernière action :"; sed 's/^/    /' "$ETAT"
+  fi
+  echo "  Historique : $ETAT_DIR/historique ; journal : journalctl -u fullclear-finalisation"
+}
+
+case "${1:-}" in
+  etat) afficher_etat ;;
+  une-fois|attendre)
+    [ "$(id -u)" = 0 ] || { echo "fullclear-finalisation : à lancer en root." >&2; exit 1; }
+    if [ "$1" = une-fois ]; then une_fois; exit $?; fi
+    while true; do
+      une_fois; code=$?
+      case "$code" in
+        0) exit 0 ;;
+        2) sleep "$PAUSE_RESEAU" ;;
+        *) sleep "$PAUSE_ECHEC" ;;
+      esac
+      exec 9>&-
+    done ;;
+  *) echo "Usage : fullclear-finalisation attendre | une-fois | etat" >&2; exit 2 ;;
+esac

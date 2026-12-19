@@ -1,0 +1,19 @@
+# Full Clear (poste installé hors ligne) : finalisation au premier réseau, en arrière-plan (ne retarde pas l'écran de
+# connexion). Attend une connexion (câble ou Wi-Fi), puis : rôle base (logiciels), première mise à jour signée,
+# inscription VPN si l'interrupteur est actif. Reprend où elle en était après une coupure ou un redémarrage.
+# État : fullclear-finalisation etat (ou /var/lib/fullclear/finalisation/etat).
+[Unit]
+Description=Full Clear : finalisation au premier réseau
+After=network.target NetworkManager.service fullclear-premier-demarrage.service
+ConditionPathExists=!/var/lib/fullclear/finalisation/termine
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/fullclear-finalisation attendre
+Restart=on-failure
+RestartSec=60
+Nice=10
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

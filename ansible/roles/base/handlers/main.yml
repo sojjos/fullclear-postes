@@ -59,3 +59,13 @@
     - base_chiffrement_initramfs | bool
     - not base_dracut.stat.exists
   listen: Reconstruire l'initramfs
+
+# Écran de démarrage (Plymouth) : l'initramfs porte le thème. Sans noyau installé (conteneur d'essai), rien à faire.
+- name: Reconstruire l'initramfs pour l'écran de démarrage
+  ansible.builtin.shell: |
+    if [ ! -d /lib/modules ] || [ -z "$(ls -A /lib/modules)" ]; then echo "aucun noyau"
+    elif command -v dracut >/dev/null; then dracut --force --regenerate-all
+    else update-initramfs -u -k all; fi
+  args:
+    executable: /bin/bash
+  changed_when: true

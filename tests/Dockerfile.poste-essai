@@ -3,11 +3,13 @@
 ARG IMAGE=public.ecr.aws/ubuntu/ubuntu:26.04
 FROM ${IMAGE}
 # Paquets en plus (par exemple XFCE et LightDM pour simuler Xubuntu).
+# polkitd est toujours présent sur Ubuntu Desktop et Xubuntu : sans lui, une dépendance (rtkit, via RustDesk)
+# l'installe pendant l'essai, et son script échoue en 24.04 quand SSSD sort d'un cas en échec.
 ARG PAQUETS=""
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt sudo \
-      ca-certificates dbus libglib2.0-bin desktop-file-utils gsettings-desktop-schemas dconf-gsettings-backend xterm dracut ${PAQUETS} \
+      ca-certificates dbus libglib2.0-bin desktop-file-utils gsettings-desktop-schemas dconf-gsettings-backend xterm dracut polkitd ${PAQUETS} \
  && rm -rf /var/lib/apt/lists/*
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

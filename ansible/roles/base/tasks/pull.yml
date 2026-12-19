@@ -20,6 +20,8 @@
           'base_sssd': base_sssd | bool,
           'base_chrome': base_chrome | bool,
           'base_logiciels_artcraft': base_logiciels_artcraft | bool,
+          'base_logiciels_bureautique': base_logiciels_bureautique | bool,
+          'base_vpn_actif': base_vpn_actif | bool,
           'base_pull': base_pull | bool,
           'base_pull_depot': base_pull_depot,
           'base_pull_branche': base_pull_branche} | to_nice_yaml(indent=2) }}

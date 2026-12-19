@@ -1,0 +1,157 @@
+---
+# VPN du poste (base_vpn_actif, false par défaut) : Tailscale vers le serveur Headscale de Full Clear.
+# Dépôt signé pkgs.tailscale.com (clé épinglée par empreinte), tailscaled toujours relancé, inscription unique en
+# root (adresse et QR d'approbation dans le journal, aide « fullclear-vpn etat »), contrôle toutes les 10 minutes.
+# Chaque poste crée sa propre clé ; aucun secret partagé. Jamais d'operator : un employé ne pilote pas tailscale.
+# Tang, LDAPS et le reste du poste ne dépendent pas du VPN.
+- name: Repérer NetworkManager
+  ansible.builtin.stat:
+    path: /etc/NetworkManager
+  register: base_vpn_networkmanager
+
+- name: Installer le VPN
+  when: base_vpn_actif | bool
+  block:
+    - name: Installer gpg (vérification de la clé du dépôt Tailscale)
+      ansible.builtin.apt:
+        name: [gpg, ca-certificates, curl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Télécharger la clé du dépôt Tailscale
+      ansible.builtin.get_url:
+        url: "{{ base_vpn_cle_url }}"
+        dest: /run/fullclear-tailscale-cle.gpg
+        mode: "0644"
+      changed_when: false
+
+    - name: Vérifier l'empreinte de la clé Tailscale
+      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-tailscale-cle.gpg
+      register: base_vpn_cle
+      changed_when: false
+      failed_when: "('fpr:::::::::' ~ base_vpn_cle_empreinte ~ ':') not in base_vpn_cle.stdout"
+
+    - name: Installer la clé du dépôt Tailscale
+      ansible.builtin.copy:
+        src: /run/fullclear-tailscale-cle.gpg
+        dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Déclarer le dépôt Tailscale
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/tailscale.sources
+        content: |
+          # Écrit par Ansible (rôle base, vpn.yml) : dépôt signé de Tailscale, clé vérifiée par son empreinte.
+          Types: deb
+          URIs: https://pkgs.tailscale.com/stable/ubuntu
+          Suites: {{ base_vpn_serie }}
+          Components: main
+          Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Retirer un éventuel ancien fichier de dépôt Tailscale (installation manuelle)
+      ansible.builtin.file:
+        path: /etc/apt/sources.list.d/tailscale.list
+        state: absent
+
+    - name: Installer Tailscale
+      ansible.builtin.apt:
+        name: tailscale
+        state: present
+        update_cache: true
+
+    - name: Écrire le serveur du VPN
+      ansible.builtin.copy:
+        dest: /etc/fullclear/vpn.conf
+        content: |
+          # Écrit par Ansible (rôle base, vpn.yml) : modifier base_vpn_serveur et base_vpn_etiquettes.
+          SERVEUR="{{ base_vpn_serveur }}"
+          ETIQUETTES="{{ base_vpn_etiquettes }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Installer le script du VPN
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/vpn/fullclear-vpn"
+        dest: /usr/local/sbin/fullclear-vpn
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Commande d'aide fullclear-vpn-etat
+      ansible.builtin.file:
+        src: /usr/local/sbin/fullclear-vpn
+        dest: /usr/local/sbin/fullclear-vpn-etat
+        state: link
+
+    - name: Créer le dossier du complément de tailscaled
+      ansible.builtin.file:
+        path: /etc/systemd/system/tailscaled.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Installer les unités du VPN
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/vpn/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: tailscaled-fullclear.conf, dest: /etc/systemd/system/tailscaled.service.d/fullclear.conf }
+        - { src: fullclear-vpn-inscription.service, dest: /etc/systemd/system/fullclear-vpn-inscription.service }
+        - { src: fullclear-vpn-controle.service, dest: /etc/systemd/system/fullclear-vpn-controle.service }
+        - { src: fullclear-vpn-controle.timer, dest: /etc/systemd/system/fullclear-vpn-controle.timer }
+      register: base_vpn_unites
+
+    - name: NetworkManager ne gère pas l'interface du VPN
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/vpn/90-fullclear-tailscale.conf"
+        dest: /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: base_vpn_networkmanager.stat.exists | default(false)
+
+    - name: Activer tailscaled, l'inscription et le contrôle
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: "{{ base_vpn_unites is changed }}"
+      loop: [tailscaled.service, fullclear-vpn-inscription.service, fullclear-vpn-controle.timer]
+      when: ansible_facts.service_mgr == 'systemd'
+
+- name: Retirer le VPN Full Clear (interrupteur coupé ; le paquet tailscale reste)
+  when: not (base_vpn_actif | bool)
+  block:
+    - name: Arrêter l'inscription et le contrôle
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop: [fullclear-vpn-inscription.service, fullclear-vpn-controle.timer]
+      failed_when: false
+      when: ansible_facts.service_mgr == 'systemd'
+
+    - name: Retirer les unités et le script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/fullclear-vpn-inscription.service
+        - /etc/systemd/system/fullclear-vpn-controle.service
+        - /etc/systemd/system/fullclear-vpn-controle.timer
+        - /etc/systemd/system/tailscaled.service.d/fullclear.conf
+        - /usr/local/sbin/fullclear-vpn
+        - /usr/local/sbin/fullclear-vpn-etat
+        - /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf

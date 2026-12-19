@@ -11,3 +11,5 @@ base_chiffrement: false
 base_sssd_controle_connexion: false
 # ArtCraft (724 Mo) : essayé à part, contre un faux GitHub local et une fois contre le vrai (essai-artcraft.sh).
 base_logiciels_artcraft: false
+# LibreOffice : environ 360 paquets, installé une seule fois par tests/essai-bureautique.sh.
+base_logiciels_bureautique: false

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Full Clear : choisir un réseau Wi-Fi en mode texte, en connexion SYSTÈME (NetworkManager, profil sans restriction
+# d'utilisateur, mot de passe gardé par le système) : le réseau sert avant toute session, à l'écran de connexion,
+# à la finalisation et à la première connexion d'un employé. En root seulement.
+#   fullclear-wifi             menu (premier démarrage, ou « sudo fullclear-wifi » depuis le compte fcadmin)
+#   fullclear-wifi --console   menu en boucle, sur la console 6 (service fullclear-wifi-console)
+# Le mot de passe du Wi-Fi est demandé par nmcli lui-même (--ask), caché, jamais passé en argument.
+set -uo pipefail
+NMCLI="${FC_NMCLI:-nmcli}"
+[ "$(id -u)" = 0 ] || { echo "fullclear-wifi : à lancer en root (sudo fullclear-wifi)." >&2; exit 1; }
+command -v "$NMCLI" >/dev/null || { echo "fullclear-wifi : NetworkManager (nmcli) absent." >&2; exit 1; }
+
+etat_reseau() {
+  local e; e="$("$NMCLI" -t -f STATE general 2>/dev/null || true)"
+  case "$e" in
+    connected*) echo "connecté à internet" ;;
+    connecting*) echo "connexion en cours" ;;
+    *) echo "pas de réseau" ;;
+  esac
+}
+
+# Liste « SSID<tab>signal<tab>sécurité », un réseau par nom (le plus fort), au plus 15. nmcli -t échappe « : » en
+# « \: » : on le remplace avant de couper les champs.
+lister() {
+  "$NMCLI" -t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes 2>/dev/null \
+    | sed 's/\\:/\x01/g' \
+    | awk -F: '$1 != "" { gsub("\x01", ":", $1); gsub("\x01", ":", $3); printf "%s\t%s\t%s\n", $1, $2, $3 }' \
+    | sort -t "$(printf '\t')" -k2,2nr | awk -F '\t' '!vu[$1]++' | head -15
+}
+
+connecter() {  # ssid [hidden]
+  local ssid="$1" cache="${2:-}"
+  printf 'Connexion à « %s » (mot de passe demandé si le réseau en a un)...\n' "$ssid"
+  if [ -n "$cache" ]; then
+    "$NMCLI" --ask device wifi connect "$ssid" hidden yes
+  else
+    "$NMCLI" --ask device wifi connect "$ssid"
+  fi
+}
+
+menu() {
+  local reseaux=() choix i ssid
+  printf '\nRéseau : %s\n' "$(etat_reseau)"
+  echo "Recherche des réseaux Wi-Fi..."
+  mapfile -t reseaux < <(lister)
+  if [ "${#reseaux[@]}" -eq 0 ]; then
+    echo "Aucun réseau Wi-Fi trouvé (Wi-Fi coupé, ou pas de carte Wi-Fi)."
+  fi
+  for i in "${!reseaux[@]}"; do
+    IFS=$'\t' read -r ssid sig sec <<<"${reseaux[$i]}"
+    printf '  %2d. %-32s %3s %%  %s\n' "$((i + 1))" "$ssid" "$sig" "${sec:-ouvert}"
+  done
+  echo "  c. réseau caché (taper son nom)    a. actualiser    q. quitter"
+  printf 'Choix : '
+  IFS= read -r choix || return 1
+  case "$choix" in
+    q|Q) return 1 ;;
+    a|A|"") return 0 ;;
+    c|C) printf 'Nom du réseau : '; IFS= read -r ssid || return 1
+         [ -n "$ssid" ] && connecter "$ssid" cache ;;
+    *) if [[ "$choix" =~ ^[0-9]+$ ]] && [ "$choix" -ge 1 ] && [ "$choix" -le "${#reseaux[@]}" ]; then
+         IFS=$'\t' read -r ssid _ _ <<<"${reseaux[$((choix - 1))]}"
+         connecter "$ssid"
+       else
+         echo "Choix inconnu."
+       fi ;;
+  esac
+  return 0
+}
+
+if [ "${1:-}" = --console ]; then
+  trap '' INT TSTP QUIT
+  while true; do
+    printf '\033[2J\033[H'
+    echo "==================================================================="
+    echo "  Poste Full Clear : Wi-Fi (Ctrl+Alt+F1 ou F7 : écran de connexion)"
+    echo "==================================================================="
+    menu || sleep 1
+    sleep 2
+  done
+fi
+while menu; do :; done
+printf 'Réseau : %s\n' "$(etat_reseau)"

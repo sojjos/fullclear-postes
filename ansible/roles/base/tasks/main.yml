@@ -19,6 +19,12 @@
     name: "{{ inventory_hostname }}"
   when: base_nom_hote_depuis_inventaire | bool
 
+- name: Inclure le nom automatique du PC
+  ansible.builtin.include_tasks: nom-poste.yml
+  when:
+    - base_nom_poste_auto | bool
+    - not (base_nom_hote_depuis_inventaire | bool)
+
 - name: Inclure le compte d'administration local
   ansible.builtin.include_tasks: admin.yml
   when: base_admin_local | bool
@@ -70,6 +76,10 @@
 - name: Inclure le bureau et le Terminal
   ansible.builtin.include_tasks: bureau.yml
 
+- name: Inclure la bureautique en français
+  ansible.builtin.include_tasks: bureautique.yml
+  when: base_logiciels_bureautique | bool
+
 - name: Inclure Google Chrome
   ansible.builtin.include_tasks: chrome.yml
   when:
@@ -80,12 +90,18 @@
   ansible.builtin.include_tasks: artcraft.yml
   when: ansible_facts.architecture == 'x86_64'
 
+- name: Inclure l'écran de démarrage Full Clear (Plymouth)
+  ansible.builtin.include_tasks: plymouth.yml
+
 - name: Inclure les mises à jour de sécurité
   ansible.builtin.include_tasks: mises-a-jour.yml
 
 - name: Inclure RustDesk
   ansible.builtin.include_tasks: rustdesk.yml
   when: base_rustdesk | bool
+
+- name: Inclure le VPN (Tailscale vers Headscale)
+  ansible.builtin.include_tasks: vpn.yml
 
 - name: Inclure la mise à jour automatique signée
   ansible.builtin.include_tasks: pull.yml

@@ -2,3 +2,7 @@
 /org/gnome/login-screen/disable-user-list
 /org/gnome/login-screen/banner-message-enable
 /org/gnome/login-screen/banner-message-text
+/com/ubuntu/login-screen/background-picture-uri
+/com/ubuntu/login-screen/background-color
+/com/ubuntu/login-screen/background-size
+/com/ubuntu/login-screen/background-repeat

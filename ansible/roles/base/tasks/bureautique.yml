@@ -1,0 +1,24 @@
+---
+# Bureautique en français (base_logiciels_bureautique) : Ubuntu Desktop 26.04 ne l'installe plus par défaut, alors
+# que les favoris GNOME montrent LibreOffice Writer. LibreOffice (traitement de texte, tableur, présentations) en
+# français, dictionnaires et coupure de mots, polices compatibles avec les documents Microsoft (Carlito pour Calibri,
+# Caladea pour Cambria), paquets de langue française. false : rien n'est installé ni retiré.
+- name: Installer la bureautique en français
+  ansible.builtin.apt:
+    name:
+      - libreoffice-writer
+      - libreoffice-calc
+      - libreoffice-impress
+      - libreoffice-gtk3
+      - libreoffice-l10n-fr
+      - libreoffice-help-fr
+      - hunspell-fr
+      - hyphen-fr
+      - mythes-fr
+      - fonts-crosextra-carlito
+      - fonts-crosextra-caladea
+      - language-pack-fr
+      - language-pack-gnome-fr
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
