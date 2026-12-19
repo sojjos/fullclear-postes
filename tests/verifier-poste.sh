@@ -130,6 +130,10 @@ if [ -e /etc/fullclear/rustdesk-reglages.sha256 ]; then
   test_ "empreinte des réglages root 0600" sh -c '[ "$(stat -c %U:%a /etc/fullclear/rustdesk-reglages.sha256)" = root:600 ]'
 else echo "  INFO  réglages RustDesk non appliqués (serveur RustDesk non fourni)"; fi
 
+echo "Sudoers"
+test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
+test_ "sudoers valide (visudo -c)" visudo -c
+
 echo "Mise à jour automatique signée"
 test_ "timer fullclear-ansible-pull activé" systemctl is-enabled fullclear-ansible-pull.timer
 test_ "timer fullclear-ansible-pull actif" systemctl is-active fullclear-ansible-pull.timer

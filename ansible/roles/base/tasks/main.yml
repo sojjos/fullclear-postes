@@ -8,6 +8,16 @@
     fail_msg: "Ce rôle est prévu pour Ubuntu Desktop 26.04 LTS ; base_annuaire vaut authentik ou lldap."
     quiet: true
 
+# Ubuntu donne sudo complet au groupe « admin » (/etc/sudoers), qui n'existe pas en local : un groupe de ce nom
+# venu de l'annuaire donnerait root. La ligne est neutralisée (fichier vérifié par visudo avant d'être remplacé).
+- name: Neutraliser la règle %admin des sudoers
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers
+    regexp: '^\s*%admin\s'
+    line: "# %admin ALL=(ALL) ALL   (retiré par Full Clear : un groupe « admin » de l'annuaire donnerait root)"
+    validate: visudo -cf %s
+  when: ansible_facts.os_family == 'Debian'
+
 - name: Donner au poste son nom d'inventaire
   ansible.builtin.hostname:
     name: "{{ inventory_hostname }}"

@@ -16,7 +16,9 @@ re_expression = (?i)(?P<name>[^@\s/]+@{{ base_ldap.domaine_mail | regex_escape }
 {% endif %}
 
 [nss]
-# Comptes et groupes système, comptes et groupes locaux de ce poste : jamais pris dans l'annuaire.
+# Comptes et groupes système, comptes et groupes locaux de ce poste : jamais pris dans l'annuaire. Seconde barrière
+# seulement : avec re_expression (adresse mail), SSSD juge ces noms invalides et les ignore ; la vraie protection est
+# la liste blanche des groupes (ldap_group_search_base) et le filtre des comptes (ldap_user_search_base).
 filter_users = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | join(', ') }}
 filter_groups = {{ base_sssd_groupes_exclus | default(base_sssd_noms_reserves) | join(', ') }}
 

@@ -322,7 +322,9 @@ majuscules indifférentes) ; son dossier est `/home/<nom d'utilisateur authentik
 dans SSSD : seuls les comptes dont l'adresse finit par `@fullclear.be` sont vus (recherche et `re_expression`), jamais
 un compte dont le `cn` ferait un dossier dangereux (vide, `.`, `..`, avec `/`) ni dont le `cn` ou le nom est celui
 d'un compte système (`root`, `fcadmin`, `sudo`, `adm`… : `base_sssd_noms_reserves`) ou d'un compte local du poste
-(lu dans `/etc/passwd` à chaque passage). **Côté authentik** (réglage de l'équipe serveur, verrouillé dans son
+(lu dans `/etc/passwd` à chaque passage). Seuls les groupes `employes` et `administrateurs` sont lus dans l'annuaire (liste blanche
+`base_ldap_groupes_autorises`) : un groupe `sudo`, `admin` ou `adm` créé dans authentik n'existe pas pour le poste. La
+règle `%admin ALL=(ALL) ALL` d'Ubuntu est en plus neutralisée dans `/etc/sudoers` (vérifié par `visudo`). **Côté authentik** (réglage de l'équipe serveur, verrouillé dans son
 blueprint) : l'utilisateur ne peut changer **ni son adresse mail ni son nom d'utilisateur**, et chaque adresse est
 **unique** ; la synchro Google refuse déjà un identifiant égal à un compte système d'Ubuntu. authentik donne à
 chaque compte un `gidNumber` égal à son `uidNumber` sans groupe correspondant : SSSD crée ce groupe personnel

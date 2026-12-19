@@ -173,6 +173,19 @@ homeDirectory: /home/lost+found
 userPassword: $(mdp Essai-Piege-1)
 memberOf: cn=employes,ou=groups,$BASE
 
+# Groupes pièges « admin » et « adm » (Ubuntu donne sudo au groupe admin), dont alice est membre.
+dn: cn=admin,ou=groups,$BASE
+objectClass: group
+cn: admin
+gidNumber: 3998
+member: cn=alice,ou=users,$BASE
+
+dn: cn=adm,ou=groups,$BASE
+objectClass: group
+cn: adm
+gidNumber: 3997
+member: cn=alice,ou=users,$BASE
+
 # Groupe piège : un groupe « sudo » dans l'annuaire, dont alice est membre, ne doit jamais compter sur le poste.
 dn: cn=sudo,ou=groups,$BASE
 objectClass: group
@@ -221,7 +234,12 @@ done
 ldapsearch -x -H ldapi:/// -D "cn=admin,$BASE" -w "$ADMIN_MDP" -b "cn=sudo,ou=groups,$BASE" -s base cn 2>/dev/null | grep -q "^cn: sudo" \
   && ok "l'annuaire d'essai contient bien un groupe « sudo » dont alice est membre" || ko "groupe sudo d'essai absent"
 getent -s sss group sudo >/dev/null && ko "groupe « sudo » pris dans l'annuaire" || ok "groupe « sudo » de l'annuaire ignoré par SSSD"
-id -nG "$A" | tr ' ' '\n' | grep -qx sudo && ko "$A ne reçoit pas sudo par l'annuaire ($(id -nG "$A"))" || ok "$A ne reçoit pas le groupe sudo par l'annuaire"
+id -nG "$A" | tr ' ' '\n' | grep -qxE 'sudo|admin|adm' && ko "$A ne reçoit ni sudo, ni admin, ni adm par l'annuaire ($(id -nG "$A"))" \
+  || ok "$A ne reçoit ni sudo, ni admin, ni adm par l'annuaire (id -Gn : $(id -nG "$A"))"
+for g in admin adm; do getent -s sss group "$g" >/dev/null && ko "groupe « $g » pris dans l'annuaire" || ok "groupe « $g » de l'annuaire ignoré par SSSD"; done
+if command -v sudo >/dev/null; then
+  sudo -l -U "$A" 2>&1 | grep -q "not allowed to run sudo" && ok "sudo -l -U $A : aucun droit sudo" || ko "sudo -l -U $A : $(sudo -l -U "$A" 2>&1 | tail -2 | tr '\n' ' ')"
+fi
 if connexion fcadmin Essai-Piege-1 || connexion sudo Essai-Piege-1 || connexion admin.piege@fullclear.be Essai-Piege-1 || connexion point@fullclear.be Essai-Piege-1; then
   ko "connexion d'un compte piège"; else ok "aucune connexion possible avec un compte piège"; fi
 rm -rf /home/alice
