@@ -5,7 +5,7 @@
 #   « dernière release » piégée : installation aux versions épinglées, second passage, release plus récente non
 #   épinglée ignorée, montée de version par épinglage, empreinte différente refusée, .deb absent, épinglage invalide,
 #   plus de timer, retrait complet (base_logiciels_artcraft: false).
-# Phase B (ARTCRAFT_REEL=1) : les vrais .deb aux versions épinglées dans defaults/main.yml (environ 724 Mo).
+# Phase B (ARTCRAFT_REEL=1) : les vrais .deb aux versions épinglées dans defaults/main.yml (environ 2 Go).
 # À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, BUREAU_ESSAI (gnome|xfce), CA_PROXY, CGROUP_HOTE.
 set -euo pipefail
 racine="$PWD"
@@ -139,7 +139,7 @@ dans test ! -e /usr/local/sbin/fullclear-logiciels && dans test ! -e /etc/fullcl
   && ok "script et configuration retirés" || ko "script et configuration retirés"
 
 if [ "${ARTCRAFT_REEL:-0}" = 1 ]; then
-  echo "Phase B : vraies releases GitHub aux versions épinglées (environ 724 Mo)"
+  echo "Phase B : vraies releases GitHub aux versions épinglées (environ 2 Go)"
   (cd ansible && ansible-playbook -i "$travail/inventaire.ini" site.yml -e @../tests/coffre.essai.yml -e base_chrome=false \
      -e base_logiciels_artcraft=true) > "$travail/role-reel.txt" 2>&1 && ok "rôle appliqué (GitHub)" || { ko "rôle (GitHub)"; grep -E "fatal|msg" "$travail/role-reel.txt" | head; }
   dans grep -E " : (installé|REFUS|ÉCHEC)" /var/log/fullclear-logiciels.log | tail -4 | sed 's/^/        /'

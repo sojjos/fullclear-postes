@@ -8,6 +8,7 @@
 #   --annuaire NOM        authentik (défaut) ou lldap
 #   --bureau NOM          gnome ou xfce (défaut : détecté ; XFCE si Xubuntu ou xfce4-session est installé)
 #   --sans-artcraft       n'installe pas les applications ArtCraft (et les retire si elles sont installées)
+#   --sans-bureautique    n'installe pas LibreOffice en français (essais ; ne retire rien)
 #   --chiffrement         poste installé par la clé USB : lie le disque à Tang (avec --tang-thp), clé de secours demandée
 #   --tang-thp EMPREINTE  empreinte du serveur Tang (tang-show-keys) ; --tang-url URL (défaut https://tang.fullclear.be)
 #   --ca FICHIER          autorité de certification interne de l'annuaire (fichier PEM sur ce PC)
@@ -16,6 +17,7 @@
 #   --archive URL         autre source de l'archive (par exemple le VPS), avec --sha256
 #   --sha256 EMPREINTE    empreinte SHA256 attendue de l'archive
 #   --forcer              accepte une version d'Ubuntu non prévue
+#   --secrets-fichier F   sans question (finalisation d'un poste installé hors ligne) : secrets lus dans F (root, 0600)
 #   --aide                affiche cette aide
 #
 # Ce que fait le script : vérifie Ubuntu, installe Ansible (apt), télécharge une version FIXE de la
@@ -30,8 +32,8 @@ principal() {
 
 # Version publiée : mise à jour par outils/publier-version.sh après chaque publication.
 DEPOT="sojjos/fullclear-postes"
-VERSION_CONFIG="c0a271ba40ab347aee6e4745abc13f053b61e1bf"
-SHA256="0cecab151738a5825a5c7bbfb9b89479b3789e4cc023a2c1a8cd26a1d4cbb558"
+VERSION_CONFIG="A_PUBLIER"
+SHA256="A_PUBLIER"
 # Clé SSH publique de l'administrateur. VALEUR D'EXEMPLE : la remplacer par la vraie clé publique
 # (une clé publique n'est pas un secret). Tant qu'elle est d'exemple, le script la demande.
 CLE_SSH_ADMIN="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXEMPLEexempleEXEMPLEexempleEXEMPLEexemple fcadmin@exemple"
@@ -42,8 +44,8 @@ LDAP_HOTE="postes.fullclear.be"
 LDAP_PORT=636
 JOURNAL="/var/log/fullclear-installation.log"
 
-sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
-archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""
+sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; bureautique=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
+archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""; secrets_fichier=""; admin_opts=()
 
 dire()   { printf '\n== %s\n' "$*"; }
 info()   { printf '   %s\n' "$*"; }
@@ -60,7 +62,7 @@ echec_inattendu() {
 }
 set -E
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-aide()   { sed -n '2,28p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+aide()   { sed -n '2,26p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,6 +70,7 @@ while [ $# -gt 0 ]; do
     --annuaire) annuaire="${2:?}"; shift ;;
     --bureau) bureau="${2:?}"; shift ;;
     --sans-artcraft) artcraft=false ;;
+    --sans-bureautique) bureautique=false ;;
     --chiffrement) chiffrement=true ;;
     --tang-thp) tang_thp="${2:?}"; shift ;;
     --tang-url) tang_url="${2:?}"; shift ;;
@@ -77,6 +80,7 @@ while [ $# -gt 0 ]; do
     --archive) archive_url="${2:?}"; shift ;;
     --sha256) archive_sha="${2:?}"; shift ;;
     --forcer) forcer=1 ;;
+    --secrets-fichier) secrets_fichier="${2:?}"; shift ;;
     --aide|-h) aide; exit 0 ;;
     *) arreter "option inconnue : $1 (voir --aide)" ;;
   esac
@@ -92,7 +96,17 @@ fi
 [ "$(id -u)" = 0 ] || arreter "lancer avec sudo : curl -fsSL ... | sudo bash"
 
 # Les questions passent par le terminal, même quand le script arrive par « curl | sudo bash ».
-exec 3</dev/tty 2>/dev/null || arreter "pas de terminal : lancer la commande dans un terminal ouvert sur ce PC"
+# Avec --secrets-fichier (finalisation d'un poste installé hors ligne) : aucune question, aucun terminal.
+if [ -n "$secrets_fichier" ]; then
+  [ -f "$secrets_fichier" ] && [ "$(stat -c '%u %a' "$secrets_fichier")" = "0 600" ] \
+    || arreter "--secrets-fichier : $secrets_fichier absent, ou pas root:root 0600"
+  [ -z "$coffre" ] || arreter "--secrets-fichier et --coffre ne vont pas ensemble"
+  exec 3</dev/null
+  # Valeurs en base64, une par ligne NOM=valeur (écrites par hors-ligne/premier-demarrage-hors-ligne.sh).
+  secret_lu() { sed -n "s/^$1=//p" "$secrets_fichier" | head -1 | base64 -d 2>/dev/null || true; }
+else
+  exec 3</dev/tty 2>/dev/null || arreter "pas de terminal : lancer la commande dans un terminal ouvert sur ce PC"
+fi
 lire_secret() {
   local valeur
   printf '%s' "$1" >/dev/tty
@@ -185,6 +199,8 @@ dire "4. Annuaire ($annuaire)"
 sssd=true
 if [ "$sans_serveur" = 1 ]; then
   sssd=false; info "Mode sans serveur demandé : SSSD sauté."
+elif [ -n "$secrets_fichier" ] && [ -z "$(secret_lu LIAISON)" ]; then
+  sssd=false; info "Mot de passe de liaison laissé pour plus tard au premier démarrage : SSSD sauté."
 elif timeout 5 bash -c "exec 9<>/dev/tcp/$LDAP_HOTE/$LDAP_PORT" 2>/dev/null; then
   info "$LDAP_HOTE:$LDAP_PORT répond : SSSD sera configuré."
 else
@@ -198,7 +214,22 @@ fi
 
 dire "5. Secrets (rien n'est affiché ni écrit sur le disque)"
 liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""; secours=""
-if [ "$chiffrement" = true ]; then
+phrase_installation="$PHRASE_INSTALLATION_ISO"
+if [ -n "$secrets_fichier" ]; then
+  # Poste installé hors ligne : la clé de secours est déjà sur le disque et la phrase publique déjà retirée (premier
+  # démarrage). La clé de finalisation, propre au poste, sert à lier Tang puis est retirée du disque par le rôle
+  # (tâche « Supprimer la phrase temporaire d'installation »).
+  info "Secrets lus dans $secrets_fichier (premier démarrage hors ligne)."
+  secours="$(secret_lu CLE_DISQUE)"; phrase_installation="$secours"
+  [ "$chiffrement" != true ] || [ "${#secours}" -ge 20 ] || arreter "clé de finalisation absente de $secrets_fichier"
+  liaison="$(secret_lu LIAISON)"
+  rustdesk_config="$(secret_lu RUSTDESK_CONFIG)"; rustdesk_mdp="$(secret_lu RUSTDESK_MDP)"
+  cle_ssh="$(secret_lu CLE_SSH)"
+  # Poste installé hors ligne avec le compte « install » : pas de compte fcadmin créé sans mot de passe.
+  getent passwd "$ADMIN" >/dev/null || admin_opts=(-e base_admin_local=false)
+  [ -z "$cle_ssh" ] || printf '%s' "$cle_ssh" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/=]+' \
+    || arreter "la clé SSH notée n'est pas une clé SSH publique"
+elif [ "$chiffrement" = true ]; then
   [ -s /etc/crypttab ] || arreter "--chiffrement : aucun disque chiffré (/etc/crypttab vide)"
   info "Clé de secours du disque : celle du gestionnaire de mots de passe (au moins 20 caractères)."
   while true; do
@@ -207,7 +238,9 @@ if [ "$chiffrement" = true ]; then
     printf 'Trop courte (20 caractères au moins).\n' >/dev/tty
   done
 fi
-if [ -z "$coffre" ]; then
+if [ -n "$secrets_fichier" ]; then
+  :
+elif [ -z "$coffre" ]; then
   if [ "$sssd" = true ]; then
     liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
     [ -n "$liaison" ] || arreter "mot de passe de liaison vide"
@@ -220,12 +253,12 @@ else
   [ -f "$coffre" ] || arreter "coffre introuvable : $coffre"
   info "Secrets lus dans le coffre $coffre (le mot de passe du coffre sera demandé)."
 fi
-if ! getent passwd "$ADMIN" >/dev/null; then
+if [ -z "$secrets_fichier" ] && ! getent passwd "$ADMIN" >/dev/null; then
   info "Le compte $ADMIN n'existe pas : il va être créé (groupe sudo)."
   admin_hache="$(lire_mot_de_passe_nouveau "Mot de passe du compte $ADMIN" | openssl passwd -6 -stdin)"
 fi
-cle_ssh="$CLE_SSH_ADMIN"
-if printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
+[ -n "$secrets_fichier" ] || cle_ssh="$CLE_SSH_ADMIN"
+if [ -z "$secrets_fichier" ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
   cle_ssh="$(lire "Clé SSH publique de l'administrateur (ssh-ed25519 ... ; vide = aucune) : ")"
   [ -z "$cle_ssh" ] || printf '%s' "$cle_ssh" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/=]+' \
     || arreter "ce n'est pas une clé SSH publique"
@@ -259,15 +292,15 @@ trap - ERR
 ( cd "$racine/ansible" && \
   FC_LIAISON="$liaison" FC_RUSTDESK_CONFIG="$rustdesk_config" FC_RUSTDESK_MDP="$rustdesk_mdp" \
   FC_ADMIN_HACHE="$admin_hache" FC_CLE_SSH="$cle_ssh" \
-  FC_LUKS_INSTALL="$PHRASE_INSTALLATION_ISO" FC_LUKS_SECOURS="$secours" \
+  FC_LUKS_INSTALL="$phrase_installation" FC_LUKS_SECOURS="$secours" \
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
-    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
-    "${extra_ca[@]}" "${coffre_opts[@]}" ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
+    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_logiciels_bureautique=$bureautique" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
+    "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-unset liaison rustdesk_config rustdesk_mdp admin_hache secours
+unset liaison rustdesk_config rustdesk_mdp admin_hache secours phrase_installation
 
 dire "8. Bilan"
 info "Membres du groupe sudo après : $(getent group sudo | cut -d: -f4)"

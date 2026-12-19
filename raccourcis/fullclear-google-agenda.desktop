@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Agenda
+Comment=Ouvrir Google Agenda dans Chrome
+Exec=xdg-open https://calendar.google.com/
+Icon=/usr/share/fullclear/images/icone-agenda.png
+Terminal=false
+Categories=Office;Network;Calendar;

@@ -86,7 +86,7 @@ sudo fullclear-finalisation une-fois              # une tentative tout de suite
 
 ## Essais
 
-`tests/essai-hors-ligne.sh` (étape 17j de `tests/lancer-essais.sh`) : pool fabriqué, puis conteneur **coupé du
+`tests/essai-hors-ligne.sh` (étape 17k de `tests/lancer-essais.sh`) : pool fabriqué, puis conteneur **coupé du
 réseau** : installation depuis le pool seul, premier démarrage reporté seul sans rien bloquer, finalisation en
 attente, compte `install` utilisable ; règle polkit (écrans de connexion et groupe `sudo` oui, autre compte non,
 autre action non) ; menu Wi-Fi avec un faux `nmcli`. `ESSAI_FINALISATION=1` ajoute le retour du réseau avec le rôle

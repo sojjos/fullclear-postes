@@ -174,6 +174,37 @@ if grep -qx "base_logiciels_bureautique: true" /etc/fullclear/poste.yml 2>/dev/n
   done
 else echo "  INFO  bureautique non demandée sur ce poste (base_logiciels_bureautique)"; fi
 
+echo "Navigateur, PDF et raccourcis web"
+for r in odoo google-drive gmail google-agenda google-meet google-docs google-sheets google-maps assistant-ia; do
+  f=/usr/share/applications/fullclear-$r.desktop
+  test_ "raccourci $r présent et valide, icône Full Clear installée" sh -c 'desktop-file-validate "$1" && i="$(sed -n "s/^Icon=//p" "$1")" && [ -s "$i" ]' _ "$f"
+done
+# Défaut lu comme le lit le bureau : XDG_CONFIG_DIRS de la session (XFCE : xdg-fullclear d'abord).
+dirs_xdg=/etc/xdg; [ -d /etc/xdg/xdg-fullclear ] && dirs_xdg=/etc/xdg/xdg-fullclear:/etc/xdg
+defaut() { runuser -u testeur -- env HOME=/home/testeur XDG_CONFIG_DIRS="$dirs_xdg" XDG_CURRENT_DESKTOP="$([ "$BUREAU" = xfce ] && echo XFCE || echo GNOME)" xdg-mime query default "$1" 2>/dev/null; }
+if grep -qx "base_navigateur_chrome_seul: true" /etc/fullclear/poste.yml 2>/dev/null && [ -f /usr/share/applications/google-chrome.desktop ]; then
+  test_ "Firefox absent (ni deb ni snap)" sh -c '! dpkg-query -W -f="\${Status}" firefox 2>/dev/null | grep -q "install ok installed" && ! { command -v snap >/dev/null && snap list firefox >/dev/null 2>&1; }'
+  test_ "Firefox bloqué par apt (priorité -1)" sh -c 'apt-cache policy firefox 2>/dev/null | grep -q "Candidate: (none)" || ! apt-cache show firefox >/dev/null 2>&1'
+  for t in x-scheme-handler/http x-scheme-handler/https text/html; do
+    test_ "Chrome par défaut pour $t ($(defaut "$t"))" test "$(defaut "$t")" = google-chrome.desktop
+  done
+  if [ -d /etc/xdg/xdg-fullclear ]; then test_ "XFCE : Chrome dans les applications préférées" grep -qx "WebBrowser=google-chrome" /etc/xdg/xdg-fullclear/xfce4/helpers.rc; fi
+else echo "  INFO  Chrome seul non demandé ou Chrome absent (base_navigateur_chrome_seul, base_chrome)"; fi
+if grep -qx "base_bureautique_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && [ -f /usr/share/applications/libreoffice-writer.desktop ]; then
+  for c in "application/vnd.openxmlformats-officedocument.wordprocessingml.document writer" "application/vnd.oasis.opendocument.text writer" \
+           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet calc" "application/vnd.oasis.opendocument.spreadsheet calc" \
+           "application/vnd.openxmlformats-officedocument.presentationml.presentation impress" "application/vnd.oasis.opendocument.presentation impress"; do
+    read -r type_lo appli_lo <<< "$c"
+    [ -f "/usr/share/applications/libreoffice-$appli_lo.desktop" ] || continue
+    test_ "LibreOffice ($appli_lo) par défaut pour ${type_lo##*/} ($(defaut "$type_lo"))" test "$(defaut "$type_lo")" = "libreoffice-$appli_lo.desktop"
+  done
+else echo "  INFO  LibreOffice par défaut non demandé ou LibreOffice absent (base_bureautique_par_defaut)"; fi
+if [ -f /usr/share/applications/ai.storyteller.pdfcraft.desktop ]; then pdf_attendu=ai.storyteller.pdfcraft.desktop
+else pdf_attendu="$(for d in org.gnome.Papers.desktop org.gnome.Evince.desktop atril.desktop; do [ -f /usr/share/applications/$d ] && { echo $d; break; }; done)"; fi
+if [ -n "$pdf_attendu" ]; then
+  test_ "lecteur PDF par défaut : $pdf_attendu ($(defaut application/pdf))" test "$(defaut application/pdf)" = "$pdf_attendu"
+else echo "  INFO  aucun lecteur PDF installé"; fi
+
 echo "Nom du PC"
 if [ -s /etc/fullclear/nom-poste ]; then
   test_ "nom du PC = nom fixé ($(cat /etc/fullclear/nom-poste))" sh -c '[ "$(hostname)" = "$(tr -d "[:space:]" < /etc/fullclear/nom-poste)" ] && [ "$(tr -d "[:space:]" < /etc/hostname)" = "$(hostname)" ]'

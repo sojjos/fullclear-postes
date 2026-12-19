@@ -28,7 +28,7 @@
     path: /usr/share/fullclear/images/fond-verrouillage.png
     state: absent
 
-- name: Installer les raccourcis Odoo, Google Drive et Assistant IA
+- name: Installer les raccourcis web (Odoo, Google, Assistant IA)
   ansible.builtin.copy:
     src: "{{ base_racine }}/raccourcis/{{ item }}"
     dest: "/usr/share/applications/{{ item }}"
@@ -39,6 +39,12 @@
     - fullclear-odoo.desktop
     - fullclear-google-drive.desktop
     - fullclear-assistant-ia.desktop
+    - fullclear-gmail.desktop
+    - fullclear-google-agenda.desktop
+    - fullclear-google-meet.desktop
+    - fullclear-google-docs.desktop
+    - fullclear-google-sheets.desktop
+    - fullclear-google-maps.desktop
 
 - name: Repérer les terminaux installés
   ansible.builtin.stat:

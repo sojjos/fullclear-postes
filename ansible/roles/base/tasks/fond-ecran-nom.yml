@@ -24,6 +24,9 @@
     set -euo pipefail
     dossier=/usr/share/fullclear/images
     src="$dossier/fond-ecran-$FC_FORMAT.png"
+    # Nom filtré avant ImageMagick (qui interprète @ et % dans -annotate), même pour un nom venu de l inventaire.
+    FC_NOM="$(printf '%s' "$FC_NOM" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | cut -c1-63)"
+    [ -n "$FC_NOM" ] || { echo "ERREUR nom du PC vide après filtre"; exit 4; }
     police="$(fc-match -f '%{file}' 'Montserrat:style=Regular' 2>/dev/null || true)"
     case "$police" in *[Mm]ontserrat*) ;; *) police="$(fc-match -f '%{file}' 'DejaVu Sans' 2>/dev/null || true)" ;; esac
     [ -s "$police" ] || { echo "ERREUR aucune police"; exit 3; }

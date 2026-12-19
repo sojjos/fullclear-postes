@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Sheets
+Comment=Ouvrir Google Sheets dans Chrome
+Exec=xdg-open https://docs.google.com/spreadsheets/
+Icon=/usr/share/fullclear/images/icone-sheets.png
+Terminal=false
+Categories=Office;Network;Spreadsheet;

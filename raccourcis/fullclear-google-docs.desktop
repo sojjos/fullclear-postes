@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Docs
+Comment=Ouvrir Google Docs dans Chrome
+Exec=xdg-open https://docs.google.com/document/
+Icon=/usr/share/fullclear/images/icone-docs.png
+Terminal=false
+Categories=Office;Network;WordProcessor;

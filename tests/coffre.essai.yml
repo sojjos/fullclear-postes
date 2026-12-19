@@ -9,7 +9,7 @@ base_chiffrement: false
 # Pas de contrôle de connexion à l'annuaire pendant les essais du rôle par site.yml (pas d'annuaire joignable ;
 # le vrai postes.fullclear.be ne doit jamais recevoir le mot de passe factice). Essayé à part (essai-controles-annuaire.sh).
 base_sssd_controle_connexion: false
-# ArtCraft (724 Mo) : essayé à part, contre un faux GitHub local et une fois contre le vrai (essai-artcraft.sh).
+# ArtCraft (environ 2 Go) : essayé à part, contre un faux GitHub local et une fois contre le vrai (essai-artcraft.sh).
 base_logiciels_artcraft: false
 # LibreOffice : environ 360 paquets, installé une seule fois par tests/essai-bureautique.sh.
 base_logiciels_bureautique: false

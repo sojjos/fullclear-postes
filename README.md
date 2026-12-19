@@ -298,12 +298,16 @@ mêmes endroits et avec le même contenu que ceux du paquet Chrome lui-même (`/
 la clé (Google ajoute une sous-clé de signature chaque année). Les mises à jour automatiques autorisent l'origine
 `Google LLC:stable` en plus des correctifs de sécurité d'Ubuntu. `base_chrome: false` pour ne pas l'installer.
 
-**Applications ArtCraft** : PdfCraft, VectorCraft, LightCraft et DesignCraft (libres, MIT ou Apache-2.0), sur
-GNOME et XFCE. Elles viennent du compte GitHub `storytold`, qui **n'est pas à Full Clear** : un `.deb` s'installe
+**Applications ArtCraft** : toute la suite stable de `storytold`, 18 applications (libres, MIT ou Apache-2.0), sur
+GNOME et XFCE : AniCraft, CADCraft, Craft Anything, DeckCraft, DesignCraft, EffectCraft, FigCraft, FilmCraft,
+FontCraft, GridCraft, LightCraft, MaterialCraft, PdfCraft, PhotoCraft, SoundCraft, TextureCraft, VectorCraft, WordCraft.
+Laissés de côté : LoopCraft et StencilCraft (seulement des versions nightly, aucune version stable au 19 décembre
+2026), ArtCraft Launcher (il installerait des applications sans passer par nos épinglages) et l'IDE ArtCraft (création
+d'images et de vidéos par des services d'IA en ligne, à décider avec Joska). Elles viennent du compte GitHub `storytold`, qui **n'est pas à Full Clear** : un `.deb` s'installe
 en root, donc on ne fait confiance qu'à ce qui est écrit dans ce dépôt. Chaque application est **épinglée** dans
 `ansible/roles/base/defaults/main.yml` (`base_artcraft_applications`) à une version et au SHA256 de son `.deb`
-x86_64 (PdfCraft 0.23.2, VectorCraft 0.26.0, LightCraft 0.23.0, DesignCraft 0.22.0 ; empreintes relevées le
-18 décembre 2026 sur les `.deb` téléchargés). `/usr/local/sbin/fullclear-logiciels` télécharge le `.deb` de cette
+x86_64 (empreintes calculées sur les `.deb` téléchargés le 18 décembre 2026 pour les quatre premières, le 19 pour
+les quatorze autres, et identiques à celles affichées par GitHub). `/usr/local/sbin/fullclear-logiciels` télécharge le `.deb` de cette
 version précise (`<dépôt>/releases/download/v<ver>/<app>-<ver>-linux-x86_64.deb`, jamais `releases/latest`, jamais
 le `SHA256SUMS.txt` de l'éditeur), **refuse** si l'empreinte diffère de celle du dépôt, et l'installe par apt.
 Il n'y a **aucune mise à jour automatique** : Ansible le lance à l'installation, puis à chaque `ansible-pull` ou
@@ -311,27 +315,50 @@ Il n'y a **aucune mise à jour automatique** : Ansible le lance à l'installatio
 (`sha256sum`, à comparer au `SHA256SUMS.txt` de la release), relire les changements de l'éditeur, puis un commit
 relu qui change `version` et `sha256`. Tout va dans `/var/log/fullclear-logiciels.log` ; un échec (réseau,
 empreinte, apt) est noté, ne change rien et n'arrête ni les autres applications ni le poste.
-`base_logiciels_artcraft: false` (ou `--sans-artcraft` de l'installateur) retire les quatre paquets et le script.
-Environ 724 Mo à télécharger la première fois.
+`base_logiciels_artcraft: false` (ou `--sans-artcraft` de l'installateur) retire les paquets et le script.
+Environ 2 Go à télécharger la première fois.
 
 **Raccourci « Assistant IA Full Clear »** vers `https://chat.fullclear.be`, comme Odoo et Google Drive : menu,
 favoris GNOME, bureau XFCE, icône générique Full Clear (bulle de dialogue).
+
+**Raccourcis web Google** : Gmail, Google Agenda, Google Meet (visioconférence), Google Docs, Google Sheets et Google
+Maps, en plus de Google Drive. Même méthode que Odoo et Drive (`raccourcis/`, `xdg-open` de l'adresse, donc Chrome),
+chacun avec son icône générique Full Clear (`images/icone-*.png`, pas les logos de Google). Au menu et sur le bureau
+XFCE ; dans les favoris GNOME : Chrome, Odoo, Drive, Gmail, Agenda, Assistant IA, Fichiers, Writer. Rien à installer
+pour Gmail et Meet.
+
+**Chrome seul** (`base_navigateur_chrome_seul`, vrai par défaut, seulement si Chrome est installé) : Firefox est
+retiré (snap et paquet deb, dont le paquet de transition d'Ubuntu) et bloqué par apt
+(`/etc/apt/preferences.d/fullclear-sans-firefox`, priorité -1 : ni mise à jour ni dépendance ne le ramènent). Chrome
+devient le navigateur par défaut (http, https, html) : `/etc/xdg/mimeapps.list`, la même chose dans
+`/etc/xdg/xdg-fullclear` pour XFCE (lu avant les réglages de Xubuntu), `helpers.rc` de XFCE, et les alternatives
+`x-www-browser` et `gnome-www-browser`. Couper l'interrupteur lève le blocage sans réinstaller Firefox.
+**Attention, pour les employés** : retirer Firefox efface aussi ses profils (le snap est retiré avec `--purge`, et
+`snap remove` efface les dossiers `~/snap/firefox` : favoris, historique, mots de passe enregistrés). Sur un poste
+déjà utilisé, faire exporter les favoris et les mots de passe vers Chrome avant le passage du rôle.
+
+**LibreOffice par défaut** (`base_bureautique_par_defaut`, vrai par défaut, si LibreOffice est installé) : Writer,
+Calc et Impress pour docx, doc, odt, rtf, xlsx, xls, ods, pptx, ppt et odp (WordCraft, GridCraft et DeckCraft déclarent
+aussi ces formats). Même méthode que Chrome (`mimeapps.list`).
+
+**Lecteur PDF par défaut** (`base_pdf_par_defaut`, vrai par défaut) : PdfCraft (suite ArtCraft) ; s'il n'est pas
+installé, le lecteur du bureau (Papers ou Evince sous GNOME, Atril sous XFCE).
 
 **Bureautique en français** (`base_logiciels_bureautique`, vrai par défaut ; `--sans-bureautique` dans
 l'installateur pour les essais) : Ubuntu Desktop 26.04 n'installe plus LibreOffice, alors que les favoris le
 montrent. LibreOffice Writer, Calc et Impress en français (aide comprise), dictionnaire, coupure de mots et
 synonymes français, polices Carlito et Caladea (documents Microsoft : Calibri et Cambria), paquets de langue.
 
-**Inventaire** (installé par le rôle, en plus d'Ubuntu Desktop ou Xubuntu : Firefox en snap, lecteur PDF, impression,
-pilotes et codecs de l'installateur) :
+**Inventaire** (installé par le rôle, en plus d'Ubuntu Desktop ou Xubuntu : impression, pilotes et codecs de
+l'installateur, lecteur PDF du bureau ; Firefox retiré par « Chrome seul ») :
 
 | Logiciel | Source | Mises à jour |
 |---|---|---|
 | Google Chrome | dépôt officiel Google, clé vérifiée | automatiques (unattended-upgrades) |
-| PdfCraft, VectorCraft, LightCraft, DesignCraft | `.deb` GitHub épinglés (version et SHA256 dans le dépôt) | par commit relu |
+| Suite ArtCraft (18 applications) | `.deb` GitHub épinglés (version et SHA256 dans le dépôt) | par commit relu |
 | LibreOffice en français, polices, langue | Ubuntu | automatiques (sécurité) |
 | RustDesk (assistance à distance) | `.deb` GitHub épinglé (`base_rustdesk_version`, SHA256) | par commit relu |
-| Raccourcis Odoo, Google Drive, Assistant IA | pages web (Chrome ou Firefox) | sans objet |
+| Raccourcis Odoo, Assistant IA, Google Drive, Gmail, Agenda, Meet, Docs, Sheets, Maps | pages web dans Chrome | sans objet |
 | Tailscale (VPN, si activé) | dépôt officiel pkgs.tailscale.com, clé vérifiée par son empreinte | automatiques (unattended-upgrades, origine Tailscale) |
 | SSSD, Clevis, Plymouth (thème, si activé), ImageMagick et Montserrat (nom sur le fond), Ansible et git (mise à jour signée) | Ubuntu | automatiques (sécurité) |
 

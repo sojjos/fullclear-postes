@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Meet
+Comment=Ouvrir Google Meet dans Chrome (visioconférence)
+Exec=xdg-open https://meet.google.com/
+Icon=/usr/share/fullclear/images/icone-meet.png
+Terminal=false
+Categories=Network;VideoConference;

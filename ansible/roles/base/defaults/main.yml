@@ -32,6 +32,27 @@ base_plymouth_fullclear: false
 # Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
 # (relevée le 16 décembre 2026 sur https://dl.google.com/linux/linux_signing_key.pub et dans le paquet Chrome).
 base_chrome: true
+# Chrome seul : Firefox retiré (snap et deb) et bloqué par apt, Chrome navigateur par défaut (GNOME et XFCE).
+base_navigateur_chrome_seul: true
+base_nav_types_web: [x-scheme-handler/http, x-scheme-handler/https, text/html, application/xhtml+xml]
+# Lecteur PDF par défaut : PdfCraft (ArtCraft) s'il est installé, sinon Papers, Evince ou Atril.
+base_pdf_par_defaut: true
+# LibreOffice par défaut pour les formats Office et OpenDocument (s'il est installé).
+base_bureautique_par_defaut: true
+base_nav_types_bureautique:
+  writer:
+    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+    - application/msword
+    - application/vnd.oasis.opendocument.text
+    - application/rtf
+  calc:
+    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+    - application/vnd.ms-excel
+    - application/vnd.oasis.opendocument.spreadsheet
+  impress:
+    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+    - application/vnd.ms-powerpoint
+    - application/vnd.oasis.opendocument.presentation
 
 # Bureautique en français : LibreOffice (Writer, Calc, Impress), dictionnaires, polices compatibles Microsoft, langue.
 base_logiciels_bureautique: true
@@ -40,7 +61,9 @@ base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
 # Applications ArtCraft (libres, MIT ou Apache-2.0). Le compte GitHub storytold n'est PAS à Full Clear :
 # chaque application est épinglée ici à une version et au SHA256 de son .deb linux-x86_64, relevé sur le .deb
-# téléchargé (et identique au SHA256SUMS.txt de la release) le 18 décembre 2026. Aucune mise à jour automatique :
+# téléchargé (et identique au SHA256SUMS.txt de la release) le 18 décembre 2026 (quatre premières) et le
+# 19 décembre 2026 (quatorze autres, identiques aux empreintes affichées par GitHub). LoopCraft et StencilCraft :
+# seulement des nightly, pas d'épinglage. ArtCraft Launcher et l'IDE ArtCraft : laissés de côté (voir README). Aucune mise à jour automatique :
 # mettre à jour = un commit relu qui change version et sha256, puis ansible-pull ou installer-poste.sh.
 # Un .deb dont l'empreinte diffère est refusé et rien n'est changé (journal /var/log/fullclear-logiciels.log).
 # false : tout est retiré (paquets et script).
@@ -59,6 +82,48 @@ base_artcraft_applications:
   - nom: designcraft
     version: "0.22.0"
     sha256: "f8f15868641670ca866fa065e2d414d50b9d9c452ddea4ac2a892043c242d4c7"
+  - nom: anicraft
+    version: "0.3.0"
+    sha256: "764c5950435a77f84322456edebbba76dd93e274bfce1e05e90a9ce247a28d08"
+  - nom: cadcraft
+    version: "0.22.1"
+    sha256: "1c3a0efad21aee1c34815b8d701451ccc146413ccb59727171ec4b1afa394c03"
+  - nom: craft-anything
+    version: "0.7.0"
+    sha256: "565658dd814e51b342c93af69190a303e72fe0941de11125b4614a39edeab4a6"
+  - nom: deckcraft
+    version: "0.20.0"
+    sha256: "523211d540a89bf9e9750ed08dfe5b00a35a7c33e8b0fba3175d542601be58b7"
+  - nom: effectcraft
+    version: "0.26.0"
+    sha256: "b14ea7e47d32d7445e0d107373528b619c49bccf3a9715e400b6f5632b5ee0d5"
+  - nom: figcraft
+    version: "0.21.0"
+    sha256: "76bb02ee1cce4f567167576647b1a2f03fbc29404f4596c18ff30db9db1a24f6"
+  - nom: filmcraft
+    version: "0.21.1"
+    sha256: "3644393db48d52ce300378ccbae477dd05d0c939b7503cd63b2c588aba8cba81"
+  - nom: fontcraft
+    version: "0.1.0"
+    sha256: "18b10fd59728a5ecaad31224693bab53cbcdabdec89971e3d64ae705c4d09104"
+  - nom: gridcraft
+    version: "0.20.0"
+    sha256: "d1ef4643993a770c53bb9b884550dd991c79ba7e8f41174750b8769c6c062958"
+  - nom: materialcraft
+    version: "0.5.0"
+    sha256: "86ca2e9a3d1e040ed791ee696b4a3a332cb8c5592ad7310156691941a4e53d22"
+  - nom: photocraft
+    version: "0.24.6"
+    sha256: "56588294050866c4918ef84c8b50f19002ee9f34f5e8e85d787da04f6b72e1c2"
+  - nom: soundcraft
+    version: "0.21.0"
+    sha256: "8e568993a46d357abe7f943f8584d239484828f070eb2dbc6ebc2f1d9f6c750e"
+  - nom: texturecraft
+    version: "0.7.4"
+    sha256: "88fbae93d45e94eb7844858d60e4061cbb8d5c1255bacba45a2237b0fb3a8127"
+  - nom: wordcraft
+    version: "0.21.0"
+    sha256: "139cc656e75fb1a4c945dece297877d0c24c09138f58e58a0431965ff4b7b356"
 
 # VPN du poste : Tailscale vers le serveur Headscale de Full Clear. false par défaut (à activer avec l'équipe serveur).
 # Clé du dépôt pkgs.tailscale.com épinglée par son empreinte principale (relevée le 19 décembre 2026, identique pour

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Google Maps
+Comment=Ouvrir Google Maps dans Chrome
+Exec=xdg-open https://maps.google.com/
+Icon=/usr/share/fullclear/images/icone-google-maps.png
+Terminal=false
+Categories=Network;

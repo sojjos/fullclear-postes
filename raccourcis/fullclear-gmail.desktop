@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Gmail
+Comment=Ouvrir Gmail dans Chrome
+Exec=xdg-open https://mail.google.com/
+Icon=/usr/share/fullclear/images/icone-gmail.png
+Terminal=false
+Categories=Office;Network;Email;

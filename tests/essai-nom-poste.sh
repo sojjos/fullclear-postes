@@ -98,6 +98,16 @@ echo fc-autre01 | dans tee /etc/fullclear/nom-poste >/dev/null
 jouer > "$travail/r6.txt"
 grep -Eq 'changed=[1-9]' "$travail/r6.txt" && [ "$(nom)" = fc-autre01 ] && dans grep -q "^v1 fc-autre01 " /usr/share/fullclear/images/fond-ecran.empreinte \
   && ok "nom changé par l'administrateur : nom du PC et fond refaits" || ko "fond après changement de nom"
+# Nom d'inventaire piégé (nom automatique coupé) : ImageMagick lit « @fichier » et « % » ; le nom est filtré avant.
+python3 -I - "$travail/nom.yml" "$travail/fond.yml" <<'PY'
+import sys
+l = open(sys.argv[1]).read().split("    - ansible.builtin.include_role:")
+open(sys.argv[2], "w").write("    - ansible.builtin.include_role:".join(x for x in l if "nom-poste.yml" not in x))
+PY
+(cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/fond.yml" -e base_racine="$racine" \
+  -e base_nom_poste='Fc@/etc/passwd%w' 2>&1) > "$travail/r6b.txt"
+dans grep -q "^v1 fcetcpasswdw " /usr/share/fullclear/images/fond-ecran.empreinte && ! grep -q "root:x:0" "$travail/r6b.txt" \
+  && ok "nom piégé « Fc@/etc/passwd%w » filtré avant ImageMagick (écrit : fcetcpasswdw)" || ko "filtre du nom ($(dans cat /usr/share/fullclear/images/fond-ecran.empreinte))"
 jouer -e base_fond_nom_poste=false > "$travail/r7.txt"
 dans cmp -s /usr/share/fullclear/images/fond-ecran.png /usr/share/fullclear/images/fond-ecran-16x9.png && dans test ! -e /usr/share/fullclear/images/fond-ecran.empreinte \
   && ok "interrupteur coupé : fond officiel sans nom" || ko "interrupteur coupé"

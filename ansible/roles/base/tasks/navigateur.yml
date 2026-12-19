@@ -1,0 +1,150 @@
+---
+# Chrome seul (base_navigateur_chrome_seul, vrai par défaut, seulement si Chrome est installé) : Firefox retiré (snap et
+# deb) et bloqué par apt, Chrome navigateur par défaut (http, https, html) sous GNOME et XFCE.
+# Lecteur PDF par défaut (base_pdf_par_defaut, vrai par défaut) : PdfCraft (suite ArtCraft) s'il est installé, sinon le
+# lecteur du bureau (Papers ou Evince sous GNOME, Atril sous XFCE).
+# Bureautique par défaut (base_bureautique_par_defaut, vrai par défaut) : LibreOffice pour les formats Office et
+# OpenDocument (d'autres logiciels, comme WordCraft, GridCraft ou DeckCraft, les déclarent aussi).
+# Les défauts sont écrits dans /etc/xdg/mimeapps.list (et dans /etc/xdg/xdg-fullclear pour XFCE, lu en premier).
+- name: Repérer Chrome et les dossiers de réglages
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/share/applications/google-chrome.desktop
+    - /etc/xdg/xdg-fullclear
+  register: base_nav_reperes
+
+- name: Repérer LibreOffice
+  ansible.builtin.stat:
+    path: "/usr/share/applications/libreoffice-{{ item }}.desktop"
+  loop: [writer, calc, impress]
+  register: base_nav_libreoffice
+
+- name: Retenir ce qui est présent
+  ansible.builtin.set_fact:
+    base_nav_chrome_seul: "{{ (base_navigateur_chrome_seul | bool) and (base_chrome | bool) and base_nav_reperes.results[0].stat.exists }}"
+    base_nav_mimeapps: "{{ ['/etc/xdg/mimeapps.list'] + (['/etc/xdg/xdg-fullclear/mimeapps.list'] if base_nav_reperes.results[1].stat.exists else []) }}"
+
+- name: Chrome seul
+  when: base_nav_chrome_seul | bool
+  block:
+    - name: Repérer snap
+      ansible.builtin.stat:
+        path: /usr/bin/snap
+      register: base_nav_snap
+
+    - name: Retirer Firefox en snap
+      ansible.builtin.shell: |
+        set -o pipefail
+        if snap list firefox >/dev/null 2>&1; then snap remove --purge firefox >/dev/null && echo RETIRE; else echo ABSENT; fi
+      args:
+        executable: /bin/bash
+      register: base_nav_snap_firefox
+      changed_when: "'RETIRE' in base_nav_snap_firefox.stdout"
+      when: base_nav_snap.stat.exists
+
+    - name: Retirer Firefox en paquet (y compris le paquet de transition vers le snap)
+      ansible.builtin.apt:
+        name: [firefox, firefox-esr]
+        state: absent
+        purge: true
+
+    - name: Empêcher le retour de Firefox (apt ne l'installe plus, ni par mise à jour ni par dépendance)
+      ansible.builtin.copy:
+        dest: /etc/apt/preferences.d/fullclear-sans-firefox
+        content: |
+          # Écrit par Ansible (rôle base, navigateur.yml) : Chrome seul sur les postes Full Clear.
+          # Retiré si base_navigateur_chrome_seul vaut false.
+          Package: firefox firefox-esr firefox-locale-*
+          Pin: release *
+          Pin-Priority: -1
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Chrome pour x-www-browser et gnome-www-browser
+      ansible.builtin.shell: |
+        r=INCHANGE
+        for a in x-www-browser gnome-www-browser; do
+          update-alternatives --query "$a" >/dev/null 2>&1 || continue
+          if [ "$(readlink -f "/etc/alternatives/$a")" != "$(readlink -f /usr/bin/google-chrome-stable)" ]; then
+            update-alternatives --set "$a" /usr/bin/google-chrome-stable >/dev/null && r=MODIFIE
+          fi
+        done
+        echo "$r"
+      register: base_nav_alternatives
+      changed_when: "'MODIFIE' in base_nav_alternatives.stdout"
+
+    - name: Dossier des applications préférées XFCE
+      ansible.builtin.file:
+        path: /etc/xdg/xdg-fullclear/xfce4
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: base_nav_reperes.results[1].stat.exists
+
+    - name: Chrome navigateur par défaut sous XFCE (applications préférées)
+      ansible.builtin.copy:
+        dest: /etc/xdg/xdg-fullclear/xfce4/helpers.rc
+        content: |
+          # Écrit par Ansible (rôle base, navigateur.yml) : Chrome seul.
+          WebBrowser=google-chrome
+        owner: root
+        group: root
+        mode: "0644"
+      when: base_nav_reperes.results[1].stat.exists
+
+- name: Navigateur libre (base_navigateur_chrome_seul coupé)
+  when: not (base_nav_chrome_seul | bool)
+  block:
+    - name: Lever le blocage de Firefox
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/preferences.d/fullclear-sans-firefox
+        - /etc/xdg/xdg-fullclear/xfce4/helpers.rc
+
+- name: Choisir le lecteur PDF par défaut
+  ansible.builtin.shell: |
+    for d in ai.storyteller.pdfcraft.desktop org.gnome.Papers.desktop org.gnome.Evince.desktop atril.desktop; do
+      [ -f "/usr/share/applications/$d" ] && { echo "$d"; exit 0; }
+    done
+    echo AUCUN
+  register: base_nav_pdf
+  changed_when: false
+  when: base_pdf_par_defaut | bool
+
+- name: Écrire les applications par défaut (navigateur et PDF)
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    content: |
+      # Écrit par Ansible (rôle base, navigateur.yml) : applications par défaut des postes Full Clear.
+      # Un employé peut choisir autrement pour lui-même (~/.config/mimeapps.list).
+      [Default Applications]
+      {% if base_nav_chrome_seul | bool %}
+      {% for t in base_nav_types_web %}
+      {{ t }}=google-chrome.desktop
+      {% endfor %}
+      {% endif %}
+      {% if base_bureautique_par_defaut | bool %}
+      {% for r in base_nav_libreoffice.results if r.stat.exists %}
+      {% for t in base_nav_types_bureautique[r.item] %}
+      {{ t }}=libreoffice-{{ r.item }}.desktop
+      {% endfor %}
+      {% endfor %}
+      {% endif %}
+      {% if (base_pdf_par_defaut | bool) and (base_nav_pdf.stdout | default('AUCUN')) != 'AUCUN' %}
+      application/pdf={{ base_nav_pdf.stdout }}
+      {% endif %}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ base_nav_mimeapps }}"
+
+- name: Afficher les défauts retenus
+  ansible.builtin.debug:
+    msg: >-
+      Navigateur : {{ 'Chrome seul' if base_nav_chrome_seul | bool else 'libre' }} ;
+      PDF : {{ (base_nav_pdf.stdout | default('non imposé')) if base_pdf_par_defaut | bool else 'non imposé' }}

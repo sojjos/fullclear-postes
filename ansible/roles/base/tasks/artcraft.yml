@@ -1,4 +1,4 @@
-# Applications ArtCraft (PdfCraft, VectorCraft, LightCraft, DesignCraft) : .deb à la version épinglée dans
+# Applications ArtCraft (toute la suite stable, liste dans defaults/main.yml) : .deb à la version épinglée dans
 # defaults/main.yml, empreinte SHA256 vérifiée contre celle du dépôt (jamais contre la release de l'éditeur).
 # Pas de mise à jour automatique : un commit relu change la version, puis ansible-pull ou installer-poste.sh.
 # base_logiciels_artcraft: false retire tout d'un coup (paquets et script).

@@ -90,6 +90,9 @@
   ansible.builtin.include_tasks: artcraft.yml
   when: ansible_facts.architecture == 'x86_64'
 
+- name: Inclure Chrome seul et le lecteur PDF par défaut
+  ansible.builtin.include_tasks: navigateur.yml
+
 - name: Inclure l'écran de démarrage Full Clear (Plymouth)
   ansible.builtin.include_tasks: plymouth.yml
 

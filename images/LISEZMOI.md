@@ -15,6 +15,7 @@ machine qui génère seulement : python3, `rsvg-convert` (paquet `librsvg2-bin`)
 | `icone-odoo.png` | icône du raccourci Odoo : icône générique Full Clear (pas le logo d'Odoo) | 256 x 256 |
 | `icone-google-drive.png` | icône du raccourci Google Drive : icône générique Full Clear (pas le logo de Google) | 256 x 256 |
 | `icone-assistant-ia.png` | icône du raccourci Assistant IA Full Clear (bulle de dialogue) | 256 x 256 |
+| `icone-gmail.png`, `icone-agenda.png`, `icone-meet.png`, `icone-docs.png`, `icone-sheets.png`, `icone-google-maps.png` | icônes des raccourcis Google (enveloppe, calendrier, caméra, page, tableau, repère) : icônes génériques Full Clear, pas les logos de Google | 256 x 256 |
 
 Sur le poste, ils sont copiés dans `/usr/share/fullclear/images/` ; le fond au format de l'écran y est installé sous
 le nom `fond-ecran.png`, auquel pointent tous les réglages (`base_fond_ecran_format: auto` : format le plus proche de

@@ -66,6 +66,38 @@ tuile "$NAVY" "$t/assistant.png"
   -fill "$ROUGE" -draw "circle 372,472 372,514" -draw "circle 512,472 512,514" -draw "circle 652,472 652,514" \
   -resize 256x256 -strip "$sortie/icone-assistant-ia.png"
 
-for f in fond-ecran-16x9 fond-ecran-16x10 fond-ecran-3x2 logo-demarrage logo-connexion icone-odoo icone-google-drive icone-assistant-ia; do
+# Raccourcis web Google (icônes génériques Full Clear, pas les logos de Google).
+# Google Maps : repère de carte.
+tuile "$ROUGE" "$t/maps.png"
+"$IM" "$t/maps.png" -fill "$BLANC" -draw "circle 512,430 512,640" -draw "polygon 345,535 679,535 512,820" \
+  -fill "$ROUGE" -draw "circle 512,430 512,512" -resize 256x256 -strip "$sortie/icone-google-maps.png"
+# Gmail : enveloppe.
+tuile "$NAVY" "$t/gmail.png"
+"$IM" "$t/gmail.png" -fill "$BLANC" -draw "roundrectangle 212,302 812,722 40,40" \
+  -fill none -stroke "$NAVY" -strokewidth 44 -draw "polyline 232,330 512,540 792,330" \
+  -resize 256x256 -strip "$sortie/icone-gmail.png"
+# Agenda : page de calendrier.
+tuile "$ROUGE" "$t/agenda.png"
+"$IM" "$t/agenda.png" -fill "$BLANC" -draw "roundrectangle 232,282 792,782 50,50" \
+  -fill "$ROUGE" -draw "rectangle 232,392 792,432" -draw "roundrectangle 340,212 390,330 20,20" -draw "roundrectangle 634,212 684,330 20,20" \
+  -draw "rectangle 312,492 412,572" -draw "rectangle 462,492 562,572" -draw "rectangle 612,492 712,572" \
+  -draw "rectangle 312,622 412,702" -draw "rectangle 462,622 562,702" \
+  -resize 256x256 -strip "$sortie/icone-agenda.png"
+# Meet : caméra.
+tuile "$NAVY" "$t/meet.png"
+"$IM" "$t/meet.png" -fill "$BLANC" -draw "roundrectangle 202,332 642,692 60,60" -draw "polygon 672,512 822,382 822,642" \
+  -resize 256x256 -strip "$sortie/icone-meet.png"
+# Docs : page de texte.
+tuile "$NAVY" "$t/docs.png"
+"$IM" "$t/docs.png" -fill "$BLANC" -draw "roundrectangle 282,212 742,812 40,40" \
+  -fill "$NAVY" -draw "rectangle 362,352 662,392" -draw "rectangle 362,452 662,492" -draw "rectangle 362,552 662,592" -draw "rectangle 362,652 562,692" \
+  -resize 256x256 -strip "$sortie/icone-docs.png"
+# Sheets : tableau.
+tuile "$ROUGE" "$t/sheets.png"
+"$IM" "$t/sheets.png" -fill "$BLANC" -draw "roundrectangle 232,262 792,762 40,40" \
+  -fill "$ROUGE" -draw "rectangle 232,412 792,442" -draw "rectangle 232,582 792,612" -draw "rectangle 452,262 482,762" \
+  -resize 256x256 -strip "$sortie/icone-sheets.png"
+
+for f in fond-ecran-16x9 fond-ecran-16x10 fond-ecran-3x2 logo-demarrage logo-connexion icone-odoo icone-google-drive icone-assistant-ia icone-google-maps icone-gmail icone-agenda icone-meet icone-docs icone-sheets; do
   printf '%-22s %s\n' "$f.png" "$("$IM" identify -format '%wx%h' "$sortie/$f.png" 2>/dev/null || identify -format '%wx%h' "$sortie/$f.png")"
 done

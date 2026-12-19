@@ -34,6 +34,31 @@
   loop_control:
     label: "{{ item.dest }}"
 
+# /etc/lightdm/lightdm.conf est lu APRÈS lightdm.conf.d : sur Xubuntu 26.04, il contient greeter-hide-users=false
+# et greeter-show-manual-login=false, qui l'emporteraient sur 50-fullclear.conf. On écrit donc aussi nos valeurs
+# dans sa section [Seat:*] (créée si besoin ; une ligne existante active est remplacée, les commentaires restent).
+- name: Section [Seat:*] dans lightdm.conf
+  ansible.builtin.lineinfile:
+    path: /etc/lightdm/lightdm.conf
+    line: "[Seat:*]"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Saisie manuelle, liste masquée et pas d'invité dans lightdm.conf (l'emporte sur les autres fichiers)
+  ansible.builtin.lineinfile:
+    path: /etc/lightdm/lightdm.conf
+    regexp: '^\s*{{ item.cle }}\s*='
+    line: "{{ item.cle }}={{ item.valeur }}"
+    insertafter: '^\[Seat:\*\]'
+  loop:
+    - { cle: greeter-hide-users, valeur: "true" }
+    - { cle: greeter-show-manual-login, valeur: "true" }
+    - { cle: allow-guest, valeur: "false" }
+  loop_control:
+    label: "{{ item.cle }}={{ item.valeur }}"
+
 # lightdm --show-config écrit la configuration fusionnée sur la sortie d'erreur.
 - name: Vérifier que LightDM lit la saisie manuelle et la liste masquée
   ansible.builtin.command: lightdm --show-config
