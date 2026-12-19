@@ -1,0 +1,11 @@
+---
+- name: Vérifier la liste blanche des groupes de l'annuaire (format strict, aucun nom réservé)
+  ansible.builtin.assert:
+    that:
+      - base_ldap_groupes_autorises | length > 0
+      - base_ldap_groupes_autorises | reject('match', '^[a-z0-9._-]+\\Z') | list | length == 0
+      - base_ldap_groupes_autorises | intersect(base_sssd_noms_reserves) | list | length == 0
+    fail_msg: >-
+      base_ldap_groupes_autorises ({{ base_ldap_groupes_autorises | join(', ') }}) : chaque nom doit respecter
+      ^[a-z0-9._-]+$ et ne pas être un nom réservé (base_sssd_noms_reserves : sudo, admin, adm...).
+    quiet: true

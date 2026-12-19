@@ -1,0 +1,10 @@
+---
+# Ubuntu donne sudo complet au groupe « admin » (/etc/sudoers), qui n'existe pas en local : un groupe de ce nom venu
+# de l'annuaire donnerait root. TOUTES les lignes %admin sont neutralisées en un passage (replace, pas lineinfile qui
+# ne traite que la dernière) ; le fichier est vérifié par visudo -cf avant d'être remplacé (sudo et sudo-rs).
+- name: Neutraliser les règles %admin des sudoers
+  ansible.builtin.replace:
+    path: /etc/sudoers
+    regexp: '^([ \t]*%admin[ \t].*)$'
+    replace: '# \1   (retiré par Full Clear : un groupe « admin » de l annuaire donnerait root)'
+    validate: visudo -cf %s

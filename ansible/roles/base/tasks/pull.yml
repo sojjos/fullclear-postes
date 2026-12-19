@@ -80,7 +80,7 @@
         group: root
         mode: "0644"
         force: false
-      when: base_pull_commit_depart is match('^[0-9a-f]{40}$')
+      when: base_pull_commit_depart is match('^[0-9a-f]{40}\\Z')
 
     - name: Installer le script de passage automatique
       ansible.builtin.copy:

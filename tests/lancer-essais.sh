@@ -108,6 +108,9 @@ tests/essai-artcraft.sh
 etape "17b. Mise à jour automatique signée : timer, refus non signé ou mauvaise clé, commit signé appliqué, retour en arrière, batterie, verrou"
 tests/essai-pull.sh
 
+etape "17c. Sudoers : règles %admin neutralisées (sudo et sudo-rs), contrôle des groupes autorisés"
+tests/essai-sudoers.sh
+
 if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   etape "18. installer-poste.sh sur Ubuntu 24.04"
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-installateur.sh
