@@ -17,7 +17,9 @@ Corrections dans `autoinstall.yaml`, avec ou sans le mode hors ligne :
 
 - `apt: geoip: false` : pas de recherche du pays par internet (jusqu'à 10 s d'attente) ;
 - `apt: fallback: offline-install` : sans miroir, l'installation se fait depuis l'ISO seule, jamais un arrêt ;
-- plus de section `packages` : ce qui manque vient du pool local (mode hors ligne), sinon d'apt au premier démarrage.
+- plus de section `packages` : ce qui manque vient du pool local (mode hors ligne), sinon d'apt au premier démarrage ;
+- installation rapide (demande de Joska du 20/12/2026, après le Surface) : `updates: security` (le reste ensuite par
+  unattended-upgrades), `drivers` et `codecs` à false (postes Intel, rien à télécharger).
 
 ## Fabriquer l'ISO
 
@@ -29,10 +31,16 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
   bash outils/preparer-iso.sh
 ```
 
-- `HORS_LIGNE=oui` : pool local de paquets (`outils/preparer-paquets.sh` : Ansible, curl, git, Clevis, jose,
-  cryptsetup et toutes leurs dépendances, environ 170 paquets, 65 Mo, téléchargés par apt avec la signature de
-  l'archive Ubuntu vérifiée), installé pendant l'installation par `hors-ligne/preparer-cible.sh` avec apt limité à ce
-  pool. `HORS_LIGNE=non` (défaut) : l'ISO d'avant, sauf les corrections ci-dessus.
+- `HORS_LIGNE=oui` : **tout est sur l'ISO**. `outils/preparer-paquets.sh` met dans `/fullclear/paquets` (environ
+  2,5 Go, l'ISO Xubuntu passe d'environ 5,3 à 7,8 Go : prendre une clé de 16 Go) :
+  - tous les paquets apt du rôle base et toutes leurs dépendances (Ansible, Clevis, LibreOffice en français, SSSD,
+    ImageMagick, mises à jour automatiques...), de l'archive Ubuntu signée (vérifiée par apt) ;
+  - Google Chrome, du dépôt Google signé par la clé dont l'empreinte est épinglée dans le rôle ;
+  - RustDesk et les 18 applications ArtCraft (dont PdfCraft), refusés si leur SHA256 diffère de celui épinglé dans le
+    rôle (`defaults/main.yml`) ;
+  - la clé du dépôt Google (empreinte vérifiée).
+  `hors-ligne/preparer-cible.sh` copie ce pool sur le poste pendant l'installation. `HORS_LIGNE=non` (défaut) : l'ISO
+  d'avant, sauf les corrections ci-dessus. `POOL_COMPLET=non` : le petit pool d'avant (Ansible, Clevis seulement).
 - `FC_INSTALL_MDP` : mot de passe du compte d'installation **`install`** (administrateur, groupe `sudo`). Dans
   Coolify, Joska le saisit en valeur verrouillée. `preparer-iso.sh` en fait une empreinte SHA-512
   (`openssl passwd -6`, lu sur l'entrée standard, jamais en argument) et seule cette empreinte entre dans
@@ -45,25 +53,35 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
 ## Installer un PC sans câble
 
 1. Démarrer sur la clé, confirmer l'installation et l'effacement. Tout le reste est automatique.
-2. Au démarrage suivant, taper la phrase temporaire `fullclear-installation-temporaire` pour ouvrir le disque.
-3. Sans réseau, le **premier démarrage ne bloque rien** : si le serveur Tang ne répond pas dans les 20 secondes, il se
-   reporte seul et l'écran de connexion (LightDM) arrive.
-4. Se connecter avec le compte **`install`**. Choisir le Wi-Fi avec l'**icône réseau** (nm-applet) : la connexion est
-   enregistrée pour tout le système (règle polkit `50-fullclear-wifi-connexion.rules`). Autres moyens : câble, ou
-   console 6 (Ctrl+Alt+F6, menu texte `fullclear-wifi`), ou `sudo fullclear-wifi`.
-5. Dès que le réseau est là, le service **`fullclear-finalisation`** installe tout seul ce que le rôle base définit
-   (réglages, Chrome, applications, bureautique, mises à jour, mise à jour automatique signée), avec la configuration
-   embarquée dans l'ISO, puis fait un premier passage de `fullclear-ansible-pull` (branche `main`).
-6. Plus tard, **câble branché**, au redémarrage : le premier démarrage habituel (écran texte) demande la clé de
-   secours, lie le disque à Tang, retire la phrase temporaire et configure l'annuaire. Tant que ce n'est pas fait,
-   le disque garde la phrase temporaire publique.
+2. Rien à taper au démarrage : le disque n'est plus chiffré (décision de Joska du 20/12/2026).
+3. **Premier démarrage, sans réseau** (écran texte, avant l'écran de connexion) : le rôle base complet s'applique
+   depuis le pool de la clé (`installer-poste.sh --paquets-locaux`, apt limité au pool, Chrome, RustDesk et ArtCraft
+   lus en `file://` avec les mêmes empreintes) : réglages, Chrome seul, LibreOffice, ArtCraft, RustDesk, mises à
+   jour automatiques. Environ 10 minutes, une seule fois ; le pool est ensuite effacé du poste.
+4. Puis, si l'annuaire ne répond pas dans les 20 secondes, la suite (annuaire, RustDesk) se reporte seule et
+   l'écran de connexion (LightDM ou GDM) arrive.
+5. Se connecter avec le compte **`install`**. Choisir le Wi-Fi avec l'**icône réseau** (nm-applet). Le Wi-Fi est
+   rendu disponible pour **tout le système** dès qu'il se connecte (script `90-fullclear-wifi-systeme` de
+   NetworkManager : plus de restriction de compte, mot de passe gardé par le système), donc actif dès l'écran de
+   connexion pour la première connexion d'un employé. Seul le Wi-Fi d'un administrateur du poste (groupe `sudo`,
+   par exemple `install`) est rendu système : celui d'un employé de l'annuaire reste à lui. Limite connue : pendant la
+   commande qui l'enregistre (une fraction de seconde), le mot de passe du Wi-Fi est visible dans la liste des
+   processus par tout compte connecté au poste, y compris un compte de l'annuaire ; il n'est jamais écrit dans un
+   journal. Autres moyens : câble, console 6 (Ctrl+Alt+F6, menu texte
+   `fullclear-wifi`), ou `sudo fullclear-wifi`.
+6. Au premier réseau, **`fullclear-finalisation`** ne fait plus que le premier passage de la mise à jour signée et
+   le VPN (quelques secondes) : les logiciels sont déjà là.
+7. **Avec le réseau**, au démarrage suivant : le premier démarrage demande le mot de passe de liaison de
+   l'annuaire et RustDesk (facultatif, Entrée pour passer). Pas de clé SSH ni de compte `fcadmin` demandés :
+   `install` est l'administrateur. Puis l'écran de connexion arrive, sans redémarrage.
 
 ## La finalisation (`fullclear-finalisation`)
 
 Service root en arrière-plan, activé à l'installation. Réseau prêt = une route par défaut et `github.com` joignable
 en HTTPS. Étapes, chacune notée dans `/var/lib/fullclear/finalisation/<étape>.ok` (reprise après une coupure) :
 
-1. **installation** : `installer-poste.sh --sans-serveur --secrets-fichier` (aucune question, aucun secret) ;
+1. **installation** : déjà faite en local au premier démarrage (sinon `installer-poste.sh --sans-serveur
+   --secrets-fichier`, aucune question, aucun secret) ;
 2. **mise-a-jour** : `fullclear-ansible-pull` ; après 3 échecs, laissé au timer (toutes les 4 h) ;
 3. **vpn** : inscription si l'interrupteur `base_vpn_actif` est vrai.
 
@@ -76,11 +94,11 @@ sudo fullclear-finalisation une-fois              # une tentative tout de suite
 
 ## Ce qu'il faut savoir
 
-- **Sans câble au démarrage, le disque demande une phrase** (la phrase temporaire tant que le premier démarrage
-  avec câble n'est pas fait, puis la clé de secours). Tang n'est joignable que par le câble dans l'initramfs (pas de
-  Wi-Fi à cette étape). Politique inchangée : le choix « TPM + Tang » reste une décision de la direction.
+- **Plus de chiffrement du disque** (décision de Joska du 20/12/2026, après avertissement) : rien à taper au
+  démarrage, câble ou pas. Un disque sorti d'un PC volé se lit sans mot de passe. Les postes déjà chiffrés par une
+  ancienne clé gardent l'ancien chemin (interrupteur `base_chiffrement_disque`, voir README).
 - **La première connexion d'un employé exige le réseau et l'annuaire configuré** (premier démarrage avec câble et
-  mot de passe de liaison) : SSSD n'a encore aucun cache pour lui. Ensuite, 7 jours hors ligne.
+  mot de passe de liaison) : SSSD n'a encore aucun cache pour lui. Ensuite, 30 jours hors ligne.
 - **Le compte `install` marche hors ligne** (compte local). Il est administrateur (`sudo`) : c'est le compte de mise
   en route. La finalisation ne crée pas de compte `fcadmin` sans mot de passe.
 

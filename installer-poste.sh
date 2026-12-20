@@ -18,6 +18,7 @@
 #   --sha256 EMPREINTE    empreinte SHA256 attendue de l'archive
 #   --forcer              accepte une version d'Ubuntu non prévue
 #   --secrets-fichier F   sans question (finalisation d'un poste installé hors ligne) : secrets lus dans F (root, 0600)
+#   --paquets-locaux DIR  sans réseau : apt limité au pool local DIR (ISO hors ligne), Chrome, RustDesk, ArtCraft lus dedans
 #   --aide                affiche cette aide
 #
 # Ce que fait le script : vérifie Ubuntu, installe Ansible (apt), télécharge une version FIXE de la
@@ -45,7 +46,7 @@ LDAP_PORT=636
 JOURNAL="/var/log/fullclear-installation.log"
 
 sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; bureautique=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
-archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""; secrets_fichier=""; admin_opts=()
+archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""; secrets_fichier=""; admin_opts=(); paquets_locaux=""; apt_local=""
 
 dire()   { printf '\n== %s\n' "$*"; }
 info()   { printf '   %s\n' "$*"; }
@@ -62,7 +63,7 @@ echec_inattendu() {
 }
 set -E
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
-aide()   { sed -n '2,26p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+aide()   { sed -n '2,27p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -81,6 +82,7 @@ while [ $# -gt 0 ]; do
     --sha256) archive_sha="${2:?}"; shift ;;
     --forcer) forcer=1 ;;
     --secrets-fichier) secrets_fichier="${2:?}"; shift ;;
+    --paquets-locaux) paquets_locaux="${2:?}"; shift ;;
     --aide|-h) aide; exit 0 ;;
     *) arreter "option inconnue : $1 (voir --aide)" ;;
   esac
@@ -142,6 +144,19 @@ case "$os_cle" in
 esac
 
 dire "2. Ansible et outils (apt)"
+if [ -n "$paquets_locaux" ]; then
+  # Pool local de l'ISO hors ligne : apt ne voit QUE ce dossier (aucune source réseau, aucune attente), pour ce script
+  # et pour Ansible (APT_CONFIG est lu par apt-get et par le module apt). Les sources du poste ne changent pas.
+  [ -s "$paquets_locaux/Packages" ] || arreter "--paquets-locaux : $paquets_locaux/Packages absent"
+  paquets_locaux="$(readlink -f "$paquets_locaux")"
+  apt_local="$(mktemp -d /run/fullclear-apt.XXXXXX)"
+  mkdir -p "$apt_local/listes/partial" "$apt_local/aucune"
+  printf 'deb [trusted=yes] file:%s ./\n' "$paquets_locaux" > "$apt_local/sources.list"
+  printf 'Dir::Etc::SourceList "%s/sources.list";\nDir::Etc::SourceParts "%s/aucune";\nDir::State::Lists "%s/listes";\nAPT::Get::List-Cleanup "false";\nAcquire::Languages "none";\n' \
+    "$apt_local" "$apt_local" "$apt_local" > "$apt_local/apt.conf"
+  export APT_CONFIG="$apt_local/apt.conf"
+  info "Paquets depuis le pool local $paquets_locaux (sans réseau)."
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq </dev/null
 apt-get install -y -qq ansible-core curl ca-certificates openssl </dev/null >/dev/null
@@ -151,7 +166,7 @@ info "$(ansible --version | head -1)"
 
 dire "3. Configuration Full Clear"
 travail="$(mktemp -d /run/fullclear-installation.XXXXXX)"
-trap 'rm -rf "$travail"' EXIT
+trap 'rm -rf "$travail" ${apt_local:+"$apt_local"}' EXIT
 source_locale=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/ansible/poste-local.yml" ]; then
   source_locale="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -257,12 +272,19 @@ else
   [ -f "$coffre" ] || arreter "coffre introuvable : $coffre"
   info "Secrets lus dans le coffre $coffre (le mot de passe du coffre sera demandé)."
 fi
-if [ -z "$secrets_fichier" ] && ! getent passwd "$ADMIN" >/dev/null; then
+if [ -z "$secrets_fichier" ] && ! getent passwd "$ADMIN" >/dev/null && [ -e /etc/fullclear/hors-ligne ]; then
+  # Poste de l'ISO hors ligne : le compte d'installation « install » est l'administrateur, pas de question fcadmin.
+  admin_opts=(-e base_admin_local=false)
+  info "Compte $ADMIN absent (poste de l'ISO hors ligne, compte install) : pas de compte $ADMIN créé."
+elif [ -z "$secrets_fichier" ] && ! getent passwd "$ADMIN" >/dev/null; then
   info "Le compte $ADMIN n'existe pas : il va être créé (groupe sudo)."
   admin_hache="$(lire_mot_de_passe_nouveau "Mot de passe du compte $ADMIN" | openssl passwd -6 -stdin)"
 fi
 [ -n "$secrets_fichier" ] || cle_ssh="$CLE_SSH_ADMIN"
-if [ -z "$secrets_fichier" ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
+if [ -z "$secrets_fichier" ] && [ -e /etc/fullclear/hors-ligne ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
+  # Poste de l'ISO hors ligne : pas de question (installation la plus courte) ; clé ajoutée plus tard si besoin.
+  cle_ssh=""
+elif [ -z "$secrets_fichier" ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
   cle_ssh="$(lire "Clé SSH publique de l'administrateur (ssh-ed25519 ... ; vide = aucune) : ")"
   [ -z "$cle_ssh" ] || printf '%s' "$cle_ssh" | grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) [A-Za-z0-9+/=]+' \
     || arreter "ce n'est pas une clé SSH publique"
@@ -286,7 +308,7 @@ dire "7. Application du rôle « base » sur ce PC"
 touch "$JOURNAL" && chmod 600 "$JOURNAL"
 chiffrement_opts=()
 if [ "$chiffrement" = true ]; then
-  chiffrement_opts=(-e base_chiffrement=true -e base_chiffrement_initramfs=true
+  chiffrement_opts=(-e base_chiffrement=true -e base_chiffrement_disque=true -e base_chiffrement_initramfs=true
     -e "{\"base_tang_serveurs\": [{\"url\": \"$tang_url\", \"thp\": \"$tang_thp\"}]}")
 fi
 coffre_opts=()
@@ -300,7 +322,7 @@ trap - ERR
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
     -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_logiciels_bureautique=$bureautique" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
-    "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
+    "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" ${paquets_locaux:+-e "base_paquets_locaux=$paquets_locaux"} ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
@@ -317,7 +339,7 @@ info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages du bu
 info "           mises à jour de sécurité automatiques, agent RustDesk, compte $ADMIN."
 if [ "$artcraft" = true ]; then info "Appliqué : Google Chrome, applications ArtCraft aux versions épinglées (journal /var/log/fullclear-logiciels.log)."
 else info "Appliqué : Google Chrome. SAUTÉ    : applications ArtCraft (--sans-artcraft)."; fi
-[ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 7 jours." \
+[ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 30 jours." \
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."
 [ "$rustdesk_reglages" = true ] || info "SAUTÉ    : réglages RustDesk (serveur et mot de passe). Relancer avec la chaîne de configuration."
 [ -n "$cle_ssh" ] || info "SAUTÉ    : clé SSH de l'administrateur."

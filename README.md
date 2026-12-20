@@ -6,7 +6,8 @@ sans droits d'administration. Le serveur (annuaire, RustDesk, Tang) est prépar�
 
 Deux chemins :
 - **PC déjà installé** : une commande dans le terminal (section suivante). Pas de chiffrement du disque.
-- **PC neuf ou réinstallé** : clé USB d'installation automatique, disque chiffré (sections « Préparer la clé USB » et suivantes).
+- **PC neuf ou réinstallé** : clé USB d'installation automatique, disque NON chiffré depuis la décision de Joska du
+  20/12/2026 (rien à taper au démarrage ; voir « Chiffrement du disque »).
 
 ## PC déjà installé : une commande
 
@@ -62,11 +63,11 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 
 | Chemin | Rôle |
 |---|---|
-| `autoinstall.yaml` | installation automatique (Ubuntu et Xubuntu), sans secret : disque chiffré (LUKS sous LVM, phrase temporaire publique), compte d'administration demandé par l'installateur, mises à jour, copie de ce dossier et service du premier démarrage |
-| `premier-demarrage/` | service et script du premier démarrage : demande les secrets au clavier, lie le disque à Tang, configure le poste |
+| `autoinstall.yaml` | installation automatique (Ubuntu et Xubuntu), sans secret : disque entier en LVM, sans chiffrement, compte d'administration demandé par l'installateur, mises à jour, copie de ce dossier et service du premier démarrage |
+| `premier-demarrage/` | service et script du premier démarrage : demande les secrets au clavier (liaison de l'annuaire, RustDesk), configure le poste ; ancien chemin clé de secours et Tang pour un disque déjà chiffré |
 | `installer-poste.sh` | une commande pour configurer un PC déjà installé (voir plus haut) |
 | `hors-ligne/`, `outils/preparer-paquets.sh` | ISO qui s'installe sans réseau (`HORS_LIGNE=oui`) : pool local de paquets, premier démarrage sans réseau, Wi-Fi depuis l'écran de connexion, finalisation au premier réseau (voir `docs/installation-hors-ligne.md`) |
-| `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 7 jours, accès aux groupes `employes` et `administrateurs` |
+| `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 30 jours, accès aux groupes `employes` et `administrateurs` |
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
@@ -106,9 +107,8 @@ monter (`xorriso`, démarrage UEFI et BIOS conservé) `autoinstall.yaml` et ce d
 locaux) avec l'empreinte Tang. Il refuse si une signature manque, si `TANG_THP` manque, ou si le contenu ressemble à un
 secret (clé privée, valeur de secret dans les variables). `CACHE_ISO` garde les ISO officielles d'un mois à l'autre.
 
-**Aucun secret dans l'ISO.** Le compte d'administration est demandé par l'installateur. Le disque est chiffré avec
-une phrase temporaire **publique** (`fullclear-installation-temporaire`) : ce n'est pas un secret, elle ne protège
-qu'un système neuf et elle est supprimée au premier démarrage. Les secrets (clé de secours du disque, compte de
+**Aucun secret dans l'ISO.** Le compte d'administration est demandé par l'installateur (ou donné à la fabrication par
+`FC_INSTALL_MDP`, empreinte seulement). Le disque n'est plus chiffré (décision du 20/12/2026). Les secrets (compte de
 liaison, RustDesk, clé SSH) sont tapés au premier démarrage.
 
 Écrire l'ISO sur une clé (repérer la clé avec `lsblk`) :
@@ -121,15 +121,16 @@ Sans câble réseau (Surface Laptop Go, Wi-Fi seulement) : utiliser l'ISO fabriq
 `docs/installation-hors-ligne.md` (installation et premier démarrage sans réseau, finalisation seule au premier réseau).
 Avec l'ISO habituelle :
 
-1. **Câble réseau branché** (obligatoire : mises à jour, Tang, logiciels).
+1. **Réseau branché** (mises à jour, annuaire, logiciels).
 2. Démarrer sur la clé, confirmer l'installation automatique et l'effacement.
 3. L'installateur demande le compte d'administration : taper `fcadmin` et son mot de passe.
-   Le reste est automatique (langue, clavier, disque chiffré, toutes les mises à jour). Le PC redémarre.
-4. Au démarrage, taper une fois la phrase temporaire `fullclear-installation-temporaire` pour ouvrir le disque.
-5. **Premier démarrage** (écran texte, avant l'écran de connexion) : taper la clé de secours du disque (deux fois),
-   le mot de passe du compte de liaison si l'annuaire répond, la configuration RustDesk, la clé SSH de l'administrateur.
-   Le poste lie le disque à Tang, supprime la phrase temporaire, configure l'annuaire, les réglages, Chrome et les
-   applications, puis redémarre. Désormais le disque s'ouvre seul (Tang). « plus-tard » reporte au démarrage suivant.
+   Le reste est automatique (langue, clavier, disque, correctifs de sécurité). Le PC redémarre ; rien à taper au
+   démarrage (disque non chiffré).
+4. **Premier démarrage** (écran texte, avant l'écran de connexion) : le mot de passe du compte de liaison si
+   l'annuaire répond, la configuration RustDesk (Entrée pour passer), la clé SSH de l'administrateur. Le poste
+   configure l'annuaire, les réglages, Chrome et les applications, puis l'écran de connexion arrive (pas de
+   redémarrage). « plus-tard » reporte au démarrage suivant.
+   Un poste installé par une ancienne clé (disque chiffré) garde l'ancien chemin : clé de secours, Tang, redémarrage.
 
 ## Ordre des étapes
 
@@ -154,7 +155,7 @@ Avec l'ISO habituelle :
    **Attendre 5 minutes après la création d'un compte ou son ajout à un groupe** : un compte neuf a mis jusqu'à 303 s
    à devenir visible dans l'annuaire LDAP (relevé par l'équipe serveur). Avant, le poste répond « utilisateur inconnu »
    ou refuse l'accès. Contrôle sur le poste : `bash outils/tester-compte.sh prenom.nom@fullclear.be`.
-   Ensuite il peut se connecter hors ligne pendant 7 jours après sa dernière connexion en ligne réussie.
+   Ensuite il peut se connecter hors ligne pendant 30 jours après sa dernière connexion en ligne réussie.
 7. **Mots de passe** : ils se changent dans authentik, pas sur le poste.
 8. **Installer un logiciel** sur un poste, un groupe ou tous :
    `ansible-playbook logiciel.yml --ask-become-pass -e cible=bureau -e '{"paquets": ["vlc"]}'`
@@ -482,6 +483,21 @@ Non essayé : un vrai écran LightDM (saisie au clavier), l'affichage réel du f
 fond Full Clear mais l'écran capturé reste noir), RustDesk sur un vrai X11.
 
 ## Chiffrement du disque
+
+**Coupé depuis la décision de Joska du 20/12/2026** (écrite, après avertissement sur le risque) : plus de LUKS, de
+phrase temporaire, de clé de secours ni de Tang sur les nouveaux postes ; rien à taper au démarrage, seule la connexion
+au compte protège le poste. Conséquence : un disque sorti d'un PC volé se lit sans mot de passe (documents locaux,
+cache des identifiants SSSD, réglages). Le code reste, derrière l'interrupteur `base_chiffrement_disque` (false par
+défaut), pour les postes déjà chiffrés par une ancienne clé USB (`installer-poste.sh --chiffrement` le met à true) ;
+ses essais tournent toujours (`essai-chiffrement.sh`, `essai-premier-demarrage-chiffre.sh`). La suite de cette
+section décrit ce chemin.
+
+Ce qu'un PC volé livre aussi, sans chiffrement : le mot de passe du compte de liaison de l'annuaire (en clair dans
+`/etc/sssd/conf.d/90-liaison.conf`), le mot de passe permanent RustDesk, les mots de passe Wi-Fi enregistrés et le
+cache SSSD des employés (30 jours). Conseils :
+- compte de liaison en lecture seule et limité aux comptes des postes ; le changer à chaque PC perdu ou volé (puis
+  relancer `installer-poste.sh` sur les autres postes) ; changer aussi le mot de passe RustDesk ;
+- mot de passe UEFI sur chaque poste, démarrage sur USB verrouillé, Secure Boot actif.
 
 Décision de la direction : **tout sur le VPS, Tang compris**. Le disque est chiffré par LUKS (posé par l'installateur) et
 déverrouillé au démarrage par le serveur Tang du VPS, en HTTPS. Une clé de secours du coffre ouvre le disque si Tang

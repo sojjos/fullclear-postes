@@ -282,11 +282,11 @@ if connexion "$A" Essai-Alice-1; then ok "connexion hors ligne d'alice"; else ko
 if connexion "$A" mauvais; then ko "mauvais mot de passe refusé hors ligne"; else ok "mauvais mot de passe refusé hors ligne"; fi
 etat="$(sssctl domain-status fullclear -o 2>/dev/null | tr -d '\n')"; echo "        état SSSD : $etat"
 
-echo "Hors ligne après 8 jours sans connexion en ligne : refus attendu"
+echo "Hors ligne après 31 jours sans connexion en ligne : refus attendu"
 systemctl stop sssd
 cache="$(ls /var/lib/sss/db/cache_fullclear.ldb)"
 dn="$(ldbsearch -H "$cache" 2>/dev/null "(name=$A@fullclear)" dn | sed -n 's/^dn: //p' | head -1)"
-il_y_a_8_jours=$(( $(date +%s) - 8 * 86400 ))
+il_y_a_8_jours=$(( $(date +%s) - 31 * 86400 ))
 ldbmodify -H "$cache" >/dev/null 2>&1 <<LDIF
 dn: $dn
 changetype: modify
@@ -297,11 +297,11 @@ replace: lastOnlineAuthWithCurrentToken
 lastOnlineAuthWithCurrentToken: $il_y_a_8_jours
 LDIF
 systemctl reset-failed sssd; systemctl start sssd; sleep 2
-if connexion "$A" Essai-Alice-1; then ko "connexion hors ligne refusée après 8 jours"; else ok "connexion hors ligne refusée après 8 jours"; fi
+if connexion "$A" Essai-Alice-1; then ko "connexion hors ligne refusée après 31 jours"; else ok "connexion hors ligne refusée après 31 jours"; fi
 
-echo "Hors ligne après 6 jours : connexion encore possible"
+echo "Hors ligne après 29 jours : connexion encore possible"
 systemctl stop sssd
-il_y_a_6_jours=$(( $(date +%s) - 6 * 86400 ))
+il_y_a_6_jours=$(( $(date +%s) - 29 * 86400 ))
 ldbmodify -H "$cache" >/dev/null 2>&1 <<LDIF
 dn: $dn
 changetype: modify
@@ -312,7 +312,7 @@ replace: lastOnlineAuthWithCurrentToken
 lastOnlineAuthWithCurrentToken: $il_y_a_6_jours
 LDIF
 systemctl reset-failed sssd; systemctl start sssd; sleep 2
-if connexion "$A" Essai-Alice-1; then ok "connexion hors ligne acceptée à 6 jours"; else ko "connexion hors ligne acceptée à 6 jours"; fi
+if connexion "$A" Essai-Alice-1; then ok "connexion hors ligne acceptée à 29 jours"; else ko "connexion hors ligne acceptée à 29 jours"; fi
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai LDAP : tous les contrôles sont passés."; else echo "Essai LDAP : $echecs contrôle(s) en échec."; fi

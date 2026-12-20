@@ -1,0 +1,41 @@
+#!/bin/sh
+# Full Clear (poste de l'ISO hors ligne) : script « dispatcher » de NetworkManager, lancé en root à chaque connexion.
+# Un Wi-Fi choisi dans une session (icône réseau) peut être enregistré pour ce seul compte, avec son mot de passe
+# gardé par le trousseau du compte : il n'existe alors plus à l'écran de connexion, et un employé de l'annuaire ne peut
+# pas faire sa première connexion (vu sur le Surface). Ce script rend chaque Wi-Fi connecté disponible pour tout le
+# système : plus de restriction de compte, mot de passe gardé par le système (psk-flags 0). Rien n'est fait pour une
+# connexion déjà système.
+# Variables pour les essais : FC_NMCLI (défaut nmcli).
+NMCLI="${FC_NMCLI:-nmcli}"
+[ "$2" = up ] || exit 0
+uuid="${CONNECTION_UUID:-}"
+[ -n "$uuid" ] || exit 0
+champ() { "$NMCLI" -g "$1" connection show "$uuid" 2>/dev/null; }
+[ "$(champ connection.type)" = 802-11-wireless ] || exit 0
+permissions="$(champ connection.permissions)"
+# Seulement le Wi-Fi d'un ADMINISTRATEUR du poste (groupe sudo, par exemple le compte install) : le Wi-Fi d'un autre
+# compte (employé de l'annuaire) reste à lui, sinon ses réglages (DNS, proxy, faux point d'accès) deviendraient ceux
+# de tout le poste. Une connexion déjà système (permissions vides) n'est pas touchée non plus.
+compte="$(printf '%s' "$permissions" | sed -n 's/^user\\\{0,1\}:\([a-z_][a-z0-9_.-]*\)$/\1/p')"
+[ -n "$compte" ] || exit 0
+id -nG "$compte" 2>/dev/null | tr ' ' '\n' | grep -qx sudo || exit 0
+drapeaux="$(champ 802-11-wireless-security.psk-flags | cut -c1)"
+cle="$(champ 802-11-wireless-security.key-mgmt)"
+# Mot de passe : demandé par NetworkManager au trousseau de la session (encore ouverte au moment de la connexion).
+# Sur Ubuntu, les connexions sont enregistrées par netplan : on passe donc par nmcli, qui écrit au bon endroit.
+# Limite connue : pendant la commande nmcli (une fraction de seconde), le mot de passe du Wi-Fi est visible dans la
+# liste des processus par tout compte connecté au poste, y compris un compte de l'annuaire (pas de hidepid) ; il n'est
+# jamais écrit dans un journal.
+psk="$("$NMCLI" --escape no -s -g 802-11-wireless-security.psk connection show "$uuid" 2>/dev/null)"
+if [ -n "$cle" ] && [ -n "$psk" ]; then
+  "$NMCLI" connection modify "$uuid" connection.permissions "" 802-11-wireless-security.psk-flags 0 \
+    802-11-wireless-security.psk "$psk" >/dev/null 2>&1 && etat="avec mot de passe" || etat="ÉCHEC"
+elif [ -n "$cle" ]; then
+  "$NMCLI" connection modify "$uuid" connection.permissions "" >/dev/null 2>&1 \
+    && etat="SANS mot de passe (trousseau du compte illisible)" || etat="ÉCHEC"
+else
+  "$NMCLI" connection modify "$uuid" connection.permissions "" >/dev/null 2>&1 && etat="réseau ouvert" || etat="ÉCHEC"
+fi
+unset psk
+logger -t fullclear-wifi "Wi-Fi $uuid rendu disponible pour tout le système : $etat"
+exit 0

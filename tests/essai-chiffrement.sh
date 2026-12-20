@@ -55,6 +55,7 @@ echo "  volume $dev"
 
 cat > /tmp/coffre-chiffrement-$$.yml <<YML
 base_chiffrement: true
+base_chiffrement_disque: true
 base_chiffrement_initramfs: false
 base_luks_peripherique: "$dev"
 base_luks_phrase_installation: "$PHRASE"

@@ -4,18 +4,17 @@
 #
 # AUCUN SECRET dans ce fichier ni dans l'ISO :
 #  - le compte d'administration (nom, mot de passe) est demandé par l'installateur (interactive-sections) ;
-#  - le disque est chiffré (LUKS sous LVM) avec une phrase TEMPORAIRE PUBLIQUE, connue de tous et donc pas un
-#    secret : au premier démarrage, le service fullclear-premier-demarrage demande la clé de secours, lie le disque
-#    au serveur Tang puis supprime cette phrase. Tant que ce premier démarrage n'est pas fait, le disque ne contient
-#    qu'un système neuf ;
-#  - mot de passe de liaison de l'annuaire, RustDesk, clé SSH : demandés au premier démarrage.
+#  - disque NON chiffré (décision de Joska du 20/12/2026 : rien à taper au démarrage, seule la connexion au compte
+#    protège le poste) ;
+#  - mot de passe de liaison de l'annuaire, RustDesk : demandés au premier démarrage.
 #
 # L'installateur demande une confirmation avant d'effacer le disque (pas de mot « autoinstall » au démarrage) :
 # une clé qui efface sans demander peut détruire n'importe quel PC sur lequel on la branche.
 autoinstall:
   version: 1
 
-  # Écran de l'installateur pour le compte d'administration : saisir « fcadmin » et son mot de passe.
+  # Écran de l'installateur pour le compte d'administration : saisir « fcadmin » et son mot de passe. Avec
+  # FC_INSTALL_MDP (ISO hors ligne), preparer-iso.sh remplace cette section par le compte « install » déjà rempli.
   interactive-sections:
     - identity
 
@@ -29,11 +28,11 @@ autoinstall:
     install-server: true
     allow-pw: false
 
-  # Disque entier chiffré : LUKS sous LVM. Phrase temporaire publique, remplacée au premier démarrage.
+  # Disque entier, LVM, SANS chiffrement (décision de Joska du 20/12/2026). L'ancien chiffrement (LUKS, phrase
+  # temporaire publique, puis Tang) reste possible côté rôle derrière base_chiffrement_disque, mais plus ici.
   storage:
     layout:
       name: lvm
-      password: "fullclear-installation-temporaire"
       # Le plus grand disque branché, HORS clé d'installation (jamais choisie par « size ») : SSD, NVMe ou eMMC
       # /dev/mmcblk0 du Surface Laptop Go. ATTENTION : un disque ou une clé USB externe plus grand serait effacé.
       # Pendant l'installation, ne brancher aucun autre disque ni clé que la clé d'installation (et l'adaptateur
@@ -48,13 +47,14 @@ autoinstall:
     geoip: false
     fallback: offline-install
 
-  # Toutes les mises à jour pendant l'installation si le réseau est là (subiquity les saute sans réseau) ;
-  # ensuite, unattended-upgrades (sécurité et Chrome).
-  updates: all
+  # Installation rapide : correctifs de sécurité seulement pendant l'installation (si le réseau est là ; subiquity les
+  # saute sans réseau), le reste ensuite par unattended-upgrades. Pas de pilotes propriétaires ni de codecs
+  # téléchargés (postes Intel, dont le Surface Laptop Go) : sur le Surface, la phase de mises à jour était très longue.
+  updates: security
   drivers:
-    install: true
+    install: false
   codecs:
-    install: true
+    install: false
 
   # Pas de section « packages » : ansible-core et curl ne sont pas dans l'ISO officielle, et sans réseau leur
   # téléchargement bloquait l'installation. openssh-server (section ssh) est dans l'ISO. Ansible, curl, git et Clevis

@@ -127,7 +127,7 @@ installer "$LIAISON\n\n$CLE\n" "" 4 || true
 grep -q "répond : SSSD sera configuré" "$travail/sortie-4.txt" && ok "serveur détecté" || ko "serveur détecté"
 grep -q "ATTENTION : commit installé inconnu" "$travail/sortie-4.txt" && ok "archive sans identifiant de commit : avertissement affiché" || ko "avertissement commit inconnu"
 if grep -q "failed=0" <(bilan 4); then ok "SSSD ajouté ($(bilan 4))"; else ko "SSSD ajouté"; tail -30 "$travail/sortie-4.txt"; fi
-dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai LDAP : connexion, groupes, hors ligne 7 jours" || { ko "essai LDAP"; grep ÉCHEC "$travail/ldap.txt" || tail -15 "$travail/ldap.txt"; }
+dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai LDAP : connexion, groupes, hors ligne 30 jours" || { ko "essai LDAP"; grep ÉCHEC "$travail/ldap.txt" || tail -15 "$travail/ldap.txt"; }
 dans env BUREAU="$bureau" bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
 n_fond="$(grep -cE '^  OK +(fond Full Clear installé|GNOME : fond du bureau = fond Full Clear|GNOME : écran verrouillé = fond Full Clear|GDM : fond de l.écran de connexion = fond Full Clear|XFCE : fond = fond Full Clear|LightDM : fond du greeter = fond Full Clear)' "$travail/verif-2.txt" || true)"
 attendu=4; [ "$bureau" = xfce ] && attendu=3

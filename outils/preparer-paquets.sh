@@ -3,19 +3,32 @@
 #
 # Usage (en root, dans un conteneur ubuntu:26.04, réseau ouvert) :
 #   bash outils/preparer-paquets.sh <dossier de sortie vide>
-# Sortie : les .deb, un index Packages (apt-ftparchive) et LISTE (les paquets à installer, un par ligne).
+# Variable : POOL_COMPLET=non pour le seul pool minimal (Ansible, curl, git, Clevis : ancienne ISO hors ligne).
 #
-# Les paquets viennent de l'archive Ubuntu par apt, qui vérifie la signature de l'archive et l'empreinte de chaque
-# .deb. On télécharge la liste ET toutes ses dépendances, comme si rien n'était installé : le pool suffit à lui seul,
-# quelle que soit la version des paquets déjà présents dans l'ISO officielle.
-# Ces paquets sont installés pendant l'installation, sans réseau, par hors-ligne/preparer-cible.sh.
+# Sortie :
+#   *.deb, Packages, LISTE   dépôt apt local : tout ce que le rôle base installe par apt, AVEC toutes les dépendances
+#                            (calculées comme si rien n'était installé), et Google Chrome ; LISTE = paquets installés
+#                            pendant l'installation (Ansible, curl, git, Clevis...)
+#   logiciels/               RustDesk et ArtCraft, aux versions et SHA256 épinglés dans le rôle (defaults/main.yml),
+#                            rangés comme sur GitHub (le rôle les lit par file:// au lieu de https://)
+#   cles/google-chrome.asc   clé du dépôt Google, empreinte principale vérifiée (base_chrome_cle_empreinte)
+#
+# Sécurité : les paquets Ubuntu viennent de l'archive signée (vérifiée par apt) ; Chrome du dépôt Google signé par la
+# clé dont l'empreinte est épinglée dans le rôle ; RustDesk et ArtCraft sont refusés si leur SHA256 diffère de celui
+# épinglé dans le rôle. Aucun secret.
 set -euo pipefail
 sortie="${1:?dossier de sortie}"
+racine="$(cd "$(dirname "$0")/.." && pwd)"
 SERIE_CODE="${SERIE_CODE:-resolute}"
-# Ce qui doit exister sur le poste AVANT le premier réseau : Ansible (rôle base au premier réseau), curl,
-# git (mise à jour signée), Clevis et jose (liaison Tang), cryptsetup (clé de secours au premier démarrage).
-PAQUETS=(ansible-core curl git openssh-client python3-apt ca-certificates
-         cryptsetup systemd-cryptsetup clevis clevis-luks clevis-dracut clevis-systemd jose)
+POOL_COMPLET="${POOL_COMPLET:-oui}"
+# Installés pendant l'installation (hors-ligne/preparer-cible.sh) : ce qui sert au premier démarrage.
+LISTE=(ansible-core curl git openssh-client python3-apt ca-certificates
+       cryptsetup systemd-cryptsetup clevis clevis-luks clevis-dracut clevis-systemd jose)
+# Tout ce que le rôle base installe par apt (tasks/*.yml), pour l'appliquer sans réseau au premier démarrage.
+ROLE=(openssh-server gpg dconf-cli imagemagick fonts-montserrat unattended-upgrades plymouth plymouth-theme-spinner
+      libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-fr libreoffice-help-fr
+      hunspell-fr hyphen-fr mythes-fr fonts-crosextra-carlito fonts-crosextra-caladea language-pack-fr language-pack-gnome-fr
+      ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils)
 
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || arreter "à lancer en root (conteneur ubuntu:26.04)"
@@ -27,20 +40,76 @@ mkdir -p "$sortie"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-command -v apt-ftparchive >/dev/null || apt-get install -y -qq apt-utils >/dev/null
+apt-get install -y -qq apt-utils curl gpg python3-yaml ca-certificates >/dev/null
 
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 chmod 0755 "$travail"   # apt télécharge sous l'utilisateur _apt
-mkdir -p "$travail/archives/partial"
+mkdir -p "$travail/archives/partial" "$sortie/logiciels" "$sortie/cles"
 : > "$travail/status"
+locaux=()
+if [ "$POOL_COMPLET" = oui ]; then
+  # Valeurs épinglées lues dans le rôle (une seule source).
+  python3 -I - "$racine/ansible/roles/base/defaults/main.yml" > "$travail/epingles.sh" <<'PY'
+import shlex, sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+print("CHROME_CLE_URL=%s" % shlex.quote(d["base_chrome_cle_url_internet"]))
+print("CHROME_EMPREINTE=%s" % shlex.quote(d["base_chrome_cle_empreinte"]))
+print("RUSTDESK_VERSION=%s" % shlex.quote(str(d["base_rustdesk_version"])))
+print("RUSTDESK_SHA256=%s" % shlex.quote(d["base_rustdesk_sha256"]))
+print("ARTCRAFT_SOURCE=%s" % shlex.quote(d["base_artcraft_source_internet"]))
+print("ARTCRAFT=%s" % shlex.quote("\n".join("%s %s %s" % (a["nom"], a["version"], a["sha256"]) for a in d["base_artcraft_applications"])))
+PY
+  # shellcheck source=/dev/null
+  . "$travail/epingles.sh"
+
+  echo "Google Chrome : clé du dépôt (empreinte $CHROME_EMPREINTE)"
+  curl -fsSL -o "$sortie/cles/google-chrome.asc" "$CHROME_CLE_URL"
+  gpg --show-keys --with-colons "$sortie/cles/google-chrome.asc" | grep -q "^fpr:::::::::$CHROME_EMPREINTE:" \
+    || arreter "clé Google : empreinte inattendue"
+  gpg --dearmor --yes -o "$travail/google-chrome.gpg" "$sortie/cles/google-chrome.asc"
+  mkdir -p "$travail/sources.d"
+  printf 'deb [arch=amd64 signed-by=%s] https://dl.google.com/linux/chrome-stable/deb/ stable main\n' \
+    "$travail/google-chrome.gpg" > "$travail/sources.d/google-chrome.list"
+  ROLE+=(google-chrome-stable)
+
+  echo "RustDesk $RUSTDESK_VERSION (SHA256 épinglé)"
+  deb="rustdesk-$RUSTDESK_VERSION-x86_64.deb"
+  mkdir -p "$sortie/logiciels/rustdesk/releases/download/$RUSTDESK_VERSION"
+  f="$sortie/logiciels/rustdesk/releases/download/$RUSTDESK_VERSION/$deb"
+  curl -fsSL --retry 3 -o "$f" "https://github.com/rustdesk/rustdesk/releases/download/$RUSTDESK_VERSION/$deb"
+  [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$RUSTDESK_SHA256" ] || arreter "RustDesk : SHA256 différent de celui épinglé"
+  locaux+=("$f")
+
+  echo "ArtCraft (versions et SHA256 épinglés)"
+  while read -r app version empreinte; do
+    [ -n "$app" ] || continue
+    deb="$app-$version-linux-x86_64.deb"
+    d="$sortie/logiciels/storytold/$app/releases/download/v$version"
+    mkdir -p "$d"
+    curl -fsSL --retry 3 --max-time 1800 -o "$d/$deb" "$ARTCRAFT_SOURCE/$app/releases/download/v$version/$deb"
+    [ "$(sha256sum "$d/$deb" | cut -d' ' -f1)" = "$empreinte" ] || arreter "$app : SHA256 différent de celui épinglé"
+    echo "   $app $version"
+    locaux+=("$d/$deb")
+  done <<< "$ARTCRAFT"
+fi
+
 # État dpkg vide : apt télécharge toute la chaîne de dépendances, pas seulement ce qui manque à ce conteneur.
-apt-get install -y -qq --download-only --no-install-recommends \
-  -o Dir::State::status="$travail/status" -o Dir::Cache::archives="$travail/archives" \
-  "${PAQUETS[@]}" >/dev/null
+paquets=("${LISTE[@]}")
+[ "$POOL_COMPLET" != oui ] || paquets+=("${ROLE[@]}")
+opts=(-o Dir::State::status="$travail/status" -o Dir::Cache::archives="$travail/archives")
+if [ "$POOL_COMPLET" = oui ]; then
+  opts+=(-o Dir::Etc::SourceParts="$travail/sources.d" -o Dir::State::Lists="$travail/listes")
+  mkdir -p "$travail/listes/partial"
+  cp /etc/apt/sources.list.d/* "$travail/sources.d/" 2>/dev/null || true
+  apt-get "${opts[@]}" update -qq
+fi
+# Avec les paquets recommandés : le rôle installe par apt avec eux (comme en ligne) ; sans eux, des outils manqueraient
+# (par exemple fontconfig pour écrire le nom du PC sur le fond d'écran).
+apt-get install -y -qq --download-only "${opts[@]}" "${paquets[@]}" "${locaux[@]}" >/dev/null
 cp "$travail/archives/"*.deb "$sortie/"
-(cd "$sortie" && apt-ftparchive packages . > Packages)
-printf '%s\n' "${PAQUETS[@]}" > "$sortie/LISTE"
-for p in "${PAQUETS[@]}"; do
+(cd "$sortie" && apt-ftparchive packages . > Packages 2>/dev/null)
+printf '%s\n' "${LISTE[@]}" > "$sortie/LISTE"
+for p in "${paquets[@]}"; do
   grep -qx "Package: $p" "$sortie/Packages" || arreter "$p absent du pool"
 done
-echo "Pool hors ligne : $(ls "$sortie"/*.deb | wc -l) paquets, $(du -sh "$sortie" | cut -f1)"
+echo "Pool hors ligne : $(find "$sortie" -name '*.deb' | wc -l) paquets, $(du -sh "$sortie" | cut -f1)"

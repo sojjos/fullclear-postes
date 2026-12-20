@@ -56,7 +56,10 @@ base_nav_types_bureautique:
 
 # Bureautique en français : LibreOffice (Writer, Calc, Impress), dictionnaires, polices compatibles Microsoft, langue.
 base_logiciels_bureautique: true
-base_chrome_cle_url: "https://dl.google.com/linux/linux_signing_key.pub"
+base_chrome_cle_url_internet: "https://dl.google.com/linux/linux_signing_key.pub"
+base_chrome_cle_url: >-
+  {{ ('file://' ~ base_paquets_locaux ~ '/cles/google-chrome.asc') if base_paquets_locaux | length > 0
+     else base_chrome_cle_url_internet }}
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
 # Applications ArtCraft (libres, MIT ou Apache-2.0). Le compte GitHub storytold n'est PAS à Full Clear :
@@ -68,7 +71,10 @@ base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 # Un .deb dont l'empreinte diffère est refusé et rien n'est changé (journal /var/log/fullclear-logiciels.log).
 # false : tout est retiré (paquets et script).
 base_logiciels_artcraft: true
-base_artcraft_source: "https://github.com/storytold"
+base_artcraft_source_internet: "https://github.com/storytold"
+base_artcraft_source: >-
+  {{ ('file://' ~ base_paquets_locaux ~ '/logiciels/storytold') if base_paquets_locaux | length > 0
+     else base_artcraft_source_internet }}
 base_artcraft_applications:
   - nom: pdfcraft
     version: "0.23.2"
@@ -151,6 +157,14 @@ base_pull_commit_depart: >-
 base_pull_passage: false
 base_sssd_sans_secret: false
 
+# Connexion hors ligne d'un employé (mot de passe gardé par SSSD, cache_credentials) : nombre de jours après sa
+# dernière connexion en ligne réussie. 30 (demande de Joska du 20/12/2026 : connexion locale après la première).
+base_sssd_hors_ligne_jours: 30
+
+# Pool local de l'ISO hors ligne (installer-poste.sh --paquets-locaux) : Chrome (clé), RustDesk et ArtCraft lus en
+# file:// dans ce dossier au lieu d'être téléchargés ; mêmes empreintes vérifiées. Vide : téléchargement habituel.
+base_paquets_locaux: ""
+
 # Parties du rôle. installer-poste.sh (PC déjà installé) met base_chiffrement à false,
 # base_sssd à false en mode sans serveur, et base_admin_local à true.
 base_sssd: true
@@ -231,7 +245,9 @@ base_admin_cles_ssh:
 # Empreinte relevée le 15 décembre 2026. À mettre à jour en même temps que la version.
 base_rustdesk_version: "1.5.5"
 base_rustdesk_sha256: "351ad84e10042e061170287ef5332c9fd8d2c8a41596441ea1fefbc452f4f26f"
-base_rustdesk_url: "https://github.com/rustdesk/rustdesk/releases/download/{{ base_rustdesk_version }}/rustdesk-{{ base_rustdesk_version }}-x86_64.deb"
+base_rustdesk_url: >-
+  {{ ('file://' ~ base_paquets_locaux ~ '/logiciels/rustdesk') if base_paquets_locaux | length > 0
+     else 'https://github.com/rustdesk/rustdesk' }}/releases/download/{{ base_rustdesk_version }}/rustdesk-{{ base_rustdesk_version }}-x86_64.deb
 # Mettre à false pour ne pas lancer les commandes de réglage de RustDesk (essais en conteneur).
 base_rustdesk_appliquer_reglages: true
 
@@ -257,6 +273,10 @@ base_nom_poste_longueur_serie: 8
 base_nom_poste_dmi: /sys/class/dmi/id/product_serial
 base_nom_poste_machine_id: /etc/machine-id
 
+# Chiffrement du disque (LUKS, Clevis + Tang) : COUPÉ par défaut. Décision de Joska du 20/12/2026 : plus de
+# chiffrement du disque sur les postes, rien à taper au démarrage. Le code reste, derrière cet interrupteur
+# (installer-poste.sh --chiffrement le met à true pour un poste déjà chiffré par une ancienne clé USB).
+base_chiffrement_disque: false
 # Chiffrement du disque : LUKS posé par autoinstall.yaml, puis déverrouillage réseau Clevis + Tang.
 # Mettre à false seulement pour un poste sans LUKS (essais en conteneur).
 base_chiffrement: true

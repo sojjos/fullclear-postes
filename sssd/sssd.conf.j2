@@ -23,8 +23,9 @@ filter_users = {{ base_sssd_noms_exclus | default(base_sssd_noms_reserves) | joi
 filter_groups = {{ base_sssd_groupes_exclus | default(base_sssd_noms_reserves) | join(', ') }}
 
 [pam]
-# Connexion hors ligne : possible pendant 7 jours après la dernière connexion en ligne réussie.
-offline_credentials_expiration = 7
+# Connexion hors ligne : possible pendant base_sssd_hors_ligne_jours jours (30 par défaut) après la dernière
+# connexion en ligne réussie.
+offline_credentials_expiration = {{ base_sssd_hors_ligne_jours | int }}
 # Après 5 erreurs hors ligne, attendre 5 minutes.
 offline_failed_login_attempts = 5
 offline_failed_login_delay = 5

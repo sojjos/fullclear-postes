@@ -24,7 +24,7 @@ test_ "mot de passe de liaison protégé de la même façon" droits_sssd /etc/ss
 test_ "mot de passe de liaison illisible par un employé" sh -c '! runuser -u testeur -- cat /etc/sssd/conf.d/90-liaison.conf'
 test_ "aucun fichier de conf.d ignoré par SSSD (sssctl config-check)" sh -c 'r="$(sssctl config-check 2>&1)"; ! echo "$r" | grep -q "did not pass access check" && echo "$r" | grep -Eq "^Used configuration snippet files: [1-9]" && echo "$r" | grep -q "/etc/sssd/conf.d/90-liaison.conf"'
 test_ "pas de secret dans sssd.conf" sh -c '! grep -q ldap_default_authtok /etc/sssd/sssd.conf'
-test_ "hors ligne 7 jours" grep -Eq '^offline_credentials_expiration = 7$' /etc/sssd/sssd.conf
+test_ "hors ligne 30 jours" grep -Eq '^offline_credentials_expiration = 30$' /etc/sssd/sssd.conf
 test_ "cache des identifiants" grep -Eq '^cache_credentials = true$' /etc/sssd/sssd.conf
 test_ "LDAPS avec certificat exigé" sh -c 'grep -q "^ldap_uri = ldaps://" /etc/sssd/sssd.conf && grep -q "^ldap_tls_reqcert = demand" /etc/sssd/sssd.conf'
 test_ "nsswitch utilise sss" sh -c 'grep -Eq "^passwd:.*sss" /etc/nsswitch.conf && grep -Eq "^group:.*sss" /etc/nsswitch.conf'

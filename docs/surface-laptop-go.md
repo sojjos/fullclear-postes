@@ -9,12 +9,10 @@ Ce document n'a pas pu être essayé sur l'appareil : ce qui n'est pas vérifié
 - La clé USB Full Clear (ISO Ubuntu 26.04).
 - **Ne brancher aucun autre disque ou clé USB que la clé d'installation et l'adaptateur pendant l'installation** :
   l'installation efface le plus grand disque branché (hors clé d'installation), qui pourrait être un disque externe.
-- **L'adaptateur USB-Ethernet**, branché à une prise réseau du bureau (câble), du début de l'installation jusqu'à la
-  fin du premier démarrage (et à chaque démarrage, voir « Chiffrement » plus bas). Le Surface n'a qu'un port USB-A et
-  un USB-C : clé sur l'un, adaptateur sur l'autre (ou un petit hub USB).
+- Réseau : rien n'est obligatoire avec la clé hors ligne (`docs/installation-hors-ligne.md`) ; le Wi-Fi se choisit
+  après l'installation. L'adaptateur USB-Ethernet reste utile pour la clé habituelle.
 - Le chargeur branché.
-- La clé de secours du disque (au moins 8 caractères, dont 2 chiffres), qui sera demandée au premier démarrage. À noter avant, à
-  garder hors du PC.
+- Plus de clé de secours ni de mot de passe du disque : le disque n'est plus chiffré (décision de Joska du 20/12/2026).
 
 ## Étape 1 : sous Windows, avant d'effacer (important)
 
@@ -59,10 +57,11 @@ Puis **Exit > Restart now**.
 2. Démarrer : avec USB Storage en premier, le Surface démarre sur la clé. Sinon, PC éteint : maintenir
    **Volume −** et appuyer puis relâcher le bouton d'alimentation, garder Volume − jusqu'à ce que les points tournent.
 3. L'installateur Full Clear démarre tout seul. Il demande seulement le nom du compte d'installation (écran
-   « identité »). Tout le reste est automatique : disque entier, chiffrement, mises à jour, logiciels. Ne rien faire
-   pendant l'installation (20 à 40 minutes), le PC redémarre à la fin. Retirer la clé USB au redémarrage.
-4. **Premier démarrage** (adaptateur toujours branché) : un écran texte Full Clear demande la clé de secours (deux
-   fois), relie le disque au serveur Tang, puis redémarre. Ensuite l'écran de connexion Full Clear apparaît.
+   « identité », ou rien avec une clé fabriquée avec `FC_INSTALL_MDP`). Tout le reste est automatique : disque entier
+   (sans chiffrement), correctifs de sécurité. Le PC redémarre à la fin. Retirer la clé USB au redémarrage.
+4. **Premier démarrage** : rien à taper pour le disque. Clé hors ligne : les logiciels s'installent depuis la clé
+   (3 à 5 minutes), puis l'écran de connexion arrive ; l'annuaire se configure au démarrage suivant avec le réseau
+   (mot de passe de liaison, RustDesk facultatif). Clé habituelle : mêmes questions tout de suite.
 5. Contrôle : se connecter avec son adresse mail `prenom.nom@fullclear.be` (le compte doit être dans le groupe
    `employes` ou `administrateurs` d'authentik). Depuis le compte d'administration :
    `bash /usr/share/fullclear/poste/outils/tester-compte.sh prenom.nom@fullclear.be`.
@@ -81,6 +80,9 @@ Puis **Exit > Restart now**.
 | Caméra | non (sans importance ici) | non |
 
 ## Chiffrement : Tang au démarrage, Wi-Fi ou câble ?
+
+**Plus d'actualité pour les nouveaux postes** : le disque n'est plus chiffré (décision de Joska du 20/12/2026). La
+suite ne vaut que pour un Surface installé avec une ancienne clé (disque chiffré).
 
 **Réponse courte : le Wi-Fi ne sert pas au démarrage. Pour que le disque s'ouvre tout seul, l'adaptateur
 USB-Ethernet doit être branché, avec le câble, à CHAQUE démarrage.**

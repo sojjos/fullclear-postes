@@ -135,6 +135,10 @@ tests/essai-hors-ligne.sh
 etape "17l. installer-poste.sh sur Xubuntu 26.04 (XFCE, LightDM : réglages qui l'emportent sur lightdm.conf)"
 BUREAU_ESSAI=xfce tests/essai-installateur.sh
 
+etape "17n. Premier démarrage sans chiffrement (défaut), puis avec disque chiffré (anciennes clés, interrupteur)"
+tests/essai-premier-demarrage.sh
+tests/essai-premier-demarrage-chiffre.sh
+
 etape "17m. Ordre de démarrage : le premier démarrage ne bloque pas l'écran de connexion (Plymouth)"
 tests/essai-ordre-demarrage.sh
 

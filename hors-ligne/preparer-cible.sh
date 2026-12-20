@@ -2,8 +2,8 @@
 # Full Clear : commande de fin d'installation (late-command d'autoinstall.yaml), SANS RÉSEAU.
 # Ne fait rien si l'ISO n'a pas été fabriquée avec HORS_LIGNE=oui (outils/preparer-iso.sh).
 # Avec HORS_LIGNE=oui :
-#  1. installe dans le système installé les paquets du pool local de l'ISO (/cdrom/fullclear/paquets : Ansible,
-#     curl, git, Clevis...), avec apt limité à ce seul pool (aucune source réseau, aucune attente) ;
+#  1. copie le pool local de l'ISO (/cdrom/fullclear/paquets) dans /var/lib/fullclear/paquets et installe ce qui sert
+#     au premier démarrage (Ansible, curl, git, Clevis...), avec apt limité à ce seul pool (aucune attente réseau) ;
 #  2. pose la règle polkit qui permet de choisir un Wi-Fi depuis l'écran de connexion (connexion système), le menu
 #     texte fullclear-wifi et sa console tty6, et la finalisation au premier réseau (fullclear-finalisation).
 # Variables pour les essais : FC_SOURCE (défaut /cdrom/fullclear), FC_CIBLE (défaut /target),
@@ -25,19 +25,23 @@ liste="$(tr '\n' ' ' < "$pool/LISTE")"
 case "$liste" in *[!a-z0-9.+\ -]*) echo "fullclear : ARRÊT, LISTE invalide" >&2; exit 1 ;; esac
 
 echo "fullclear : installation hors ligne de : $liste"
-copie_rel=/var/cache/fullclear-paquets
+# Le pool est GARDÉ sur le poste (/var/lib/fullclear/paquets) : le premier démarrage y prend tous les logiciels du
+# rôle (installer-poste.sh --paquets-locaux), puis l'efface. Ses listes apt sont à part : les sources apt du poste
+# ne changent pas, et aucune source « trusted » n'y est ajoutée.
+copie_rel=/var/lib/fullclear/paquets
 copie="$CIBLE$copie_rel"
-rm -rf "$copie"
-mkdir -p "$copie/listes/partial" "$copie/aucune-autre-source"
-cp "$pool"/*.deb "$pool/Packages" "$copie/"
-# Pool de l'ISO seulement : il vient de l'ISO vérifiée (SHA256SUMS), et chaque .deb a été vérifié par apt contre
-# l'archive signée d'Ubuntu au moment de la fabrication (outils/preparer-paquets.sh).
-printf 'deb [trusted=yes] file:%s ./\n' "$copie_rel" > "$copie/sources.list"
-opts="-o Dir::Etc::SourceList=$copie_rel/sources.list -o Dir::Etc::SourceParts=$copie_rel/aucune-autre-source"
-opts="$opts -o Dir::State::Lists=$copie_rel/listes -o APT::Get::List-Cleanup=false -o Acquire::Languages=none"
+outils="$CIBLE/var/cache/fullclear-apt"
+rm -rf "$copie" "$outils"
+mkdir -p "$copie" "$outils/listes/partial" "$outils/aucune-autre-source"
+cp -a "$pool"/. "$copie/"
+# Pool de l'ISO seulement : il vient de l'ISO vérifiée (SHA256SUMS), et chaque .deb a été vérifié au moment de la
+# fabrication (outils/preparer-paquets.sh : archive Ubuntu et dépôt Google signés, SHA256 épinglés).
+printf 'deb [trusted=yes] file:%s ./\n' "$copie_rel" > "$outils/sources.list"
+opts="-o Dir::Etc::SourceList=/var/cache/fullclear-apt/sources.list -o Dir::Etc::SourceParts=/var/cache/fullclear-apt/aucune-autre-source"
+opts="$opts -o Dir::State::Lists=/var/cache/fullclear-apt/listes -o APT::Get::List-Cleanup=false -o Acquire::Languages=none"
 # shellcheck disable=SC2086
 $EN_CIBLE sh -c "apt-get $opts update -q && DEBIAN_FRONTEND=noninteractive apt-get $opts install -y -q --no-install-recommends $liste"
-rm -rf "$copie"
+rm -rf "$outils"
 
 echo "fullclear : Wi-Fi depuis l'écran de connexion, menu Wi-Fi, finalisation au premier réseau"
 src="$SOURCE/poste/hors-ligne"
@@ -46,6 +50,7 @@ install -D -m 0755 "$src/fullclear-wifi" "$CIBLE/usr/local/sbin/fullclear-wifi"
 install -D -m 0755 "$src/fullclear-finalisation" "$CIBLE/usr/local/sbin/fullclear-finalisation"
 install -D -m 0644 "$src/fullclear-wifi-console.service" "$CIBLE/etc/systemd/system/fullclear-wifi-console.service"
 install -D -m 0644 "$src/fullclear-finalisation.service" "$CIBLE/etc/systemd/system/fullclear-finalisation.service"
+install -D -m 0755 "$src/90-fullclear-wifi-systeme" "$CIBLE/etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme"
 mkdir -p "$CIBLE/etc/fullclear"
 printf '# Écrit par hors-ligne/preparer-cible.sh : poste installé sans réseau, finalisation au premier réseau.\n' \
   > "$CIBLE/etc/fullclear/hors-ligne"
