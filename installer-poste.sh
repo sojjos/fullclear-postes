@@ -102,7 +102,7 @@ if [ -n "$secrets_fichier" ]; then
     || arreter "--secrets-fichier : $secrets_fichier absent, ou pas root:root 0600"
   [ -z "$coffre" ] || arreter "--secrets-fichier et --coffre ne vont pas ensemble"
   exec 3</dev/null
-  # Valeurs en base64, une par ligne NOM=valeur (écrites par hors-ligne/premier-demarrage-hors-ligne.sh).
+  # Valeurs en base64, une par ligne NOM=valeur (fichier de fullclear-finalisation, vide aujourd'hui : aucun secret).
   secret_lu() { sed -n "s/^$1=//p" "$secrets_fichier" | head -1 | base64 -d 2>/dev/null || true; }
 else
   exec 3</dev/tty 2>/dev/null || arreter "pas de terminal : lancer la commande dans un terminal ouvert sur ce PC"
@@ -216,12 +216,10 @@ dire "5. Secrets (rien n'est affiché ni écrit sur le disque)"
 liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""; secours=""
 phrase_installation="$PHRASE_INSTALLATION_ISO"
 if [ -n "$secrets_fichier" ]; then
-  # Poste installé hors ligne : la clé de secours est déjà sur le disque et la phrase publique déjà retirée (premier
-  # démarrage). La clé de finalisation, propre au poste, sert à lier Tang puis est retirée du disque par le rôle
-  # (tâche « Supprimer la phrase temporaire d'installation »).
-  info "Secrets lus dans $secrets_fichier (premier démarrage hors ligne)."
-  secours="$(secret_lu CLE_DISQUE)"; phrase_installation="$secours"
-  [ "$chiffrement" != true ] || [ "${#secours}" -ge 20 ] || arreter "clé de finalisation absente de $secrets_fichier"
+  # Finalisation d'un poste installé hors ligne (fullclear-finalisation) : jamais de chiffrement par ce chemin. La
+  # clé de secours et Tang se font au premier démarrage avec le câble, où la clé est tapée au clavier.
+  [ "$chiffrement" != true ] || arreter "--secrets-fichier ne va pas avec --chiffrement (clé de secours tapée au premier démarrage)"
+  info "Secrets lus dans $secrets_fichier (finalisation d'un poste installé hors ligne)."
   liaison="$(secret_lu LIAISON)"
   rustdesk_config="$(secret_lu RUSTDESK_CONFIG)"; rustdesk_mdp="$(secret_lu RUSTDESK_MDP)"
   cle_ssh="$(secret_lu CLE_SSH)"
@@ -231,11 +229,17 @@ if [ -n "$secrets_fichier" ]; then
     || arreter "la clé SSH notée n'est pas une clé SSH publique"
 elif [ "$chiffrement" = true ]; then
   [ -s /etc/crypttab ] || arreter "--chiffrement : aucun disque chiffré (/etc/crypttab vide)"
-  info "Clé de secours du disque : celle du gestionnaire de mots de passe (au moins 20 caractères)."
+  info "Clé de secours du disque : celle du gestionnaire de mots de passe (au moins 8 caractères, dont 2 chiffres)."
   while true; do
     secours="$(lire_mot_de_passe_nouveau "Clé de secours du disque")"
-    [ "${#secours}" -ge 20 ] && break
-    printf 'Trop courte (20 caractères au moins).\n' >/dev/tty
+    # ASCII imprimable seulement : un accent peut être impossible à taper à l'invite de l'initramfs (clavier
+    # américain), et sous une locale C ${#secours} compterait les octets.
+    if LC_ALL=C grep -q '[^ -~]' <<<"$secours"; then
+      printf 'Caractères acceptés : lettres sans accent, chiffres et signes courants.\n' >/dev/tty; continue
+    fi
+    # Décision de Joska (20/12/2026, risque connu) : 8 caractères au moins, dont 2 chiffres.
+    [ "${#secours}" -ge 8 ] && [ "$(printf '%s' "$secours" | tr -cd '0-9' | wc -c)" -ge 2 ] && break
+    printf 'Trop courte : 8 caractères au moins, dont 2 chiffres.\n' >/dev/tty
   done
 fi
 if [ -n "$secrets_fichier" ]; then

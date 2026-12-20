@@ -8,7 +8,9 @@
       - base_luks_cle_secours is defined
       - "'A_REMPLACER' not in base_luks_phrase_installation"
       - "'A_REMPLACER' not in base_luks_cle_secours"
-      - base_luks_cle_secours | length >= 20
+      - base_luks_cle_secours is match('^[ -~]+\\Z')
+      - base_luks_cle_secours | length >= 8
+      - base_luks_cle_secours | regex_findall('[0-9]') | length >= 2
       - base_tang_serveurs | length > 0
       - base_tang_serveurs | map(attribute='thp') | select('search', 'A_REMPLACER') | list | length == 0
       - base_tang_serveurs | map(attribute='url') | select('search', 'A_REMPLACER') | list | length == 0

@@ -13,7 +13,7 @@ Ce document n'a pas pu être essayé sur l'appareil : ce qui n'est pas vérifié
   fin du premier démarrage (et à chaque démarrage, voir « Chiffrement » plus bas). Le Surface n'a qu'un port USB-A et
   un USB-C : clé sur l'un, adaptateur sur l'autre (ou un petit hub USB).
 - Le chargeur branché.
-- La clé de secours du disque (au moins 20 caractères), qui sera demandée au premier démarrage. À noter avant, à
+- La clé de secours du disque (au moins 8 caractères, dont 2 chiffres), qui sera demandée au premier démarrage. À noter avant, à
   garder hors du PC.
 
 ## Étape 1 : sous Windows, avant d'effacer (important)

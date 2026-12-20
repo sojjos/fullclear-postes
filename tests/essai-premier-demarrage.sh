@@ -15,7 +15,7 @@ travail="$(mktemp -d)"
 trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || docker rm -f poste-pd tang-pd >/dev/null 2>&1 || true' EXIT
 dans() { docker exec -i poste-pd "$@"; }
 PHRASE="fullclear-installation-temporaire"
-SECOURS="essai-cle-secours-factice-0123456789"
+SECOURS="fcposte42"   # 9 caractères dont 2 chiffres : la longueur minimale décidée le 20/12/2026
 CLE="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEssaiEssaiEssaiEssaiEssaiEssaiEssaiEssai1 essai@poste"
 image="${IMAGE_UBUNTU:+fullclear/poste-essai-variante-gnome}"; image="${image:-fullclear/poste-essai}"
 [ -z "${IMAGE_UBUNTU:-}" ] || docker build -q -t "$image" --build-arg IMAGE="$IMAGE_UBUNTU" -f tests/Dockerfile.poste-essai tests >/dev/null
@@ -69,9 +69,15 @@ dans systemd-analyze verify /etc/systemd/system/fullclear-premier-demarrage.serv
 
 echo "Premier démarrage (réponses au clavier)"
 # Questions : clé de secours (deux fois), configuration RustDesk (vide), mot de passe fcadmin (deux fois), clé SSH.
-printf '%s\n%s\n\n%s\n%s\n%s\n' "$SECOURS" "$SECOURS" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
+# D'abord trois clés refusées : 7 caractères (« ab12cde »), 8 caractères avec un seul chiffre (« abcdefg1 »),
+# un accent (« éteint42 »).
+printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n' ab12cde ab12cde abcdefg1 abcdefg1 éteint42 éteint42 "$SECOURS" "$SECOURS" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
   | dans script -qec "env FC_PAS_DE_REDEMARRAGE=1 FC_OPTIONS_ESSAI='--sans-artcraft --sans-bureautique' bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
   > "$travail/pd.txt" 2>&1 || true
+[ "$(grep -c "Trop courte : 8 caractères au moins, dont 2 chiffres." "$travail/pd.txt")" = 2 ] \
+  && ok "clés de secours trop faibles refusées (7 caractères ; 8 avec un seul chiffre)" || ko "refus des clés trop faibles"
+grep -q "Caractères acceptés : lettres sans accent, chiffres et signes courants." "$travail/pd.txt" \
+  && ok "clé avec accent refusée" || ko "refus d'une clé avec accent"
 grep -q "Installation terminée" "$travail/pd.txt" && ok "premier démarrage terminé" || { ko "premier démarrage terminé"; grep -E "ARRÊT|fatal|msg" "$travail/pd.txt" | head -6; }
 grep -q "Appliqué : disque lié au serveur Tang" "$travail/pd.txt" && ok "bilan : disque lié à Tang" || ko "bilan Tang"
 dans test ! -e /etc/fullclear/premier-demarrage && ok "drapeau du premier démarrage retiré" || ko "drapeau retiré"
