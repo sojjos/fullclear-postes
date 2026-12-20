@@ -229,6 +229,20 @@ sys.exit(any((d.findtext(k) or \"\").strip() == \"yes\" for k in (\"allow_any\",
   | grep -vxE "/usr/share/polkit-1/rules.d/(gnome-control-center|com\.ubuntu\.desktop)\.rules" | grep -q .' _ "$politique_nom"
   # Règles d'origine d'Ubuntu Desktop relues : gnome-control-center.rules et com.ubuntu.desktop.rules accordent le nom
   # du PC au seul groupe sudo (session locale active). Toute autre règle qui le cite est refusée.
+  test_ "règles d'origine sur le nom du PC : groupe sudo seulement" python3 -I -c '
+import pathlib, re, sys
+for f in ("/usr/share/polkit-1/rules.d/gnome-control-center.rules", "/usr/share/polkit-1/rules.d/com.ubuntu.desktop.rules"):
+    p = pathlib.Path(f)
+    if not p.exists() or "hostname1" not in p.read_text(errors="replace"):
+        continue
+    # Chaque règle (bloc polkit.addRule) qui parle du nom du PC ne doit citer que le groupe sudo, jamais un compte.
+    for bloc in p.read_text(errors="replace").split("polkit.addRule(")[1:]:
+        if "hostname1" not in bloc:
+            continue
+        groupes = set(re.findall(r"isInGroup\s*\(\s*[\x22\x27]([^\x22\x27]+)[\x22\x27]\s*\)", bloc))
+        if groupes != {"sudo"} or "subject.user" in bloc:
+            sys.exit("%s : %s" % (f, sorted(groupes)))
+'
 fi
 
 echo "Écran de démarrage"
@@ -263,17 +277,19 @@ if grep -qx "base_vpn_actif: true" /etc/fullclear/poste.yml 2>/dev/null; then
   if [ -d /etc/NetworkManager ]; then
     test_ "NetworkManager ne gère pas tailscale0" grep -q "unmanaged-devices=interface-name:tailscale0" /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf
   fi
-  # Règles d'origine relues : NetworkManager.rules (groupes sudo et netdev seulement), 20-gnome-initial-setup.rules
-  # (compte gnome-initial-setup seulement), 20-gdm.rules (groupe gdm : Wi-Fi système depuis l'écran de connexion),
-  # 50-fullclear-wifi-connexion.rules (poste hors ligne : écrans de connexion et groupe sudo, Wi-Fi seulement).
-  # Toute autre règle qui cite ces actions est refusée, et seuls des
-  # administrateurs (groupe sudo) peuvent être dans netdev ou empower.
-  test_ "aucune règle polkit n'ouvre la gestion des services ni NetworkManager aux employés" sh -c '
-    grep -rlsE "systemd1\.manage-units|org\.freedesktop\.(NetworkManager|systemd1)" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d /etc/polkit-1/localauthority /var/lib/polkit-1/localauthority 2>/dev/null \
-      | grep -vxE "/usr/share/polkit-1/rules.d/(org\.freedesktop\.NetworkManager|20-gnome-initial-setup|20-gdm)\.rules|/etc/polkit-1/rules.d/50-fullclear-wifi-connexion\.rules" | grep -q . && exit 1
-    for g in netdev empower; do for u in $(getent group "$g" | cut -d: -f4 | tr , " "); do id -nG "$u" | tr " " "\n" | grep -qx sudo || exit 1; done; done
-    ! grep -Eqs "^[^#].*(netdev|empower)" /etc/security/group.conf'
 else echo "  INFO  VPN non demandé sur ce poste (base_vpn_actif)"; fi
+
+echo "Polkit (tous les postes)"
+# Règles d'origine relues : NetworkManager.rules (groupes sudo et netdev seulement), 20-gnome-initial-setup.rules
+# (compte gnome-initial-setup seulement), 20-gdm.rules (groupe gdm : Wi-Fi système depuis l'écran de connexion),
+# 50-fullclear-wifi-connexion.rules (poste hors ligne : écrans de connexion et groupe sudo, Wi-Fi seulement).
+# Toute autre règle qui cite ces actions est refusée, et seuls des
+# administrateurs (groupe sudo) peuvent être dans netdev ou empower.
+test_ "aucune règle polkit n'ouvre la gestion des services ni NetworkManager aux employés" sh -c '
+  grep -rlsE "systemd1\.manage-units|org\.freedesktop\.(NetworkManager|systemd1)" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d /etc/polkit-1/localauthority /var/lib/polkit-1/localauthority 2>/dev/null \
+    | grep -vxE "/usr/share/polkit-1/rules.d/(org\.freedesktop\.NetworkManager|20-gnome-initial-setup|20-gdm)\.rules|/etc/polkit-1/rules.d/50-fullclear-wifi-connexion\.rules" | grep -q . && exit 1
+  for g in netdev empower; do for u in $(getent group "$g" | cut -d: -f4 | tr , " "); do id -nG "$u" | tr " " "\n" | grep -qx sudo || exit 1; done; done
+  ! grep -Eqs "^[^#].*(netdev|empower)" /etc/security/group.conf'
 
 echo "Sudoers"
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
