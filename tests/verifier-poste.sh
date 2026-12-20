@@ -82,13 +82,17 @@ else
 fi
 
 echo "Terminal"
-if [ -e /usr/bin/xfce4-terminal ]; then
-  test_ "xfce4-terminal réservé à root:sudo 0750" sh -c '[ "$(stat -c %U:%G:%a /usr/bin/xfce4-terminal)" = root:sudo:750 ]'
-  test_ "un employé ne peut pas lancer xfce4-terminal" sh -c '! runuser -u testeur -- /usr/bin/xfce4-terminal --version'
-fi
-test_ "xterm réservé à root:sudo 0750" sh -c '[ "$(stat -c %U:%G:%a /usr/bin/xterm)" = root:sudo:750 ]'
-test_ "un employé ne peut pas lancer xterm" sh -c '! runuser -u testeur -- /usr/bin/xterm -version'
-test_ "restriction conservée par dpkg" sh -c 'dpkg-statoverride --list /usr/bin/xterm | grep -Eq "root sudo 0?750"'
+# Chaque terminal présent (même liste que base_terminaux) : réservé au groupe sudo, et la restriction gardée par dpkg.
+# Ubuntu Desktop 26.04 n'a que Ptyxis (pas de xterm) ; le conteneur d'essai a xterm.
+n_terminaux=0
+for t in /usr/bin/xterm /usr/bin/gnome-terminal /usr/bin/gnome-terminal.real /usr/bin/ptyxis /usr/bin/xfce4-terminal; do
+  [ -e "$t" ] || continue
+  n_terminaux=$((n_terminaux + 1)); n="$(basename "$t")"
+  test_ "$n réservé à root:sudo 0750" sh -c '[ "$(stat -c %U:%G:%a "$1")" = root:sudo:750 ]' _ "$t"
+  test_ "un employé ne peut pas lancer $n" sh -c '! runuser -u testeur -- "$1" --version' _ "$t"
+  test_ "$n : restriction conservée par dpkg" sh -c 'dpkg-statoverride --list "$1" | grep -Eq "root sudo 0?750"' _ "$t"
+done
+test_ "au moins un terminal trouvé et contrôlé ($n_terminaux)" test "$n_terminaux" -ge 1
 
 echo "Mises à jour"
 sortie="$(unattended-upgrade --dry-run --debug 2>&1)"
@@ -105,7 +109,12 @@ test_ "paquet google-chrome-stable installé" dpkg -s google-chrome-stable
 test_ "Chrome se lance (--version)" sh -c 'google-chrome-stable --version | grep -q "Google Chrome"'
 test_ "clé du dépôt : empreinte de Google" sh -c 'gpg --show-keys --with-colons /usr/share/keyrings/google-chrome.gpg 2>/dev/null | grep -q "^fpr:::::::::EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796:"'
 test_ "un seul dépôt Google (pas de doublon)" sh -c '[ "$(grep -rl "dl.google.com/linux/chrome" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | wc -l)" = 1 ]'
+# Poste installé hors ligne et pas encore finalisé : apt n'a encore jamais lu le dépôt de Google (pas de réseau).
+if [ -e /etc/fullclear/hors-ligne ] && [ ! -e /var/lib/fullclear/finalisation/termine ] && ! ls /var/lib/apt/lists/*dl.google.com* >/dev/null 2>&1; then
+  echo "  INFO  poste hors ligne pas encore finalisé : dépôt de Google lu au premier réseau"
+else
 test_ "apt connaît Chrome depuis le dépôt de Google" sh -c 'apt-cache policy google-chrome-stable | grep -q "dl.google.com/linux/chrome-stable"'
+fi
 
 echo "Images Full Clear"
 taille_png() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
@@ -216,7 +225,10 @@ if [ -r "$politique_nom" ]; then
 import sys, xml.etree.ElementTree as ET
 a = [x for x in ET.parse(sys.argv[1]).getroot().iter(\"action\") if x.get(\"id\") == \"org.freedesktop.hostname1.set-static-hostname\"][0]
 d = a.find(\"defaults\")
-sys.exit(any((d.findtext(k) or \"\").strip() == \"yes\" for k in (\"allow_any\", \"allow_inactive\", \"allow_active\")))" "$1" && ! grep -rqs "hostname1.set-static-hostname" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d' _ "$politique_nom"
+sys.exit(any((d.findtext(k) or \"\").strip() == \"yes\" for k in (\"allow_any\", \"allow_inactive\", \"allow_active\")))" "$1" && ! grep -rls "hostname1.set-static-hostname" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d 2>/dev/null \
+  | grep -vxE "/usr/share/polkit-1/rules.d/(gnome-control-center|com\.ubuntu\.desktop)\.rules" | grep -q .' _ "$politique_nom"
+  # Règles d'origine d'Ubuntu Desktop relues : gnome-control-center.rules et com.ubuntu.desktop.rules accordent le nom
+  # du PC au seul groupe sudo (session locale active). Toute autre règle qui le cite est refusée.
 fi
 
 echo "Écran de démarrage"
@@ -252,11 +264,13 @@ if grep -qx "base_vpn_actif: true" /etc/fullclear/poste.yml 2>/dev/null; then
     test_ "NetworkManager ne gère pas tailscale0" grep -q "unmanaged-devices=interface-name:tailscale0" /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf
   fi
   # Règles d'origine relues : NetworkManager.rules (groupes sudo et netdev seulement), 20-gnome-initial-setup.rules
-  # (compte gnome-initial-setup seulement). Toute autre règle qui cite ces actions est refusée, et seuls des
+  # (compte gnome-initial-setup seulement), 20-gdm.rules (groupe gdm : Wi-Fi système depuis l'écran de connexion),
+  # 50-fullclear-wifi-connexion.rules (poste hors ligne : écrans de connexion et groupe sudo, Wi-Fi seulement).
+  # Toute autre règle qui cite ces actions est refusée, et seuls des
   # administrateurs (groupe sudo) peuvent être dans netdev ou empower.
   test_ "aucune règle polkit n'ouvre la gestion des services ni NetworkManager aux employés" sh -c '
     grep -rlsE "systemd1\.manage-units|org\.freedesktop\.(NetworkManager|systemd1)" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d /etc/polkit-1/localauthority /var/lib/polkit-1/localauthority 2>/dev/null \
-      | grep -vxE "/usr/share/polkit-1/rules.d/(org\.freedesktop\.NetworkManager|20-gnome-initial-setup)\.rules" | grep -q . && exit 1
+      | grep -vxE "/usr/share/polkit-1/rules.d/(org\.freedesktop\.NetworkManager|20-gnome-initial-setup|20-gdm)\.rules|/etc/polkit-1/rules.d/50-fullclear-wifi-connexion\.rules" | grep -q . && exit 1
     for g in netdev empower; do for u in $(getent group "$g" | cut -d: -f4 | tr , " "); do id -nG "$u" | tr " " "\n" | grep -qx sudo || exit 1; done; done
     ! grep -Eqs "^[^#].*(netdev|empower)" /etc/security/group.conf'
 else echo "  INFO  VPN non demandé sur ce poste (base_vpn_actif)"; fi

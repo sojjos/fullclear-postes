@@ -123,3 +123,27 @@ autre action non) ; menu Wi-Fi avec un faux `nmcli`. `ESSAI_FINALISATION=1` ajou
 base complet (long).
 
 Non essayé ici : le vrai installateur sur la Surface, le vrai Wi-Fi et nm-applet, l'écran LightDM.
+
+## Saveur Ubuntu Desktop (GNOME, GDM)
+
+La même ISO hors ligne se fait pour Ubuntu Desktop 26.04 : `SAVEURS=ubuntu` (ou `SAVEURS="ubuntu xubuntu"`), le
+même pool. Aucun paquet propre à GNOME n'est à ajouter au pool : le pool contient tout ce que le rôle installe, avec
+toutes les dépendances, et l'essai ci-dessous le prouve sur le vrai système de l'ISO Ubuntu (aux versions de l'ISO).
+
+- Habillage Full Clear appliqué hors ligne, au premier démarrage : GDM (logo, fond Full Clear par
+  `com.ubuntu.login-screen`, pas de liste des comptes), fond et favoris de la session GNOME (Chrome en tête),
+  nom du PC sur le fond.
+- Wi-Fi dès l'écran de connexion GDM : GDM d'Ubuntu accorde déjà la connexion Wi-Fi système à son écran de connexion
+  (`/usr/share/polkit-1/rules.d/20-gdm.rules`, groupe `gdm`, session locale active) ; la règle Full Clear
+  `50-fullclear-wifi-connexion.rules` y ajoute la recherche et l'activation du Wi-Fi (comptes `gdm` et
+  `gdm-greeter-N`). NetworkManager démarre avant GDM. Un employé hors écran de connexion n'a pas ce droit.
+- Sur Ubuntu Desktop 26.04, le seul terminal est Ptyxis (réservé au groupe `sudo`) ; Firefox est le paquet de
+  transition vers le snap, retiré par « Chrome seul ».
+
+Essai : `tests/essai-hors-ligne-ubuntu.sh`. Il fait de la couche `casper/minimal.squashfs` de l'ISO officielle
+(source par défaut d'autoinstall, « Ubuntu Desktop (minimized) », GNOME 50, GDM 50) une image Docker, la coupe du
+réseau, puis : `preparer-cible.sh`, premier démarrage (rôle complet depuis le pool, bureau GNOME détecté), réglages
+GDM et GNOME lus par dconf comme les lisent l'écran de connexion et la session, droits polkit Wi-Fi réels
+(`pkcheck`, comptes `gdm`, `gdm-greeter-2`, `install`, employé), puis `verifier-poste.sh` complet sans aucun échec.
+`ISO_UBUNTU=<ISO vérifiée>` fabrique l'image (outil `sqfs2tar`, paquet `squashfs-tools-ng`), `POOL=<dossier>`
+réutilise un pool déjà fait. Non essayé : l'affichage réel de GDM et de GNOME Shell, le vrai Wi-Fi, l'installateur.

@@ -165,4 +165,9 @@ if [ -n "${IMAGE_UBUNTU_2404:-}" ]; then
   IMAGE_UBUNTU="$IMAGE_UBUNTU_2404" tests/essai-pull.sh
 fi
 
+if [ -n "${ISO_UBUNTU:-}" ] || docker image inspect "${IMAGE_ISO:-fullclear/ubuntu-desktop-iso:26.04.1}" >/dev/null 2>&1; then
+  etape "24. Hors ligne sur le vrai système de l'ISO Ubuntu Desktop (GNOME, GDM)"
+  tests/essai-hors-ligne-ubuntu.sh
+fi
+
 printf '\nTous les essais ont réussi.\n'
