@@ -111,6 +111,9 @@ tests/essai-artcraft.sh
 etape "17b. Mise à jour automatique signée : timer, refus non signé ou mauvaise clé, commit signé appliqué, retour en arrière, batterie, verrou"
 tests/essai-pull.sh
 
+etape "17b2. Polkit : refus réels pour un employé (règle piège et compte absent détectés)"
+tests/essai-polkit-employe.sh
+
 etape "17c. Sudoers : règles %admin neutralisées (sudo et sudo-rs), contrôle des groupes autorisés"
 tests/essai-sudoers.sh
 

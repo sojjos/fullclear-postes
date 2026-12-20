@@ -291,6 +291,34 @@ test_ "aucune règle polkit n'ouvre la gestion des services ni NetworkManager au
   for g in netdev empower; do for u in $(getent group "$g" | cut -d: -f4 | tr , " "); do id -nG "$u" | tr " " "\n" | grep -qx sudo || exit 1; done; done
   ! grep -Eqs "^[^#].*(netdev|empower)" /etc/security/group.conf'
 
+# Contrôle de COMPORTEMENT, en plus des contrôles de texte ci-dessus : polkit lui-même doit refuser ces actions à un
+# compte qui n'est pas administrateur (testeur, hors du groupe sudo ; FC_COMPTE_EMPLOYE pour les essais). Il couvre une règle en « ou », un nom d'action
+# rangé dans une variable, une règle générale qui accorde tout. Limite : le processus de testeur n'a pas de session
+# locale active (conteneur) ; une valeur par défaut « allow_active=yes » d'une action n'est donc pas vue ici.
+if command -v pkcheck >/dev/null && { [ -x /usr/lib/polkit-1/polkitd ] || [ -x /usr/libexec/polkitd ]; }; then
+  # Témoin : polkit répond bien (root, processus 1, a le droit) ; sinon un refus ne prouverait rien.
+  test_ "polkit répond (témoin : root autorisé)" pkcheck --action-id org.freedesktop.systemd1.manage-units --process 1
+  # Processus de l'employé : sleep lancé directement sous son identité (setpriv exécute sans processus intermédiaire,
+  # donc $! est bien ce sleep). Compte absent ou processus introuvable : ÉCHEC, jamais un faux vert.
+  employe="${FC_COMPTE_EMPLOYE:-testeur}"
+  pid_employe=""
+  if id "$employe" >/dev/null 2>&1; then
+    setpriv --reuid="$employe" --regid="$(id -g "$employe")" --init-groups sleep 120 >/dev/null 2>&1 < /dev/null &
+    pid_employe=$!
+    sleep 1
+  fi
+  test_ "processus de l'employé « $employe » prêt pour polkit" sh -c '[ -n "$1" ] && [ "$(ps -o user= -p "$1" 2>/dev/null | tr -d " ")" = "$2" ]' _ "$pid_employe" "$employe"
+  for action in org.freedesktop.hostname1.set-static-hostname org.freedesktop.systemd1.manage-units \
+                org.freedesktop.NetworkManager.settings.modify.system; do
+    if ! pkaction --action-id "$action" >/dev/null 2>&1; then
+      echo "  INFO  action $action absente de ce poste (paquet non installé) : rien à refuser"; continue
+    fi
+    # Refus = code 1 (non autorisé) ou 2 (mot de passe d'administrateur demandé) ; 0 = accordé ; autre = erreur.
+    test_ "polkit refuse à un employé : $action" sh -c '[ -n "$2" ] || exit 1; pkcheck --action-id "$1" --process "$2"; r=$?; [ "$r" = 1 ] || [ "$r" = 2 ]' _ "$action" "$pid_employe"
+  done
+  [ -z "$pid_employe" ] || kill "$pid_employe" 2>/dev/null || true
+else echo "  INFO  polkit absent : contrôle de comportement sauté"; fi
+
 echo "Sudoers"
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
 test_ "sudoers valide (visudo -c)" visudo -c
