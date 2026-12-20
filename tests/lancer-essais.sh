@@ -132,6 +132,9 @@ tests/essai-hors-ligne.sh
 etape "17l. installer-poste.sh sur Xubuntu 26.04 (XFCE, LightDM : réglages qui l'emportent sur lightdm.conf)"
 BUREAU_ESSAI=xfce tests/essai-installateur.sh
 
+etape "17m. Ordre de démarrage : le premier démarrage ne bloque pas l'écran de connexion (Plymouth)"
+tests/essai-ordre-demarrage.sh
+
 etape "17d. Fond d'écran : choix du format selon l'écran (16:9, 16:10, 3:2)"
 tests/essai-fond-ecran.sh
 

@@ -84,6 +84,18 @@ sudo fullclear-finalisation une-fois              # une tentative tout de suite
 - **Le compte `install` marche hors ligne** (compte local). Il est administrateur (`sudo`) : c'est le compte de mise
   en route. La finalisation ne crée pas de compte `fcadmin` sans mot de passe.
 
+## Dépannage : démarrage bloqué sur « plymouth-quit-wait »
+
+ISO fabriquées avant le correctif (dont celle de `f035d52`) : après la phrase du disque, le démarrage restait bloqué
+sur « Job plymouth-quit-wait.service/start running … / no limit ». Le premier démarrage attendait la fermeture de
+l'écran de démarrage, que fait l'écran de connexion, lui-même placé après le premier démarrage. Corrigé dans
+`premier-demarrage/fullclear-premier-demarrage.service` (essai `tests/essai-ordre-demarrage.sh`).
+
+Sur un poste déjà installé avec une ancienne ISO :
+- pour ce démarrage : Ctrl+Alt+F2, se connecter avec `install`, puis `sudo plymouth quit` ;
+- pour de bon : `sudo sed -i 's/ plymouth-quit-wait.service//' /etc/systemd/system/fullclear-premier-demarrage.service`
+  puis `sudo systemctl daemon-reload`.
+
 ## Essais
 
 `tests/essai-hors-ligne.sh` (étape 17k de `tests/lancer-essais.sh`) : pool fabriqué, puis conteneur **coupé du

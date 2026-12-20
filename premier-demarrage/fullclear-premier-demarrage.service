@@ -1,7 +1,11 @@
 [Unit]
 Description=Full Clear : premier démarrage (chiffrement, annuaire, logiciels)
 Wants=network-online.target
-After=network-online.target systemd-user-sessions.service plymouth-quit-wait.service
+# Pas d'After=plymouth-quit-wait.service : il attend que l'écran de démarrage se ferme, ce que fait l'écran de
+# connexion, lui-même placé APRÈS ce service (Before=display-manager) : interblocage vu sur la Surface (Xubuntu
+# 26.04, « Job plymouth-quit-wait.service/start running … / no limit »). Ce service ferme lui-même l'écran de
+# démarrage (ExecStartPre=plymouth quit) avant d'afficher ses questions sur tty1.
+After=network-online.target systemd-user-sessions.service plymouth-start.service
 Before=display-manager.service getty@tty1.service
 ConditionPathExists=/etc/fullclear/premier-demarrage
 
