@@ -1,0 +1,54 @@
+---
+# Arrêt rapide (10 s au plus pour une session ou un service sans délai propre) et console texte lisible (pas de gras
+# ANSI autour des noms d'unités, qui sortaient en carrés). Les travaux à ne pas couper gardent 15 minutes.
+- name: Créer les dossiers de réglages de systemd
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/system.conf.d
+    - /etc/systemd/user.conf.d
+    - /etc/default/grub.d
+
+- name: Délai d'arrêt par défaut de 10 s (système et sessions)
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/systemd/90-fullclear-arret.conf"
+    dest: "{{ item }}/90-fullclear-arret.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/systemd/system.conf.d
+    - /etc/systemd/user.conf.d
+  notify: Relire la configuration de systemd
+
+- name: Créer les dossiers des travaux à ne pas couper
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ base_arret_travaux_longs }}"
+
+- name: Garder 15 minutes aux travaux à ne pas couper (apt, mise à jour signée, installation Full Clear)
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/systemd/90-fullclear-arret-long.conf"
+    dest: "/etc/systemd/system/{{ item }}.d/90-fullclear-arret.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ base_arret_travaux_longs }}"
+  notify: Relire la configuration de systemd
+
+- name: Pas de couleurs systemd sur la console (noms des unités en carrés avec une police de 512 caractères)
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/systemd/90-fullclear-console.cfg"
+    dest: /etc/default/grub.d/90-fullclear-console.cfg
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Mettre à jour GRUB

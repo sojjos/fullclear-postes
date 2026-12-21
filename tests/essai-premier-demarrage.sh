@@ -57,6 +57,29 @@ printf 'plus-tard\n' | dans script -qec "env FC_ANNUAIRE=127.0.0.1:9 bash /usr/s
 grep -q "Installation reportée" "$travail/r.txt" && dans test -e /etc/fullclear/premier-demarrage && ok "reporté, drapeau gardé" || { ko "report"; tail -5 "$travail/r.txt"; }
 grep -q "clé de secours" "$travail/r.txt" && ko "la clé de secours est encore citée" || ok "rien sur la clé de secours ni Tang"
 
+echo "3b. ISO hors ligne : attente du réseau (Wi-Fi qui se connecte après le démarrage)"
+# Copie du dossier avec HORS_LIGNE=oui (sans pool : pas d'installation locale ici).
+# installer-poste.sh remplacé par un échec immédiat : seul l'enchaînement de l'écran est essayé ici.
+dans bash -c 'cp -a /usr/share/fullclear/poste /root/poste-hl && sed -i "s/^HORS_LIGNE=.*/HORS_LIGNE=\"oui\"/" /root/poste-hl/premier-demarrage/tang.conf
+  printf "#!/bin/sh\necho installateur-essai\nexit 1\n" > /root/poste-hl/installer-poste.sh'
+debut=$(date +%s)
+dans script -qec "env FC_RACINE=/root/poste-hl FC_ATTENTE_RESEAU=8 FC_ANNUAIRE=127.0.0.1:9 bash /root/poste-hl/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/hl1.txt" 2>&1 || true
+duree=$(( $(date +%s) - debut ))
+grep -q "Attente du réseau" "$travail/hl1.txt" && grep -q "premier démarrage reporté" "$travail/hl1.txt" && [ "$duree" -ge 8 ] && [ "$duree" -le 30 ] \
+  && ok "réseau absent : attente affichée, report après $duree s (FC_ATTENTE_RESEAU=8)" || { ko "attente du réseau ($duree s)"; tail -5 "$travail/hl1.txt"; }
+debut=$(date +%s)
+printf '\n' | dans script -qec "env FC_RACINE=/root/poste-hl FC_ATTENTE_RESEAU=60 FC_ANNUAIRE=127.0.0.1:9 bash /root/poste-hl/premier-demarrage/premier-demarrage.sh" /dev/null > "$travail/hl2.txt" 2>&1 || true
+duree=$(( $(date +%s) - debut ))
+grep -q "premier démarrage reporté" "$travail/hl2.txt" && [ "$duree" -le 15 ] && ok "Entrée : report tout de suite ($duree s au lieu de 60)" || { ko "Entrée pendant l'attente ($duree s)"; tail -5 "$travail/hl2.txt"; }
+# Le « Wi-Fi » arrive au bout de 5 s : un serveur se met à écouter pendant l'attente.
+dans bash -c 'nohup sh -c "sleep 5; exec python3 -m http.server 8637 --bind 127.0.0.1" >/dev/null 2>&1 &'
+debut=$(date +%s)
+{ sleep 14; printf 'plus-tard\n'; } | dans script -qec "env FC_RACINE=/root/poste-hl FC_ATTENTE_RESEAU=60 FC_ANNUAIRE=127.0.0.1:8637 bash /root/poste-hl/premier-demarrage/premier-demarrage.sh" /dev/null > "$travail/hl3.txt" 2>&1 || true
+grep -q "Poste Full Clear : premier démarrage" "$travail/hl3.txt" && grep -q "installateur-essai" "$travail/hl3.txt" && ! grep -q "premier démarrage reporté" "$travail/hl3.txt" \
+  && ok "réseau arrivé pendant l'attente : la suite (annuaire) commence" || { ko "réseau arrivé pendant l'attente"; tail -5 "$travail/hl3.txt"; }
+grep -q "Wi-Fi enregistré" "$travail/hl3.txt" && ! grep -q "pas de Wi-Fi" "$travail/hl3.txt" && ok "texte : le Wi-Fi « pour tous les utilisateurs » suffit" || ko "texte du Wi-Fi"
+dans test -e /etc/fullclear/premier-demarrage && ok "drapeau gardé" || ko "drapeau"
+
 echo "4. Serveur joignable : premier démarrage (réponses au clavier)"
 # Questions : mot de passe permanent RustDesk (deux fois ; serveur et clé viennent de l'ISO), mot de passe fcadmin
 # (deux fois), clé SSH.

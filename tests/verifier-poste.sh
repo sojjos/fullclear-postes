@@ -21,6 +21,8 @@ droits_sssd() {
 }
 test_ "sssd.conf root:sssd 0640 si sssd tourne sous sssd, sinon root:root 0600 (sssd : $(utilisateur_sssd))" droits_sssd /etc/sssd/sssd.conf
 test_ "mot de passe de liaison protégé de la même façon" droits_sssd /etc/sssd/conf.d/90-liaison.conf
+test_ "sockets d'activation de SSSD masqués (pas de « Failed to listen on sssd-nss.socket »)" sh -c 'for u in sssd-nss.socket sssd-pam.socket; do [ "$(systemctl is-enabled "$u" 2>/dev/null)" = masked ] || exit 1; done'
+test_ "aucun socket SSSD en échec" sh -c '! systemctl --failed --no-legend 2>/dev/null | grep -q "sssd-.*\.socket"'
 test_ "mot de passe de liaison illisible par un employé" sh -c '! runuser -u testeur -- cat /etc/sssd/conf.d/90-liaison.conf'
 test_ "aucun fichier de conf.d ignoré par SSSD (sssctl config-check)" sh -c 'r="$(sssctl config-check 2>&1)"; ! echo "$r" | grep -q "did not pass access check" && echo "$r" | grep -Eq "^Used configuration snippet files: [1-9]" && echo "$r" | grep -q "/etc/sssd/conf.d/90-liaison.conf"'
 test_ "pas de secret dans sssd.conf" sh -c '! grep -q ldap_default_authtok /etc/sssd/sssd.conf'
@@ -318,6 +320,26 @@ if command -v pkcheck >/dev/null && { [ -x /usr/lib/polkit-1/polkitd ] || [ -x /
   done
   [ -z "$pid_employe" ] || kill "$pid_employe" 2>/dev/null || true
 else echo "  INFO  polkit absent : contrôle de comportement sauté"; fi
+
+echo "Assistant de bienvenue"
+test_ "assistant de bienvenue masqué pour toutes les sessions" sh -c '[ "$(readlink /etc/systemd/user/gnome-initial-setup-first-login.service)" = /dev/null ]'
+test_ "nouveaux comptes : bienvenue déjà « faite » (/etc/skel)" test -s /etc/skel/.config/gnome-initial-setup-done
+test_ "assistant de bienvenue masqué aussi après une mise à jour (upgrade-login)" sh -c '[ "$(readlink /etc/systemd/user/gnome-initial-setup-upgrade-login.service)" = /dev/null ]'
+
+echo "Heure"
+if timedatectl show >/dev/null 2>&1; then
+  test_ "fuseau Europe/Brussels" sh -c '[ "$(timedatectl show -p Timezone --value)" = Europe/Brussels ]'
+  test_ "horloge matérielle en UTC (pas en heure locale)" sh -c '[ "$(timedatectl show -p LocalRTC --value)" = no ]'
+else echo "  INFO  timedatectl indisponible : heure non contrôlée"; fi
+
+echo "Arrêt rapide et console"
+test_ "arrêt : 10 s au plus par défaut (systemd l'applique)" sh -c '[ "$(systemctl show -p DefaultTimeoutStopUSec --value)" = 10s ]'
+test_ "arrêt : 10 s au plus pour les services des sessions" grep -qx "DefaultTimeoutStopSec=10s" /etc/systemd/user.conf.d/90-fullclear-arret.conf
+test_ "arrêt : apt et la mise à jour signée ne sont pas coupés (15 min)" sh -c 'for u in apt-daily-upgrade fullclear-ansible-pull; do grep -qx "TimeoutStopSec=15min" "/etc/systemd/system/$u.service.d/90-fullclear-arret.conf" || exit 1; done'
+test_ "console : pas de gras systemd (systemd.log_color=0 pour le noyau)" grep -q "systemd.log_color=0" /etc/default/grub.d/90-fullclear-console.cfg
+if [ -r /boot/grub/grub.cfg ]; then
+  test_ "console : systemd.log_color=0 dans grub.cfg" grep -q "systemd.log_color=0" /boot/grub/grub.cfg
+fi
 
 echo "Sudoers"
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'

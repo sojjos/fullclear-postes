@@ -13,7 +13,7 @@ ExecStart=/usr/local/sbin/fullclear-finalisation attendre
 Restart=on-failure
 RestartSec=60
 Nice=10
-TimeoutStopSec=120
+TimeoutStopSec=15min
 
 [Install]
 WantedBy=multi-user.target

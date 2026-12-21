@@ -61,6 +61,14 @@ grep -qE "etc/alternatives/default.plymouth -> .*themes/fullclear/fullclear.plym
 jouer -e base_plymouth_fullclear=true > "$travail/r2.txt"
 grep -Eq 'changed=0 .*failed=0' "$travail/r2.txt" && ok "second passage sans changement (initramfs pas refait)" || ko "second passage ($(grep -E 'ok=' "$travail/r2.txt" | tail -1))"
 
+# Une bibliothèque de l'écran de démarrage change (mise à jour simulée) : l'initramfs doit être refait au passage suivant.
+dans bash -c 'echo 0000 > /var/lib/fullclear/initramfs-versions.sha256'
+jouer -e base_plymouth_fullclear=true > "$travail/r2b.txt"
+grep -q "RUNNING HANDLER \[base : Reconstruire l'initramfs pour l'écran de démarrage\]" "$travail/r2b.txt" \
+  && ok "versions changées (plymouth, libdrm, libc, noyau) : initramfs refait" || ko "initramfs non refait après un changement de versions"
+jouer -e base_plymouth_fullclear=true > "$travail/r2c.txt"
+grep -Eq 'changed=0 .*failed=0' "$travail/r2c.txt" && ok "puis passage suivant sans changement" || ko "passage après reconstruction ($(grep -E 'ok=' "$travail/r2c.txt" | tail -1))"
+
 echo "verifier-poste.sh : section écran de démarrage"
 docker cp tests/verifier-poste.sh poste-plymouth:/root/verifier-poste.sh
 dans bash /root/verifier-poste.sh > "$travail/verif.txt" 2>&1 || true

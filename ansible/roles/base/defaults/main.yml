@@ -161,6 +161,29 @@ base_sssd_sans_secret: false
 # dernière connexion en ligne réussie. 30 (demande de Joska du 20/12/2026 : connexion locale après la première).
 base_sssd_hors_ligne_jours: 30
 
+# Fuseau horaire du poste (heure.yml) : aussi celui d'autoinstall.yaml.
+base_fuseau: Europe/Brussels
+
+# Arrêt rapide (arret-console.yml) : 10 s au plus par défaut ; ces travaux gardent 15 minutes (pas de dpkg coupé).
+base_arret_travaux_longs:
+  - apt-daily.service
+  - apt-daily-upgrade.service
+  - unattended-upgrades.service
+  - packagekit.service
+  - fullclear-ansible-pull.service
+  - fullclear-premier-demarrage.service
+  - fullclear-finalisation.service
+
+# Sockets d'activation de SSSD, masqués (sssd.conf : services = nss, pam ; voir sssd.yml).
+base_sssd_sockets:
+  - sssd-nss.socket
+  - sssd-pam.socket
+  - sssd-pam-priv.socket
+  - sssd-autofs.socket
+  - sssd-pac.socket
+  - sssd-ssh.socket
+  - sssd-sudo.socket
+
 # Pool local de l'ISO hors ligne (installer-poste.sh --paquets-locaux) : Chrome (clé), RustDesk et ArtCraft lus en
 # file:// dans ce dossier au lieu d'être téléchargés ; mêmes empreintes vérifiées. Vide : téléchargement habituel.
 base_paquets_locaux: ""

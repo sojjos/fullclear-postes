@@ -1,0 +1,41 @@
+---
+# Heure du poste : fuseau Europe/Brussels, horloge matérielle (RTC) en UTC comme le veut Linux, synchronisation réseau.
+# Un PC qui vient de Windows a son horloge matérielle en heure LOCALE : lue en UTC, l'heure avance d'1 h (2 h en été)
+# tant que le poste n'a pas eu de réseau. Dès la première synchronisation (systemd-timesyncd), l'heure est juste et
+# l'horloge matérielle est remise en UTC.
+- name: Lire le fuseau, l'horloge matérielle et la synchronisation
+  ansible.builtin.command: timedatectl show -p Timezone -p LocalRTC -p NTP
+  register: base_heure
+  changed_when: false
+  failed_when: false
+  when: ansible_facts.service_mgr == 'systemd'
+
+- name: Fuseau horaire Europe/Brussels
+  ansible.builtin.command: timedatectl set-timezone {{ base_fuseau | quote }}
+  register: base_heure_fuseau
+  changed_when: base_heure_fuseau.rc == 0
+  failed_when: false
+  when:
+    - ansible_facts.service_mgr == 'systemd'
+    - base_heure.rc | default(1) == 0
+    - ("Timezone=" ~ base_fuseau) not in base_heure.stdout_lines
+
+- name: Horloge matérielle en UTC (jamais en heure locale)
+  ansible.builtin.command: timedatectl set-local-rtc 0
+  register: base_heure_rtc
+  changed_when: base_heure_rtc.rc == 0
+  failed_when: false
+  when:
+    - ansible_facts.service_mgr == 'systemd'
+    - base_heure.rc | default(1) == 0
+    - "'LocalRTC=yes' in base_heure.stdout_lines"
+
+- name: Synchronisation de l'heure par le réseau
+  ansible.builtin.command: timedatectl set-ntp true
+  register: base_heure_ntp
+  changed_when: base_heure_ntp.rc == 0
+  failed_when: false
+  when:
+    - ansible_facts.service_mgr == 'systemd'
+    - base_heure.rc | default(1) == 0
+    - "'NTP=no' in base_heure.stdout_lines"

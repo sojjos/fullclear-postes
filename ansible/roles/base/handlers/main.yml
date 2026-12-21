@@ -87,3 +87,16 @@
   args:
     executable: /bin/bash
   changed_when: true
+
+- name: Relire la configuration de systemd
+  ansible.builtin.systemd_service:
+    daemon_reexec: true
+  when: ansible_facts.service_mgr == 'systemd'
+
+# Sans GRUB (conteneur d'essai), rien à faire.
+- name: Mettre à jour GRUB
+  ansible.builtin.shell: |
+    if command -v update-grub >/dev/null && [ -e /boot/grub/grub.cfg ]; then update-grub; else echo "pas de GRUB"; fi
+  args:
+    executable: /bin/bash
+  changed_when: true

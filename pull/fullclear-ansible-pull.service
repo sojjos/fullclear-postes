@@ -11,3 +11,4 @@ ExecStart=/usr/local/sbin/fullclear-ansible-pull
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=2h
+TimeoutStopSec=15min

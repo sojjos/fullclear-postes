@@ -252,6 +252,19 @@
   when: "'pam_mkhomedir.so' not in (base_pam_session.content | b64decode)"
   changed_when: true
 
+# sssd.conf liste « services = nss, pam » : sssd.service lance lui-même ces répondeurs. Si leurs sockets d'activation
+# (sssd-nss.socket, sssd-pam.socket...) sont aussi actifs, ils se disputent les mêmes tubes : « Failed to listen on
+# sssd-nss.socket » au démarrage (vu sur le ThinkPad). Les sockets sont donc masqués : un seul mode, le monolithique.
+- name: Masquer les sockets d'activation de SSSD (répondeurs lancés par sssd.service)
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    masked: true
+    state: stopped
+  loop: "{{ base_sssd_sockets }}"
+  failed_when: false
+  when: ansible_facts.service_mgr == 'systemd'
+
 - name: Démarrer SSSD
   ansible.builtin.systemd_service:
     name: sssd

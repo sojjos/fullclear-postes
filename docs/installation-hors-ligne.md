@@ -67,7 +67,7 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    depuis le pool de la clé (`installer-poste.sh --paquets-locaux`, apt limité au pool, Chrome, RustDesk et ArtCraft
    lus en `file://` avec les mêmes empreintes) : réglages, Chrome seul, LibreOffice, ArtCraft, RustDesk, mises à
    jour automatiques. Environ 10 minutes, une seule fois ; le pool est ensuite effacé du poste.
-4. Puis, si l'annuaire ne répond pas dans les 20 secondes, la suite (annuaire, RustDesk) se reporte seule et
+4. Puis, si l'annuaire ne répond pas après une attente du réseau de 90 secondes au plus (Entrée pour passer ; le Wi-Fi enregistré « pour tous les utilisateurs » se connecte seul pendant ce temps), la suite (annuaire, RustDesk) se reporte seule et
    l'écran de connexion (LightDM ou GDM) arrive.
 5. Se connecter avec le compte **`install`**. Choisir le Wi-Fi avec l'**icône réseau** (nm-applet). Le Wi-Fi est
    rendu disponible pour **tout le système** dès qu'il se connecte (script `90-fullclear-wifi-systeme` de
@@ -102,6 +102,16 @@ sudo fullclear-finalisation une-fois              # une tentative tout de suite
 ```
 
 ## Ce qu'il faut savoir
+
+- **Heure** : fuseau Europe/Brussels (autoinstall et rôle), horloge matérielle en UTC comme le veut Linux. Un PC qui
+  vient de Windows garde son horloge matérielle en heure locale : tant qu'il n'a pas eu de réseau, l'heure affichée
+  avance d'1 h (2 h en été). Dès la première connexion, la synchronisation réseau la corrige et remet l'horloge
+  matérielle en UTC ; plus rien à faire ensuite. Le rôle vérifie aussi que l'horloge matérielle n'est pas en heure
+  locale et que la synchronisation est active.
+- **Pas d'assistant de bienvenue** à la première session (gnome-initial-setup, « Activer Ubuntu Pro ») : masqué
+  pour tous les comptes ; annonces Ubuntu Pro coupées dans apt.
+- **Arrêt** : 10 s au plus (15 min seulement si apt ou une installation Full Clear tourne) ; noms des unités lisibles
+  sur la console (`systemd.log_color=0`).
 
 - **Plus de chiffrement du disque** (décision de Joska du 20/12/2026, après avertissement) : rien à taper au
   démarrage, câble ou pas. Un disque sorti d'un PC volé se lit sans mot de passe. Les postes déjà chiffrés par une

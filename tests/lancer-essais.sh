@@ -114,6 +114,9 @@ tests/essai-pull.sh
 etape "17b2. Polkit : refus réels pour un employé (règle piège et compte absent détectés)"
 tests/essai-polkit-employe.sh
 
+etape "17b3. Assistant de bienvenue : aucune écriture de root dans un dossier personnel (lien ~/.config piégé)"
+tests/essai-bienvenue.sh
+
 etape "17c. Sudoers : règles %admin neutralisées (sudo et sudo-rs), contrôle des groupes autorisés"
 tests/essai-sudoers.sh
 

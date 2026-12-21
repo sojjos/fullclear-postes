@@ -21,6 +21,8 @@ TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
 TimeoutStartSec=infinity
+# Arrêt du poste pendant l'installation : ne pas couper dpkg (10 s par défaut ailleurs, system.conf.d).
+TimeoutStopSec=15min
 
 [Install]
 WantedBy=multi-user.target

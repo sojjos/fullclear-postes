@@ -7,6 +7,38 @@
     name: [plymouth, plymouth-theme-spinner]
     state: present
   when: base_plymouth_fullclear | bool
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
+
+# L'écran de démarrage tourne depuis l'initramfs : si plymouth, libdrm, libc ou le noyau ont changé depuis la dernière
+# reconstruction (mise à jour, pool de la clé), l'initramfs est refait, une fois, à la fin du passage.
+- name: Lire les versions qui comptent pour l'initramfs
+  ansible.builtin.shell: |
+    set -o pipefail
+    dpkg-query -W -f='${Package} ${Version}\n' plymouth plymouth-theme-spinner 'libdrm2*' 'libc6' 'linux-image-*' 'dracut*' \
+      2>/dev/null | sort | sha256sum | cut -d' ' -f1
+  args:
+    executable: /bin/bash
+  register: base_initramfs_versions
+  changed_when: false
+  failed_when: false
+
+- name: Créer le dossier d'état Full Clear
+  ansible.builtin.file:
+    path: /var/lib/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Noter les versions de la dernière reconstruction de l'initramfs
+  ansible.builtin.copy:
+    content: "{{ base_initramfs_versions.stdout | trim }}\n"
+    dest: /var/lib/fullclear/initramfs-versions.sha256
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_initramfs_versions.stdout | default('') | length == 64
+  notify: Reconstruire l'initramfs pour l'écran de démarrage
 
 - name: Créer le dossier du thème Full Clear
   ansible.builtin.file:

@@ -101,6 +101,15 @@
 - name: Inclure les mises à jour de sécurité
   ansible.builtin.include_tasks: mises-a-jour.yml
 
+- name: Inclure l'arrêt rapide et la console lisible
+  ansible.builtin.include_tasks: arret-console.yml
+
+- name: Inclure la suppression de l'assistant de bienvenue et des rappels Ubuntu Pro
+  ansible.builtin.include_tasks: bienvenue.yml
+
+- name: Inclure l'heure du poste (fuseau, horloge matérielle en UTC, synchronisation)
+  ansible.builtin.include_tasks: heure.yml
+
 - name: Inclure RustDesk
   ansible.builtin.include_tasks: rustdesk.yml
   when: base_rustdesk | bool

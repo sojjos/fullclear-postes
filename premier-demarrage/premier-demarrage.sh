@@ -8,8 +8,8 @@
 # liaison Tang, suppression de la phrase temporaire.
 #
 # ISO hors ligne (HORS_LIGNE=oui) : d'abord tous les logiciels depuis la clé, sans réseau ; ensuite, si le serveur
-# (annuaire, ou Tang pour un disque chiffré) ne répond pas dans les 20 secondes, la suite est reportée seule et l'écran
-# de connexion arrive. Cet écran revient à chaque démarrage tant que la suite n'est pas faite.
+# (annuaire, ou Tang pour un disque chiffré) ne répond pas dans les 90 secondes (Entrée pour passer), la suite est
+# reportée seule et l'écran de connexion arrive. Cet écran revient à chaque démarrage tant que la suite n'est pas faite.
 set -uo pipefail
 racine="${FC_RACINE:-/usr/share/fullclear/poste}"
 drapeau=/etc/fullclear/premier-demarrage
@@ -53,10 +53,20 @@ if [ "$HORS_LIGNE" = oui ]; then
       sleep 5
     fi
   fi
+  # Attente du réseau : le Wi-Fi « disponible pour tous les utilisateurs » (connexion système) se connecte seul au
+  # démarrage, mais il lui faut souvent 20 à 60 s. On attend jusqu'à FC_ATTENTE_RESEAU secondes (90 par défaut) ;
+  # Entrée pour passer tout de suite.
+  attente="${FC_ATTENTE_RESEAU:-90}"
   joignable=0
-  for _ in 1 2 3 4; do
+  debut=$(date +%s)
+  printf '\nAttente du réseau (câble, ou Wi-Fi enregistré pour tous les utilisateurs), %s s au plus.\n' "$attente"
+  printf 'Entrée pour passer et aller à l'"'"'écran de connexion.\n'
+  while true; do
     if joint; then joignable=1; break; fi
-    sleep 1
+    [ $(( $(date +%s) - debut )) -lt "$attente" ] || break
+    if IFS= read -r -t 3 _; then break; fi
+    # Pas de clavier (essais, entrée fermée) : read rend la main tout de suite, on attend quand même.
+    [ -t 0 ] || sleep 3
   done
   if [ "$joignable" = 0 ]; then
     echo "Poste Full Clear : pas de réseau, premier démarrage reporté. Se connecter avec le compte d'installation,"
@@ -72,7 +82,7 @@ if [ "$chiffre" = 1 ]; then
   Poste Full Clear : premier démarrage
 ==============================================================================
 Ce poste termine son installation. Il faut :
-  - le câble réseau branché (pas de Wi-Fi à cette étape) ;
+  - le réseau : câble, ou Wi-Fi enregistré « pour tous les utilisateurs » ;
   - la clé de secours du disque (gestionnaire de mots de passe) ;
   - le mot de passe du compte de liaison de l'annuaire, et la configuration RustDesk.
 Rien de ce que vous tapez n'est affiché ni écrit sur le disque.
@@ -82,7 +92,8 @@ else
 ==============================================================================
   Poste Full Clear : premier démarrage
 ==============================================================================
-Ce poste termine son installation (annuaire). Il faut le réseau, et :
+Ce poste termine son installation (annuaire). Il faut le réseau (câble, ou Wi-Fi enregistré
+« pour tous les utilisateurs », par exemple choisi dans la session install), et :
   - le mot de passe du compte de liaison de l'annuaire ;
   - la configuration RustDesk (facultatif : Entrée pour passer).
 Rien de ce que vous tapez n'est affiché.

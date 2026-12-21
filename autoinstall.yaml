@@ -75,6 +75,12 @@ autoinstall:
     - cp /cdrom/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /target/etc/systemd/system/
     - touch /target/etc/fullclear/premier-demarrage
     - curtin in-target -- systemctl enable fullclear-premier-demarrage.service
+    # Arrêt rapide (10 s) et console lisible dès le premier démarrage (le rôle base les pose aussi).
+    - mkdir -p /target/etc/systemd/system.conf.d /target/etc/systemd/user.conf.d /target/etc/default/grub.d
+    - cp /cdrom/fullclear/poste/systemd/90-fullclear-arret.conf /target/etc/systemd/system.conf.d/
+    - cp /cdrom/fullclear/poste/systemd/90-fullclear-arret.conf /target/etc/systemd/user.conf.d/
+    - cp /cdrom/fullclear/poste/systemd/90-fullclear-console.cfg /target/etc/default/grub.d/
+    - curtin in-target -- update-grub
     # ISO hors ligne (HORS_LIGNE=oui) : paquets du pool local, Wi-Fi depuis l'écran de connexion, finalisation au
     # premier réseau. Ne fait rien sur une ISO fabriquée sans ce mode.
     - sh /cdrom/fullclear/poste/hors-ligne/preparer-cible.sh

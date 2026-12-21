@@ -1,0 +1,52 @@
+---
+# Pas d'assistant de bienvenue (gnome-initial-setup, écran « Activer Ubuntu Pro ») à la première ouverture de session,
+# pour aucun compte (install et comptes de l'annuaire) ; pas de rappels Ubuntu Pro dans apt. Le paquet reste installé
+# (sa règle polkit 20-gnome-initial-setup.rules ne concerne que son propre compte) : ses services de session sont
+# masqués pour tous les comptes, ce qui suffit, y compris pour les comptes déjà ouverts. Le fichier « déjà fait » est
+# aussi posé dans /etc/skel (nouveaux comptes). Jamais d'écriture de root dans un dossier personnel : un lien
+# symbolique posé par l'utilisateur (~/.config vers /usr/local/sbin) ferait changer le propriétaire de la cible.
+- name: Masquer l'assistant de bienvenue pour toutes les sessions
+  ansible.builtin.file:
+    src: /dev/null
+    dest: "/etc/systemd/user/{{ item }}"
+    state: link
+    force: true
+  loop:
+    - gnome-initial-setup-first-login.service
+    - gnome-initial-setup-upgrade-login.service
+
+- name: Créer le dossier de configuration des nouveaux comptes
+  ansible.builtin.file:
+    path: /etc/skel/.config
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Assistant de bienvenue noté « fait » pour les nouveaux comptes
+  ansible.builtin.copy:
+    dest: /etc/skel/.config/gnome-initial-setup-done
+    content: "yes"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Repérer le client Ubuntu Pro
+  ansible.builtin.stat:
+    path: /usr/bin/pro
+  register: base_pro
+
+- name: Lire les annonces Ubuntu Pro dans apt
+  ansible.builtin.command: pro config show apt_news
+  register: base_pro_apt_news
+  changed_when: false
+  failed_when: false
+  when: base_pro.stat.exists
+
+- name: Couper les annonces Ubuntu Pro dans apt
+  ansible.builtin.command: pro config set apt_news=false
+  changed_when: true
+  failed_when: false
+  when:
+    - base_pro.stat.exists
+    - base_pro_apt_news.stdout is not search('(?i)false')
