@@ -1,0 +1,37 @@
+---
+# SSH réservé aux administrateurs du poste (groupe sudo : fcadmin, install) : un compte d'employé de l'annuaire ne peut
+# pas ouvrir de session SSH, même avec un mot de passe valide. Rien à faire si le serveur SSH n'est pas installé.
+- name: Repérer le serveur SSH
+  ansible.builtin.stat:
+    path: /usr/sbin/sshd
+  register: base_sshd
+
+- name: Réserver SSH au groupe {{ base_groupe_admin }}
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/90-fullclear.conf
+    content: |
+      # Écrit par Ansible (rôle base, ssh.yml) : SSH réservé aux administrateurs du poste.
+      AllowGroups {{ base_groupe_admin }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: base_ssh_reglage
+  when: base_sshd.stat.exists
+
+# Seulement si le service tourne (avec ssh.socket, chaque connexion relit déjà la configuration).
+- name: Lire l'état du serveur SSH
+  ansible.builtin.systemd_service:
+    name: ssh
+  register: base_ssh_service
+  failed_when: false
+  when:
+    - base_ssh_reglage is changed
+    - ansible_facts.service_mgr | default('') == 'systemd'
+
+- name: Relire la configuration du serveur SSH
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: reloaded
+  when:
+    - base_ssh_reglage is changed
+    - base_ssh_service.status.ActiveState | default('') == 'active'

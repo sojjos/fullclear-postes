@@ -19,6 +19,8 @@
 #   --forcer              accepte une version d'Ubuntu non prévue
 #   --secrets-fichier F   sans question (finalisation d'un poste installé hors ligne) : secrets lus dans F (root, 0600)
 #   --paquets-locaux DIR  sans réseau : apt limité au pool local DIR (ISO hors ligne), Chrome, RustDesk, ArtCraft lus dedans
+#   --exiger-annuaire     arrêt (code 3) si l'annuaire ne répond pas ou refuse la liaison, au lieu du mode sans serveur
+#   --sans-question-rustdesk  ne demande rien pour RustDesk (nouvel essai du premier démarrage : déjà demandé)
 #   --aide                affiche cette aide
 #
 # Ce que fait le script : vérifie Ubuntu, installe Ansible (apt), télécharge une version FIXE de la
@@ -47,6 +49,11 @@ JOURNAL="/var/log/fullclear-installation.log"
 
 sans_serveur=0; annuaire="authentik"; bureau="auto"; artcraft=true; bureautique=true; chiffrement=false; tang_thp=""; tang_url="https://tang.fullclear.be"; ca=""; coffre=""; forcer=0
 archive_url=""; archive_sha=""; retirer_sudo=(); commit_depart=""; secrets_fichier=""; admin_opts=(); paquets_locaux=""; apt_local=""
+exiger_annuaire=0; question_rustdesk=1
+# Commun avec la mise à jour automatique (fullclear-ansible-pull) : jamais deux installations Ansible en même temps.
+# Dans /run/fullclear (0700, root) : un employé ne peut ni ouvrir ni bloquer ce verrou.
+VERROU=/run/fullclear/installation.lock
+LIAISON_EN_PLACE=/etc/sssd/conf.d/90-liaison.conf
 
 dire()   { printf '\n== %s\n' "$*"; }
 info()   { printf '   %s\n' "$*"; }
@@ -83,6 +90,8 @@ while [ $# -gt 0 ]; do
     --forcer) forcer=1 ;;
     --secrets-fichier) secrets_fichier="${2:?}"; shift ;;
     --paquets-locaux) paquets_locaux="${2:?}"; shift ;;
+    --exiger-annuaire) exiger_annuaire=1 ;;
+    --sans-question-rustdesk) question_rustdesk=0 ;;
     --aide|-h) aide; exit 0 ;;
     *) arreter "option inconnue : $1 (voir --aide)" ;;
   esac
@@ -96,6 +105,17 @@ if [ "$chiffrement" = true ]; then
 fi
 
 [ "$(id -u)" = 0 ] || arreter "lancer avec sudo : curl -fsSL ... | sudo bash"
+[ "$exiger_annuaire" = 0 ] || [ "$sans_serveur" = 0 ] || arreter "--exiger-annuaire et --sans-serveur ne vont pas ensemble"
+
+# Un seul passage Ansible à la fois sur le poste (installation, premier démarrage, mise à jour automatique) : on attend
+# jusqu'à 15 minutes que l'autre se termine.
+install -d -m 0700 -o root -g root /run/fullclear
+( umask 077; : >> "$VERROU" )
+exec 8>"$VERROU"
+if ! flock -n 8; then
+  info "Une autre installation ou mise à jour Full Clear tourne : attente (15 minutes au plus)."
+  flock -w 900 8 || arreter "une autre installation ou mise à jour Full Clear tourne encore ($VERROU)"
+fi
 
 # Les questions passent par le terminal, même quand le script arrive par « curl | sudo bash ».
 # Avec --secrets-fichier (finalisation d'un poste installé hors ligne) : aucune question, aucun terminal.
@@ -109,17 +129,23 @@ if [ -n "$secrets_fichier" ]; then
 else
   exec 3</dev/tty 2>/dev/null || arreter "pas de terminal : lancer la commande dans un terminal ouvert sur ce PC"
 fi
+# FC_DELAI_QUESTION (premier démarrage) : secondes sans réponse avant d'abandonner (code 3), pour que l'écran de
+# connexion arrive toujours. Vide : on attend sans limite (commande lancée à la main).
+# Appelé dans « $(...) » : le message va au terminal, sinon il serait avalé avec la réponse.
+sans_reponse() { printf '\nARRÊT : pas de réponse au clavier\n' >/dev/tty; exit 3; }
+delai_question=()
+[[ "${FC_DELAI_QUESTION:-}" =~ ^[0-9]+$ ]] && delai_question=(-t "$FC_DELAI_QUESTION")
 lire_secret() {
   local valeur
   printf '%s' "$1" >/dev/tty
-  IFS= read -rs valeur <&3 || arreter "plus de réponse au clavier"
+  IFS= read -rs "${delai_question[@]}" valeur <&3 || sans_reponse
   printf '\n' >/dev/tty
   printf '%s' "$valeur"
 }
 lire() {
   local valeur
   printf '%s' "$1" >/dev/tty
-  IFS= read -r valeur <&3 || arreter "plus de réponse au clavier"
+  IFS= read -r "${delai_question[@]}" valeur <&3 || sans_reponse
   printf '%s' "$valeur"
 }
 lire_mot_de_passe_nouveau() {
@@ -158,8 +184,21 @@ if [ -n "$paquets_locaux" ]; then
   info "Paquets depuis le pool local $paquets_locaux (sans réseau)."
 fi
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq </dev/null
-apt-get install -y -qq ansible-core curl ca-certificates openssl </dev/null >/dev/null
+# Les mises à jour automatiques d'Ubuntu ne doivent pas tenir le verrou d'apt pendant l'installation : elles sont
+# arrêtées proprement (elles finissent le paquet en cours), puis apt attend le verrou jusqu'à 10 minutes.
+for u in apt-daily.service apt-daily-upgrade.service unattended-upgrades.service; do
+  systemctl stop "$u" >/dev/null 2>&1 || true
+done
+# Une coupure pendant dpkg laisse des paquets à moitié installés : on termine d'abord ce qui était commencé.
+if [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ]; then
+  info "Paquets à moitié installés (coupure) : dpkg --configure -a."
+  dpkg --configure -a </dev/null >/dev/null 2>&1 || true
+fi
+APT_VERROU=(-o DPkg::Lock::Timeout=600)
+# Réseau capricieux : un échec de la mise à jour des listes n'arrête pas tout, les listes en place servent.
+apt-get "${APT_VERROU[@]}" update -qq </dev/null \
+  || info "ATTENTION : apt-get update a échoué (réseau ?) : listes de paquets déjà en place utilisées."
+apt-get "${APT_VERROU[@]}" install -y -qq ansible-core curl ca-certificates openssl ldap-utils </dev/null >/dev/null
 info "$(ansible --version | head -1)"
 # La suite appelle /usr/bin/curl (paquet apt) : sur certains postes, « curl » est un snap qui affiche un avertissement.
 [ -x /usr/bin/curl ] || arreter "/usr/bin/curl absent après l'installation par apt"
@@ -211,15 +250,27 @@ else
 fi
 
 dire "4. Annuaire ($annuaire)"
-sssd=true
+# sssd_sans_secret : la liaison est déjà faite (90-liaison.conf) et aucun nouveau mot de passe n'est donné. SSSD reste
+# alors configuré tel quel (comme la mise à jour automatique) : une installation sans serveur ne le défait jamais.
+sssd=true; sssd_sans_secret=false
+liaison_en_place=0; [ -s "$LIAISON_EN_PLACE" ] && liaison_en_place=1
+sans_liaison() {  # raison
+  if [ "$liaison_en_place" = 1 ]; then
+    sssd_sans_secret=true; info "$1 : la liaison déjà en place est gardée (SSSD inchangé)."
+  else
+    sssd=false; info "$1 : SSSD sauté."
+  fi
+}
 if [ "$sans_serveur" = 1 ]; then
-  sssd=false; info "Mode sans serveur demandé : SSSD sauté."
+  sans_liaison "Mode sans serveur demandé"
 elif [ -n "$secrets_fichier" ] && [ -z "$(secret_lu LIAISON)" ]; then
-  sssd=false; info "Mot de passe de liaison laissé pour plus tard au premier démarrage : SSSD sauté."
+  sans_liaison "Mot de passe de liaison laissé pour plus tard"
 elif timeout 5 bash -c "exec 9<>/dev/tcp/$LDAP_HOTE/$LDAP_PORT" 2>/dev/null; then
   info "$LDAP_HOTE:$LDAP_PORT répond : SSSD sera configuré."
+elif [ "$exiger_annuaire" = 1 ]; then
+  arreter "l'annuaire $LDAP_HOTE:$LDAP_PORT ne répond pas (réseau ?) : rien n'est appliqué"
 else
-  sssd=false; info "$LDAP_HOTE:$LDAP_PORT ne répond pas : mode sans serveur, SSSD sauté."
+  sans_liaison "$LDAP_HOTE:$LDAP_PORT ne répond pas"
 fi
 extra_ca=()
 if [ -n "$ca" ]; then
@@ -228,6 +279,30 @@ if [ -n "$ca" ]; then
 fi
 
 dire "5. Secrets (rien n'est affiché ni écrit sur le disque)"
+# Test du mot de passe de liaison juste après la saisie, AVANT Ansible, avec la même bibliothèque que SSSD (libldap) :
+# 0 accepté (32 : base introuvable, mais TLS et liaison acceptés), 49 mot de passe refusé : redemandé. Autre code
+# (TLS, réseau, autorité en DER) : on continue, le rôle refait le test et n'active rien s'il échoue.
+# L'adresse, le compte et la base viennent des valeurs du rôle (defaults/main.yml, base_annuaires).
+liaison_code=0; liaison_erreur=""
+tester_liaison() {  # mot de passe
+  local valeurs uri dn base bundle
+  valeurs="$(python3 -c 'import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))["base_annuaires"][sys.argv[2]]
+print(d["uri"]); print(d["liaison_dn"]); print(d["base_dn"])' "$racine/ansible/roles/base/defaults/main.yml" "$annuaire" 2>/dev/null)" \
+    || { liaison_code=0; liaison_erreur="valeurs de l'annuaire illisibles : test laissé à Ansible"; return 0; }
+  uri="$(sed -n 1p <<<"$valeurs")"; dn="$(sed -n 2p <<<"$valeurs")"; base="$(sed -n 3p <<<"$valeurs")"
+  bundle=/etc/ssl/certs/ca-certificates.crt
+  if [ -n "$ca" ] && grep -q 'BEGIN CERTIFICATE' "$ca" 2>/dev/null; then
+    bundle="$travail/ca-essai.pem"; cat /etc/ssl/certs/ca-certificates.crt "$ca" > "$bundle" 2>/dev/null
+  fi
+  set +e; trap - ERR
+  liaison_erreur="$(printf '%s' "$1" | LDAPTLS_CACERT="$bundle" LDAPTLS_REQCERT=demand \
+    ldapsearch -x -LLL -H "$uri" -D "$dn" -y /dev/stdin -b "$base" -s base -l 10 -o nettimeout=10 dn 2>&1 >/dev/null)"
+  liaison_code=$?
+  set -e; trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR
+  [ "$liaison_code" = 32 ] && liaison_code=0
+  return 0
+}
 liaison=""; rustdesk_config=""; rustdesk_mdp=""; admin_hache=""; cle_ssh=""; secours=""
 phrase_installation="$PHRASE_INSTALLATION_ISO"
 if [ -n "$secrets_fichier" ]; then
@@ -236,6 +311,10 @@ if [ -n "$secrets_fichier" ]; then
   [ "$chiffrement" != true ] || arreter "--secrets-fichier ne va pas avec --chiffrement (clé de secours tapée au premier démarrage)"
   info "Secrets lus dans $secrets_fichier (finalisation d'un poste installé hors ligne)."
   liaison="$(secret_lu LIAISON)"
+  if [ -n "$liaison" ] && [ "$sssd" = true ] && [ "$sssd_sans_secret" = false ]; then
+    tester_liaison "$liaison"
+    [ "$liaison_code" != 49 ] || arreter "mot de passe de liaison refusé par l'annuaire"
+  fi
   rustdesk_config="$(secret_lu RUSTDESK_CONFIG)"; rustdesk_mdp="$(secret_lu RUSTDESK_MDP)"
   cle_ssh="$(secret_lu CLE_SSH)"
   # Poste installé hors ligne avec le compte « install » : pas de compte fcadmin créé sans mot de passe.
@@ -285,11 +364,21 @@ lire_mdp_facultatif() {  # question : vide = plus tard, sinon deux fois
 if [ -n "$secrets_fichier" ]; then
   :
 elif [ -z "$coffre" ]; then
-  if [ "$sssd" = true ]; then
-    liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
-    [ -n "$liaison" ] || arreter "mot de passe de liaison vide"
+  if [ "$sssd" = true ] && [ "$sssd_sans_secret" = false ]; then
+    while true; do
+      liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
+      [ -n "$liaison" ] || { printf 'Vide, recommencer.\n' >/dev/tty; continue; }
+      tester_liaison "$liaison"
+      [ "$liaison_code" = 0 ] && { info "Mot de passe de liaison accepté par l'annuaire."; break; }
+      if [ "$liaison_code" = 49 ]; then printf 'Mot de passe refusé par l'"'"'annuaire, recommencer.\n' >/dev/tty; continue; fi
+      # Autre échec (certificat, réseau) : Ansible refait le test et donne le message détaillé (empreintes).
+      info "Test de l'annuaire impossible ici (code $liaison_code) : le contrôle détaillé suit."
+      break
+    done
   fi
-  if [ -n "$rustdesk_serveur" ]; then
+  if [ "$question_rustdesk" = 0 ]; then
+    info "RustDesk : pas de question (déjà demandé ; réglage plus tard avec la même commande)."
+  elif [ -n "$rustdesk_serveur" ]; then
     rustdesk_mdp="$(lire_mdp_facultatif "Mot de passe permanent RustDesk")"
   else
     rustdesk_config="$(lire_secret "Configuration du serveur RustDesk (chaîne exportée ; vide = plus tard) : ")"
@@ -341,6 +430,9 @@ if [ "$chiffrement" = true ]; then
   chiffrement_opts=(-e base_chiffrement=true -e base_chiffrement_disque=true -e base_chiffrement_initramfs=true
     -e "{\"base_tang_serveurs\": [{\"url\": \"$tang_url\", \"thp\": \"$tang_thp\"}]}")
 fi
+# Liaison déjà en place, pas de nouveau mot de passe : rien à tester avec l'annuaire (comme la mise à jour automatique).
+sssd_opts=()
+[ "$sssd_sans_secret" = false ] || sssd_opts=(-e base_sssd_controle_connexion=false)
 coffre_opts=()
 [ -z "$coffre" ] || coffre_opts=(-e "@$(readlink -f "$coffre")" --ask-vault-pass)
 set +e
@@ -351,7 +443,7 @@ trap - ERR
   FC_LUKS_INSTALL="$phrase_installation" FC_LUKS_SECOURS="$secours" \
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
-    -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_logiciels_bureautique=$bureautique" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
+    -e "base_sssd=$sssd" -e "base_sssd_sans_secret=$sssd_sans_secret" "${sssd_opts[@]}" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_logiciels_bureautique=$bureautique" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
     "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" "${rustdesk_opts[@]}" ${paquets_locaux:+-e "base_paquets_locaux=$paquets_locaux"} ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e

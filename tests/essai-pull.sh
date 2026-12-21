@@ -4,6 +4,7 @@
 # une clé SSH d'essai, créée ici et jetée à la fin, est la seule clé autorisée.
 # Contrôles : timer présent et actif ; aucune clé autorisée = refus ; commit non signé, commit signé par une autre
 # clé : refus, rien appliqué ; commit signé : appliqué ; retour en arrière refusé ; batterie faible : sauté ;
+# installation en cours, premier démarrage pas terminé, disque presque plein : sauté ;
 # un seul passage à la fois ; état lu par verifier-poste.
 # À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, CA_PROXY, CGROUP_HOTE.
 set -euo pipefail
@@ -138,8 +139,20 @@ dans env FC_ALIMENTATION=/root/alim /usr/local/sbin/fullclear-ansible-pull >/dev
 dans bash -c 'echo 1 > /root/alim/AC/online'
 dans env FC_ALIMENTATION=/root/alim /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
 [ "$(etat resultat)" = ok ] && ok "sur secteur : passage fait" || ko "sur secteur ($(etat resultat) : $(etat detail))"
-dans bash -c 'flock /run/fullclear-ansible-pull.lock sleep 20 & sleep 1; /usr/local/sbin/fullclear-ansible-pull' > "$travail/verrou.txt" 2>&1 || true
+dans bash -c 'flock /run/fullclear/ansible-pull.lock sleep 20 & sleep 1; /usr/local/sbin/fullclear-ansible-pull' > "$travail/verrou.txt" 2>&1 || true
 grep -q "déjà en cours" "$travail/verrou.txt" && ok "un seul passage à la fois (verrou)" || ko "verrou ($(cat "$travail/verrou.txt" | head -2))"
+dans flock /run/fullclear/ansible-pull.lock true   # attendre la fin du verrou de l'essai précédent
+dans bash -c 'flock /run/fullclear/installation.lock sleep 25 & sleep 1; /usr/local/sbin/fullclear-ansible-pull' >/dev/null 2>&1 || true
+[ "$(etat resultat)" = saute ] && etat detail | grep -q "installation Full Clear en cours" \
+  && ok "jamais pendant une installation (verrou commun avec installer-poste.sh) : $(etat detail)" || ko "verrou d'installation ($(etat resultat) : $(etat detail))"
+dans bash -c 'touch /etc/fullclear/premier-demarrage; /usr/local/sbin/fullclear-ansible-pull; rm -f /etc/fullclear/premier-demarrage' >/dev/null 2>&1 || true
+[ "$(etat resultat)" = saute ] && etat detail | grep -q "premier démarrage" \
+  && ok "premier démarrage pas terminé : passage sauté" || ko "premier démarrage ($(etat resultat) : $(etat detail))"
+dans flock /run/fullclear/installation.lock true   # verrou d'installation libéré
+dans env FC_LIBRE_MINIMUM_KO=999999999999 /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1 || true
+[ "$(etat resultat)" = disque-plein ] && ok "disque presque plein : passage sauté, sortie 0 ($(etat detail))" || ko "disque plein ($(etat resultat) : $(etat detail))"
+dans /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
+[ "$(etat resultat)" = ok ] && ok "verrous libérés : passage fait" || ko "après les verrous ($(etat resultat) : $(etat detail))"
 
 echo "verifier-poste.sh : section mise à jour automatique"
 dans systemctl start fullclear-ansible-pull.timer

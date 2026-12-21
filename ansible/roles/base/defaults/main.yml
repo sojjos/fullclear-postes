@@ -164,7 +164,8 @@ base_sssd_hors_ligne_jours: 30
 # Fuseau horaire du poste (heure.yml) : aussi celui d'autoinstall.yaml.
 base_fuseau: Europe/Brussels
 
-# Arrêt rapide (arret-console.yml) : 10 s au plus par défaut ; ces travaux gardent 15 minutes (pas de dpkg coupé).
+# Arrêt rapide (arret-console.yml) : 10 s au plus par défaut ; ces travaux gardent 15 minutes (pas de dpkg ni de mise
+# à jour de snap coupés).
 base_arret_travaux_longs:
   - apt-daily.service
   - apt-daily-upgrade.service
@@ -173,6 +174,7 @@ base_arret_travaux_longs:
   - fullclear-ansible-pull.service
   - fullclear-premier-demarrage.service
   - fullclear-finalisation.service
+  - snapd.service
 
 # Sockets d'activation de SSSD, masqués (sssd.conf : services = nss, pam ; voir sssd.yml).
 base_sssd_sockets:

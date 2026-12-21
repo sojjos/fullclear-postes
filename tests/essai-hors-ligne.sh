@@ -3,7 +3,7 @@
 #  1. autoinstall.yaml : geoip coupé, repli offline-install, aucun paquet à télécharger, commande hors ligne ;
 #  2. pool local (outils/preparer-paquets.sh), puis hors-ligne/preparer-cible.sh avec le conteneur COUPÉ du réseau :
 #     Ansible, curl, git, Clevis installés depuis le pool seul ; règle polkit, menu Wi-Fi, finalisation posés ;
-#     rien n'est fait sur une ISO sans HORS_LIGNE ;
+#     sur une ISO sans HORS_LIGNE, seulement le Wi-Fi ;
 #  3. premier démarrage sans réseau : rôle base complet depuis le pool (Chrome, LibreOffice, ArtCraft, RustDesk),
 #     puis report seul du reste ; finalisation en attente du réseau ; compte « install » utilisable hors ligne ;
 #  4. retour du réseau : finalisation rapide (mise à jour signée, VPN), sans relancer le rôle ;
@@ -112,7 +112,8 @@ sed 's/^HORS_LIGNE=.*/HORS_LIGNE="non"/' "$travail/cdrom/fullclear/poste/premier
 dans bash -c 'mkdir -p /root/cdrom-non/fullclear && cp -r /cdrom/fullclear/poste /root/cdrom-non/fullclear/ && mkdir -p /root/cible-non'
 docker cp "$travail/tang-non.conf" poste-hl:/root/cdrom-non/fullclear/poste/premier-demarrage/tang.conf
 dans env FC_SOURCE=/root/cdrom-non/fullclear FC_CIBLE=/root/cible-non FC_EN_CIBLE=env sh /root/cdrom-non/fullclear/poste/hors-ligne/preparer-cible.sh > "$travail/non.txt" 2>&1 \
-  && [ -z "$(dans ls -A /root/cible-non)" ] && ok "ISO sans HORS_LIGNE : rien n'est fait" || { ko "ISO sans HORS_LIGNE"; cat "$travail/non.txt"; }
+  && [ "$(dans sh -c 'cd /root/cible-non && find . -type f -o -type l | sort | tr "\n" " "')" = "./etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme ./etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules ./etc/systemd/system/fullclear-wifi-console.service ./etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service ./usr/local/sbin/fullclear-wifi " ] \
+  && ok "ISO sans HORS_LIGNE : seulement le Wi-Fi (menu, règle, connexion système), pas de pool ni de finalisation" || { ko "ISO sans HORS_LIGNE"; cat "$travail/non.txt"; dans find /root/cible-non -type f -o -type l; }
 # Comme autoinstall.yaml : dossier copié, service du premier démarrage installé et activé, puis preparer-cible.sh.
 dans bash -c 'mkdir -p /usr/share/fullclear /etc/fullclear && cp -r /cdrom/fullclear/poste /usr/share/fullclear/poste && chmod 700 /etc/fullclear
   cp /cdrom/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /etc/systemd/system/
@@ -160,7 +161,7 @@ dans test -s /usr/share/fullclear/images/fond-ecran.png && dans bash -c 'ls /etc
 dans grep -q '^locale' /var/lib/fullclear/finalisation/installation.ok && ok "étape « installation » notée faite en local" || ko "installation.ok"
 dans test ! -e /var/lib/fullclear/paquets && ok "pool effacé du poste après l'installation" || ko "pool effacé"
 dans grep -rqs "file:" /etc/apt/sources.list /etc/apt/sources.list.d && ko "source apt locale laissée" || ok "sources apt du poste inchangées (aucune source locale « trusted »)"
-grep -q "premier démarrage reporté" "$travail/pd.txt" && ok "puis premier démarrage (Tang, annuaire) reporté seul (écran de connexion ensuite)" || { ko "report du premier démarrage"; tail -5 "$travail/pd.txt"; }
+grep -q "Installation reportée" "$travail/pd.txt" && ok "puis premier démarrage (Tang, annuaire) reporté seul (écran de connexion ensuite)" || { ko "report du premier démarrage"; tail -5 "$travail/pd.txt"; }
 dans test -e /etc/fullclear/premier-demarrage && ok "premier démarrage gardé pour plus tard (câble)" || ko "drapeau du premier démarrage"
 dans getent passwd fcadmin >/dev/null && ko "fcadmin créé" || ok "aucun compte fcadmin créé (compte install)"
 groupes_apres="$(dans id -nG install | tr ' ' '\n' | sort | tr '\n' ' ')"

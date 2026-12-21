@@ -10,7 +10,7 @@
 #   1. installation : rôle base complet avec la configuration de l'ISO (installer-poste.sh, sans question et sans
 #      secret) : réglages, Chrome, applications, bureautique, mises à jour, mise à jour automatique signée.
 #      Pas d'annuaire, pas de chiffrement Tang, pas de réglages RustDesk : ils demandent des secrets et restent le
-#      travail du premier démarrage, fait plus tard avec le câble (écran texte avant l'écran de connexion).
+#      travail du premier démarrage (écran texte avant l'écran de connexion, câble ou Wi-Fi).
 #   2. mise-a-jour : premier passage de la mise à jour signée (fullclear-ansible-pull, branche main). Après 3 passages
 #      sans succès, l'étape est laissée au timer (toutes les 4 h) et la finalisation continue.
 #   3. vpn : si l'interrupteur base_vpn_actif est vrai, lance l'inscription (approbation : fullclear-vpn-etat).
@@ -105,7 +105,9 @@ etape_vpn() {
 }
 
 une_fois() {
-  exec 9>/run/fullclear-finalisation.lock
+  install -d -m 0700 -o root -g root /run/fullclear
+  ( umask 077; : >> /run/fullclear/finalisation.lock )
+  exec 9>/run/fullclear/finalisation.lock
   flock -n 9 || { echo "fullclear-finalisation : déjà en cours."; return 1; }
   if [ -e "$ETAT_DIR/termine" ]; then echo "fullclear-finalisation : déjà terminée."; return 0; fi
   if ! reseau_pret; then
@@ -116,7 +118,7 @@ une_fois() {
   etape_mise_a_jour || return 1
   etape_vpn || return 1
   date -u +%Y-%m-%dT%H:%M:%SZ > "$ETAT_DIR/termine"; chmod 0644 "$ETAT_DIR/termine"
-  noter termine ok "logiciels installés : brancher le câble et redémarrer pour le premier démarrage (clé de secours, Tang, annuaire)"
+  noter termine ok "logiciels installés ; la liaison à l'annuaire se fait à l'écran du premier démarrage, au prochain démarrage avec le réseau (câble ou Wi-Fi)"
   systemctl disable fullclear-finalisation.service >/dev/null 2>&1 || true
   return 0
 }

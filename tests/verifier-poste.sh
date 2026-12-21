@@ -10,8 +10,15 @@ ko()   { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 test_() { local nom="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$nom"; else ko "$nom"; fi; }
 
 id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
-if [ "${SANS_SSSD:-0}" = 1 ]; then echo "SSSD : sauté (mode sans serveur)"; else
+if [ "${SANS_SSSD:-0}" = 1 ]; then echo "SSSD : sauté (mode sans serveur)"
+  # Pas de liaison : SSSD volontairement désactivé, jamais en échec au démarrage.
+  if [ ! -e /etc/sssd/conf.d/90-liaison.conf ]; then
+    test_ "SSSD volontairement désactivé (pas de liaison), jamais en échec" sh -c '! systemctl is-enabled -q sssd 2>/dev/null && ! systemctl is-failed -q sssd 2>/dev/null'
+  fi
+else
 echo "SSSD"
+test_ "SSSD démarre seulement après la liaison, relancé après une panne" sh -c 'f=/etc/systemd/system/sssd.service.d/90-fullclear.conf; grep -qx "ConditionPathExists=/etc/sssd/conf.d/90-liaison.conf" "$f" && grep -qx "Restart=on-failure" "$f" && [ "$(systemctl show -p Restart --value sssd)" = on-failure ]'
+test_ "SSSD jamais en échec" sh -c '! systemctl is-failed -q sssd'
 test_ "sssctl config-check sans remarque" sh -c 'sssctl config-check | grep -q "Issues identified by validators: 0"'
 # Droits attendus selon l'utilisateur RÉEL de sssd : root:sssd 0640 s'il tourne sous « sssd » (26.04),
 # root:root 0600 s'il tourne en root (24.04, sinon le fichier de conf.d est ignoré).
@@ -22,6 +29,8 @@ droits_sssd() {
 test_ "sssd.conf root:sssd 0640 si sssd tourne sous sssd, sinon root:root 0600 (sssd : $(utilisateur_sssd))" droits_sssd /etc/sssd/sssd.conf
 test_ "mot de passe de liaison protégé de la même façon" droits_sssd /etc/sssd/conf.d/90-liaison.conf
 test_ "sockets d'activation de SSSD masqués (pas de « Failed to listen on sssd-nss.socket »)" sh -c 'for u in sssd-nss.socket sssd-pam.socket; do [ "$(systemctl is-enabled "$u" 2>/dev/null)" = masked ] || exit 1; done'
+test_ "SSSD actif" systemctl is-active sssd
+test_ "PAM : une panne de SSSD ne bloque pas un compte hors annuaire (une seule ligne, system_err et authinfo_unavail ignorés)" sh -c '[ "$(grep -cE "^account[[:space:]].*pam_sss\.so" /etc/pam.d/common-account)" = 1 ] && l="$(grep -E "^account[[:space:]].*pam_sss\.so" /etc/pam.d/common-account)"; [ -n "$l" ] && printf "%s" "$l" | grep -q "system_err=ignore" && printf "%s" "$l" | grep -q "authinfo_unavail=ignore" && printf "%s" "$l" | grep -q "default=bad"'
 test_ "aucun socket SSSD en échec" sh -c '! systemctl --failed --no-legend 2>/dev/null | grep -q "sssd-.*\.socket"'
 test_ "mot de passe de liaison illisible par un employé" sh -c '! runuser -u testeur -- cat /etc/sssd/conf.d/90-liaison.conf'
 test_ "aucun fichier de conf.d ignoré par SSSD (sssctl config-check)" sh -c 'r="$(sssctl config-check 2>&1)"; ! echo "$r" | grep -q "did not pass access check" && echo "$r" | grep -Eq "^Used configuration snippet files: [1-9]" && echo "$r" | grep -q "/etc/sssd/conf.d/90-liaison.conf"'
@@ -33,6 +42,22 @@ test_ "nsswitch utilise sss" sh -c 'grep -Eq "^passwd:.*sss" /etc/nsswitch.conf 
 test_ "PAM : pam_sss pour l'authentification" grep -q pam_sss.so /etc/pam.d/common-auth
 test_ "PAM : mkhomedir à l'ouverture de session" grep -q pam_mkhomedir.so /etc/pam.d/common-session
 test_ "service sssd actif" systemctl is-active sssd
+fi
+
+echo "Écran de connexion et premier démarrage"
+# Une panne de SSSD ne bloque jamais l'écran de connexion (compte dynamique gdm-greeter, comptes locaux).
+if grep -qE "^account[[:space:]].*pam_sss\.so" /etc/pam.d/common-account 2>/dev/null; then
+  test_ "PAM gardé : UNE seule ligne account de pam_sss, avec system_err et authinfo_unavail ignorés" sh -c '[ "$(grep -cE "^account[[:space:]].*pam_sss\.so" /etc/pam.d/common-account)" = 1 ] && l="$(grep -E "^account[[:space:]].*pam_sss\.so" /etc/pam.d/common-account)" && printf "%s" "$l" | grep -q "system_err=ignore" && printf "%s" "$l" | grep -q "authinfo_unavail=ignore" && printf "%s" "$l" | grep -q "default=bad"'
+else
+  ok "PAM : pas de pam_sss (poste sans annuaire), rien ne dépend de SSSD"
+fi
+# Sauf la mise à jour signée : un refus (commit non signé, aucune clé) la met volontairement en échec ; son état est
+# contrôlé plus bas (dernier passage).
+test_ "verrous Full Clear inaccessibles aux employés (/run/fullclear 0700 root, verrous 0600)" sh -c '[ ! -e /run/fullclear ] || { [ "$(stat -c %U:%a /run/fullclear)" = root:700 ] && for f in /run/fullclear/*.lock; do [ -e "$f" ] || continue; [ "$(stat -c %U:%a "$f")" = root:600 ] || exit 1; done; }; ! ls /run/fullclear-*.lock >/dev/null 2>&1'
+test_ "aucun service Full Clear en échec (hors refus de la mise à jour signée)" sh -c '! systemctl --failed --no-legend --plain 2>/dev/null | grep "fullclear" | grep -vq "fullclear-ansible-pull"'
+test_ "premier démarrage : jamais d'attente sans fin avant l'écran de connexion" sh -c 'f=/etc/systemd/system/fullclear-premier-demarrage.service; [ ! -e "$f" ] || { t="$(systemctl show -p TimeoutStartUSec --value fullclear-premier-demarrage)"; [ -n "$t" ] && [ "$t" != infinity ]; }'
+if [ -e /etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg ]; then
+  echo "  INFO  plymouth a planté un jour : démarrage sans écran graphique ($(sed -n 2p /etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg))"
 fi
 
 echo "Bureau ($BUREAU)"
@@ -335,13 +360,16 @@ else echo "  INFO  timedatectl indisponible : heure non contrôlée"; fi
 echo "Arrêt rapide et console"
 test_ "arrêt : 10 s au plus par défaut (systemd l'applique)" sh -c '[ "$(systemctl show -p DefaultTimeoutStopUSec --value)" = 10s ]'
 test_ "arrêt : 10 s au plus pour les services des sessions" grep -qx "DefaultTimeoutStopSec=10s" /etc/systemd/user.conf.d/90-fullclear-arret.conf
-test_ "arrêt : apt et la mise à jour signée ne sont pas coupés (15 min)" sh -c 'for u in apt-daily-upgrade fullclear-ansible-pull; do grep -qx "TimeoutStopSec=15min" "/etc/systemd/system/$u.service.d/90-fullclear-arret.conf" || exit 1; done'
+test_ "arrêt : apt et la mise à jour signée ne sont pas coupés (15 min)" sh -c 'for u in apt-daily-upgrade fullclear-ansible-pull snapd; do grep -qx "TimeoutStopSec=15min" "/etc/systemd/system/$u.service.d/90-fullclear-arret.conf" || exit 1; done'
 test_ "console : pas de gras systemd (systemd.log_color=0 pour le noyau)" grep -q "systemd.log_color=0" /etc/default/grub.d/90-fullclear-console.cfg
 if [ -r /boot/grub/grub.cfg ]; then
   test_ "console : systemd.log_color=0 dans grub.cfg" grep -q "systemd.log_color=0" /boot/grub/grub.cfg
 fi
 
 echo "Sudoers"
+if [ -x /usr/sbin/sshd ]; then
+  test_ "SSH réservé au groupe sudo (AllowGroups)" grep -qx "AllowGroups sudo" /etc/ssh/sshd_config.d/90-fullclear.conf
+fi
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
 test_ "sudoers valide (visudo -c)" visudo -c
 
@@ -349,6 +377,7 @@ echo "Mise à jour automatique signée"
 test_ "timer fullclear-ansible-pull activé" systemctl is-enabled fullclear-ansible-pull.timer
 test_ "timer fullclear-ansible-pull actif" systemctl is-active fullclear-ansible-pull.timer
 test_ "script installé" test -x /usr/local/sbin/fullclear-ansible-pull
+test_ "jamais en même temps qu'une installation (verrou commun), ni avant la fin du premier démarrage" sh -c 'grep -q "/run/fullclear/installation.lock" /usr/local/sbin/fullclear-ansible-pull && grep -q "/etc/fullclear/premier-demarrage" /usr/local/sbin/fullclear-ansible-pull'
 test_ "liste des clés autorisées installée, sans clé privée" sh -c 'test -f /etc/fullclear/signataires-autorises && ! grep -q "PRIVATE KEY" /etc/fullclear/signataires-autorises'
 test_ "choix de l'installation notés (/etc/fullclear/poste.yml)" test -f /etc/fullclear/poste.yml
 if [ -r /var/lib/fullclear/dernier-passage ]; then
@@ -356,6 +385,7 @@ if [ -r /var/lib/fullclear/dernier-passage ]; then
   echo "        dernier passage : $(tr '\n' ' ' < /var/lib/fullclear/dernier-passage)"
   case "$r" in
     ok|saute) ok "dernier passage : $r" ;;
+    disque-plein) echo "  INFO  dernier passage sauté : disque presque plein" ;;
     refus) echo "  INFO  dernier passage refusé (commit non signé ou aucune clé autorisée) : rien n'a été appliqué" ;;
     *) ko "dernier passage : ${r:-illisible}" ;;
   esac

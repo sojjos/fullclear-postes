@@ -93,6 +93,9 @@ fi
 etape "12b. Règle de la clé de secours du rôle (ASCII imprimable, 8 caractères dont 2 chiffres, pas de saut de ligne final)"
 tests/essai-regle-cle-secours.sh
 
+etape "12c. PAM : une panne de SSSD ne bloque pas l'écran de connexion (utilisateur dynamique, compte local)"
+tests/essai-pam-sss.sh
+
 etape "13. Chiffrement : clé de secours, Clevis + Tang, suppression de la phrase d'installation"
 tests/essai-chiffrement.sh
 

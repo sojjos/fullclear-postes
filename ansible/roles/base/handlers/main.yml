@@ -79,11 +79,25 @@
   listen: Reconstruire l'initramfs
 
 # Écran de démarrage (Plymouth) : l'initramfs porte le thème. Sans noyau installé (conteneur d'essai), rien à faire.
+# Si dpkg, apt ou unattended-upgrades tourne (un noyau peut être en cours de déballage), rien n'est fait et
+# l'empreinte n'est pas écrite : la reconstruction est refaite au passage suivant.
 - name: Reconstruire l'initramfs pour l'écran de démarrage
   ansible.builtin.shell: |
+    set -euo pipefail
+    occupe=0
+    for c in /proc/[0-9]*/comm; do
+      case "$(cat "$c" 2>/dev/null)" in
+        dpkg|apt|apt-get|unattended-upgr) [ "$(cut -d' ' -f3 "${c%comm}stat" 2>/dev/null)" = Z ] || occupe=1 ;;
+      esac
+    done
+    if [ "$occupe" = 1 ]; then echo "dpkg ou apt en cours : initramfs refait au prochain passage"; exit 0; fi
     if [ ! -d /lib/modules ] || [ -z "$(ls -A /lib/modules)" ]; then echo "aucun noyau"
     elif command -v dracut >/dev/null; then dracut --force --regenerate-all
     else update-initramfs -u -k all; fi
+    # Réussi : on note les versions (plymouth.yml), pour ne refaire l'initramfs qu'au prochain changement.
+    mkdir -p /var/lib/fullclear
+    { dpkg-query -W -f='${Package} ${Version}\n' plymouth plymouth-theme-spinner 'libdrm2*' 'libc6' \
+      2>/dev/null || true; } | sort | sha256sum | cut -d' ' -f1 > /var/lib/fullclear/initramfs-versions.sha256
   args:
     executable: /bin/bash
   changed_when: true

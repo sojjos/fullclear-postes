@@ -1,0 +1,45 @@
+---
+# PAM : profil « fullclear-sss » à la place du profil « sss » d'Ubuntu (voir pam/fullclear-sss). Une panne de SSSD ne
+# bloque plus l'écran de connexion (gdm-greeter, utilisateur dynamique) ni un compte hors annuaire ; un refus de
+# SSSD reste un refus. pam-auth-update garde ce choix lors des mises à jour de libpam-sss.
+- name: Installer le profil PAM fullclear-sss
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/pam/fullclear-sss"
+    dest: /usr/share/pam-configs/fullclear-sss
+    owner: root
+    group: root
+    mode: "0644"
+  register: base_pam_profil
+
+- name: Lire la ligne account de pam_sss
+  ansible.builtin.command: grep -E '^account[[:space:]].*pam_sss\.so' /etc/pam.d/common-account
+  register: base_pam_account
+  changed_when: false
+  failed_when: false
+
+# Exactement une ligne pam_sss : une seconde ligne (profil sss d'Ubuntu réactivé à côté, ajout à la main) pourrait
+# encore bloquer un compte hors annuaire quand SSSD est en panne.
+- name: Compter les lignes account de pam_sss
+  ansible.builtin.set_fact:
+    base_pam_account_lignes: "{{ base_pam_account.stdout_lines | length }}"
+
+# --force seulement si le nombre de lignes pam_sss n'est pas 1 (ligne ajoutée à la main) : pam-auth-update réécrit
+# alors common-account depuis les profils, au lieu de garder la modification locale.
+- name: Activer fullclear-sss à la place de sss
+  ansible.builtin.command:
+    argv: "{{ ['pam-auth-update', '--enable', 'fullclear-sss', '--disable', 'sss']
+              + (['--force'] if (base_pam_account_lignes | int) != 1 else []) }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  changed_when: true
+  when: >-
+    base_pam_profil is changed
+    or (base_pam_account_lignes | int) != 1
+    or 'system_err=ignore' not in base_pam_account.stdout
+    or 'authinfo_unavail=ignore' not in base_pam_account.stdout
+
+- name: Relire les lignes account de pam_sss
+  ansible.builtin.command: grep -cE '^account[[:space:]].*pam_sss\.so' /etc/pam.d/common-account
+  register: base_pam_account_apres
+  changed_when: false
+  failed_when: base_pam_account_apres.stdout | trim != '1'

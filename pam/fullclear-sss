@@ -1,0 +1,27 @@
+# Full Clear : profil pam-auth-update qui remplace « sss » (désactivé). Identique, sauf la ligne account de pam_sss :
+# system_err=ignore authinfo_unavail=ignore. Une panne de SSSD (service en échec, tube sans réponse) ne refuse plus
+# un compte qui n'est pas dans l'annuaire, par exemple gdm-greeter, utilisateur dynamique de GDM (absent de
+# /etc/passwd, donc pas couvert par pam_localuser) : sans cela, l'écran de connexion ne démarre pas (vu sur le
+# ThinkPad). Un refus de SSSD (accès refusé, compte expiré) reste un refus.
+Name: SSS authentication (Full Clear : comptes locaux et dynamiques jamais bloqués par une panne de SSSD)
+Default: yes
+Priority: 128
+
+Auth-Type: Primary
+Auth:
+	[success=end default=ignore]	pam_sss.so use_first_pass
+Auth-Initial:
+	[success=end default=ignore]	pam_sss.so forward_pass
+Account-Type: Additional
+Account:
+	sufficient			pam_localuser.so
+	[default=bad success=ok user_unknown=ignore system_err=ignore authinfo_unavail=ignore]	pam_sss.so
+Session-Type: Additional
+Session-Interactive-Only: yes
+Session:
+	optional			pam_sss.so
+Password-Type: Primary
+Password:
+	sufficient			pam_sss.so use_authtok
+Password-Initial:
+	sufficient			pam_sss.so

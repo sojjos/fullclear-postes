@@ -91,6 +91,10 @@ if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
   arreter "un fichier ressemble à un secret dans le contenu de l'ISO"
 fi
 [ ! -e "$contenu/poste/ansible/coffre.yml" ] || arreter "coffre.yml ne doit pas entrer dans l'ISO"
+# Mise à jour automatique : un poste sans aucune clé de signature autorisée refuse toutes les mises à jour. L'ISO n'est
+# donc fabriquée que si cles/signataires-autorises contient au moins une clé publique.
+grep -qE '^[^#[:space:]].* (ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh.com) ' "$contenu/poste/cles/signataires-autorises" 2>/dev/null \
+  || arreter "cles/signataires-autorises ne contient aucune clé publique : les postes refuseraient toute mise à jour"
 rm -f "$contenu/poste/premier-demarrage/rustdesk.conf"
 if [ -n "$FC_RUSTDESK_SERVEUR" ]; then
   printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nRUSTDESK_SERVEUR="%s"\nRUSTDESK_CLE_PUBLIQUE="%s"\n' \

@@ -20,7 +20,10 @@ StandardError=tty
 TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
-TimeoutStartSec=infinity
+# Jamais d'attente sans fin avant l'écran de connexion : chaque question passe seule après 2 minutes sans réponse
+# (premier-demarrage.sh, FC_INACTIVITE). Filet de sécurité en plus : au bout d'une heure (installation des logiciels
+# depuis la clé comprise), le service est arrêté et l'écran de connexion arrive quand même.
+TimeoutStartSec=60min
 # Arrêt du poste pendant l'installation : ne pas couper dpkg (10 s par défaut ailleurs, system.conf.d).
 TimeoutStopSec=15min
 

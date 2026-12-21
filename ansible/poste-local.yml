@@ -16,5 +16,9 @@
     # Seulement avec installer-poste.sh --chiffrement (poste installé par la clé USB).
     base_luks_phrase_installation: "{{ lookup('ansible.builtin.env', 'FC_LUKS_INSTALL') }}"
     base_luks_cle_secours: "{{ lookup('ansible.builtin.env', 'FC_LUKS_SECOURS') }}"
+  # Verrou d'apt tenu par une mise à jour d'Ubuntu : attendre jusqu'à 10 minutes au lieu d'échouer.
+  module_defaults:
+    ansible.builtin.apt:
+      lock_timeout: 600
   roles:
     - role: base

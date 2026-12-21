@@ -90,6 +90,32 @@
 # de groupe sur /etc/sssd à chaque démarrage. Ubuntu 24.04 : SSSD tourne en root et IGNORE un fichier de conf.d
 # qui n'est pas root:root 0600 (« did not pass access check », puis « Cannot parse authtok » et Offline).
 # On prend l'utilisateur réel du processus sssd s'il tourne, sinon celui du service (User= vide : root).
+# SSSD ne démarre que si la liaison est faite (90-liaison.conf, écrit seulement après un test réussi) : avant, le
+# service est sauté par une condition, jamais « failed ». Après une panne, il est relancé seul (Restart=on-failure).
+- name: Créer le dossier de réglages du service SSSD
+  ansible.builtin.file:
+    path: /etc/systemd/system/sssd.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Démarrer SSSD seulement après la liaison, le relancer après une panne
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/sssd/90-fullclear-sssd.conf"
+    dest: /etc/systemd/system/sssd.service.d/90-fullclear.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: base_sssd_reglage_service
+
+- name: Relire les unités systemd (réglages de SSSD)
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - base_sssd_reglage_service is changed
+    - ansible_facts.service_mgr == 'systemd'
+
 - name: Lire l'utilisateur du service SSSD
   ansible.builtin.systemd_service:
     name: sssd
@@ -163,85 +189,6 @@
     group: "{{ base_sssd_groupe }}"
     mode: "{{ base_sssd_mode_dossier }}"
 
-- name: Écrire le mot de passe du compte de liaison
-  ansible.builtin.template:
-    src: 90-liaison.conf.j2
-    dest: /etc/sssd/conf.d/90-liaison.conf
-    owner: root
-    group: "{{ base_sssd_groupe }}"
-    mode: "{{ base_sssd_mode }}"
-  no_log: true
-  notify: Redémarrer sssd
-  when: not (base_sssd_sans_secret | bool)
-
-# Passage automatique : le fichier existant garde son contenu, seuls ses droits sont alignés.
-- name: Aligner les droits du mot de passe de liaison en place
-  ansible.builtin.file:
-    path: /etc/sssd/conf.d/90-liaison.conf
-    owner: root
-    group: "{{ base_sssd_groupe }}"
-    mode: "{{ base_sssd_mode }}"
-  notify: Redémarrer sssd
-  when: base_sssd_sans_secret | bool
-
-# Changement du nom de connexion (par exemple cn vers mail) : les comptes gardent leur uidNumber et leur
-# dossier (/home/<cn>), mais le cache SSSD les connaît sous l'ancien nom. On repart d'un cache vide une fois
-# (il faudra une connexion en ligne avant de pouvoir se connecter hors ligne). Les dossiers ne sont pas touchés.
-- name: Lire le nom de connexion précédent
-  ansible.builtin.slurp:
-    src: /etc/fullclear/sssd-identifiant
-  register: base_sssd_identifiant_lu
-  failed_when: false
-
-- name: Comparer au nom de connexion voulu
-  ansible.builtin.set_fact:
-    base_sssd_identifiant: "{{ base_ldap.attribut_nom }} dossier={{ base_ldap.attribut_dossier | default(base_ldap.attribut_nom) }} casse=insensible"
-    base_sssd_identifiant_precedent: "{{ (base_sssd_identifiant_lu.content | default('') | b64decode).strip() }}"
-
-- name: Repartir d'un cache SSSD vide (nom de connexion changé)
-  ansible.builtin.shell: |
-    set -e
-    if [ -e /var/lib/sss/db/cache_fullclear.ldb ]; then
-      systemctl stop sssd 2>/dev/null || true
-      rm -f /var/lib/sss/db/cache_fullclear.ldb /var/lib/sss/db/timestamps_fullclear.ldb /var/lib/sss/mc/*
-      echo "cache vidé (avant : {{ base_sssd_identifiant_precedent | default('inconnu', true) }})"
-    else
-      echo "pas de cache"
-    fi
-  args:
-    executable: /bin/bash
-  register: base_sssd_reprise
-  changed_when: "'cache vidé' in base_sssd_reprise.stdout"
-  when: base_sssd_identifiant_precedent != base_sssd_identifiant
-  notify: Redémarrer sssd
-
-- name: Noter le nom de connexion en place
-  ansible.builtin.copy:
-    dest: /etc/fullclear/sssd-identifiant
-    content: "{{ base_sssd_identifiant }}\n"
-    owner: root
-    group: root
-    mode: "0644"
-
-- name: Vérifier la configuration SSSD
-  ansible.builtin.command: sssctl config-check
-  register: base_sssctl
-  changed_when: false
-  failed_when: false
-
-- name: Arrêter si la configuration SSSD est refusée ou le mot de passe de liaison ignoré
-  ansible.builtin.assert:
-    that:
-      - "'Issues identified by validators: 0' in base_sssctl.stdout"
-      - "'did not pass access check' not in base_sssctl.stdout"
-      - "'/etc/sssd/conf.d/90-liaison.conf' in base_sssctl.stdout"
-      - base_sssctl.rc == 0
-    fail_msg: >-
-      SSSD refuse sa configuration ou ignore /etc/sssd/conf.d/90-liaison.conf (sssd tourne sous
-      « {{ base_sssd_utilisateur_reel }} », droits appliqués root:{{ base_sssd_groupe }} {{ base_sssd_mode }}) :
-      {{ base_sssctl.stdout_lines | reject('match', '^\\s*$') | join(' | ') | truncate(400) }}
-    quiet: true
-
 - name: Lire la configuration PAM de session
   ansible.builtin.slurp:
     src: /etc/pam.d/common-session
@@ -265,97 +212,211 @@
   failed_when: false
   when: ansible_facts.service_mgr == 'systemd'
 
-- name: Démarrer SSSD
-  ansible.builtin.systemd_service:
-    name: sssd
-    enabled: true
-    state: started
-  when: ansible_facts.service_mgr == 'systemd'
+# Le mot de passe de liaison n'est écrit, et SSSD activé, qu'après un test LDAPS réussi (TLS et liaison). Au moindre
+# échec : le fichier de liaison est retiré et SSSD désactivé (jamais « failed » au démarrage), puis le rôle s'arrête
+# avec le message. Passage sans secret (mise à jour automatique) : rien n'est testé ni retiré.
+- name: Lier le poste à l'annuaire et démarrer SSSD
+  block:
+    # Contrôle de la connexion, avec la même bibliothèque que SSSD (libldap) : un échec donne un message clair.
+    # ldapsearch de portée « base » sur la base de l'annuaire, pas ldapwhoami : l'outpost LDAP d'authentik ne gère
+    # pas l'opération WhoAmI (« Protocol error (2) » même quand la liaison réussit). Code 32 (base introuvable)
+    # veut aussi dire que TLS et la liaison sont acceptés
+    # au lieu d'un « Offline » silencieux. Sauté si l'annuaire ne répond pas (le poste sera configuré quand même).
+    - name: Lire l'hôte et le port de l'annuaire
+      ansible.builtin.set_fact:
+        base_ldap_hote: "{{ base_ldap.uri | regex_replace('^ldaps?://([^:/]+).*$', '\\1') }}"
+        base_ldap_port: "{{ base_ldap.uri | regex_search(':([0-9]+)$', '\\1') | default(['636'], true) | first }}"
+      when: base_sssd_controle_connexion | bool
 
-- name: Appliquer le redémarrage de SSSD avant de recontrôler
-  ansible.builtin.meta: flush_handlers
+    - name: Tester si l'annuaire répond
+      ansible.builtin.wait_for:
+        host: "{{ base_ldap_hote }}"
+        port: "{{ base_ldap_port | int }}"
+        timeout: 5
+      register: base_ldap_joignable
+      failed_when: false
+      when: base_sssd_controle_connexion | bool
 
-- name: Recontrôler la configuration SSSD après le démarrage
-  ansible.builtin.command: sssctl config-check
-  register: base_sssctl_apres
-  changed_when: false
-  failed_when: >-
-    base_sssctl_apres.rc != 0 or
-    'did not pass access check' in base_sssctl_apres.stdout or
-    '/etc/sssd/conf.d/90-liaison.conf' not in base_sssctl_apres.stdout
-  when: ansible_facts.service_mgr == 'systemd'
+    - name: Tester TLS et la liaison avec le compte de liaison
+      ansible.builtin.command:
+        argv: [ldapsearch, -x, -LLL, -H, "{{ base_ldap.uri }}", -D, "{{ base_ldap.liaison_dn }}", -y, /dev/stdin,
+               -b, "{{ base_ldap.base_dn }}", -s, base, -l, "10", dn]
+        stdin: "{{ base_sssd_liaison_mot_de_passe }}"
+        stdin_add_newline: false
+      environment:
+        LDAPTLS_CACERT: /etc/ssl/certs/ca-certificates.crt
+        LDAPTLS_REQCERT: demand
+      register: base_ldap_liaison
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when:
+        - base_sssd_controle_connexion | bool
+        - base_ldap_joignable.state | default('') == 'started'
 
-# Contrôle de la connexion, avec la même bibliothèque que SSSD (libldap) : un échec donne un message clair.
-# ldapsearch de portée « base » sur la base de l'annuaire, pas ldapwhoami : l'outpost LDAP d'authentik ne gère
-# pas l'opération WhoAmI (« Protocol error (2) » même quand la liaison réussit). Code 32 (base introuvable)
-# veut aussi dire que TLS et la liaison sont acceptés
-# au lieu d'un « Offline » silencieux. Sauté si l'annuaire ne répond pas (le poste sera configuré quand même).
-- name: Lire l'hôte et le port de l'annuaire
-  ansible.builtin.set_fact:
-    base_ldap_hote: "{{ base_ldap.uri | regex_replace('^ldaps?://([^:/]+).*$', '\\1') }}"
-    base_ldap_port: "{{ base_ldap.uri | regex_search(':([0-9]+)$', '\\1') | default(['636'], true) | first }}"
-  when: base_sssd_controle_connexion | bool
+    - name: Lire les empreintes du certificat servi et du certificat installé
+      ansible.builtin.shell: |
+        set -o pipefail
+        servi="$(echo | timeout 10 openssl s_client -connect {{ base_ldap_hote }}:{{ base_ldap_port }} -servername {{ base_ldap_hote }} 2>/dev/null \
+                 | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+        installe="$(openssl x509 -in /usr/local/share/ca-certificates/fullclear-annuaire.crt -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
+        echo "servi=${servi:-illisible} installé=${installe:-aucun (autorité publique attendue)}"
+      args:
+        executable: /bin/bash
+      register: base_ldap_empreintes
+      changed_when: false
+      failed_when: false
+      when:
+        - base_ldap_liaison is defined
+        - base_ldap_liaison.rc is defined
+        - base_ldap_liaison.rc not in [0, 32]
 
-- name: Tester si l'annuaire répond
-  ansible.builtin.wait_for:
-    host: "{{ base_ldap_hote }}"
-    port: "{{ base_ldap_port | int }}"
-    timeout: 5
-  register: base_ldap_joignable
-  failed_when: false
-  when: base_sssd_controle_connexion | bool
+    - name: Arrêter avec un message clair si TLS ou la liaison échoue
+      ansible.builtin.fail:
+        msg: >-
+          {% if "Can't contact LDAP server" in base_ldap_liaison.stderr %}Certificat de l'annuaire NON RECONNU sur
+          {{ base_ldap_hote }}:{{ base_ldap_port }} (ou nom différent de {{ base_ldap_hote }}).
+          Empreintes : {{ base_ldap_empreintes.stdout }}. Fournir le bon certificat avec --ca, ou voir outils/diagnostic-annuaire.sh.
+          {% elif 'Invalid credentials' in base_ldap_liaison.stderr %}Liaison REFUSÉE par l'annuaire : mot de passe ou compte
+          de liaison ({{ base_ldap.liaison_dn }}) incorrect. Le certificat, lui, est reconnu.
+          {% else %}Échec du test de l'annuaire (code {{ base_ldap_liaison.rc }}) : {{ base_ldap_liaison.stderr | trim | truncate(200) }}{% endif %}
+      when:
+        - base_ldap_liaison is defined
+        - base_ldap_liaison.rc is defined
+        - base_ldap_liaison.rc not in [0, 32]
 
-- name: Tester TLS et la liaison avec le compte de liaison
-  ansible.builtin.command:
-    argv: [ldapsearch, -x, -LLL, -H, "{{ base_ldap.uri }}", -D, "{{ base_ldap.liaison_dn }}", -y, /dev/stdin,
-           -b, "{{ base_ldap.base_dn }}", -s, base, -l, "10", dn]
-    stdin: "{{ base_sssd_liaison_mot_de_passe }}"
-    stdin_add_newline: false
-  environment:
-    LDAPTLS_CACERT: /etc/ssl/certs/ca-certificates.crt
-    LDAPTLS_REQCERT: demand
-  register: base_ldap_liaison
-  changed_when: false
-  failed_when: false
-  no_log: true
-  when:
-    - base_sssd_controle_connexion | bool
-    - base_ldap_joignable.state | default('') == 'started'
+    - name: Ne rien activer si l'annuaire ne répond pas
+      ansible.builtin.fail:
+        msg: >-
+          Annuaire {{ base_ldap_hote }}:{{ base_ldap_port }} injoignable : la liaison n'est pas testée, SSSD n'est donc pas
+          activé (le poste démarre normalement, connexion avec les comptes locaux). Relancer avec le réseau.
+      when:
+        - base_sssd_controle_connexion | bool
+        - not (base_sssd_sans_secret | bool)
+        - base_ldap_joignable.state | default('') != 'started'
 
-- name: Lire les empreintes du certificat servi et du certificat installé
-  ansible.builtin.shell: |
-    set -o pipefail
-    servi="$(echo | timeout 10 openssl s_client -connect {{ base_ldap_hote }}:{{ base_ldap_port }} -servername {{ base_ldap_hote }} 2>/dev/null \
-             | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
-    installe="$(openssl x509 -in /usr/local/share/ca-certificates/fullclear-annuaire.crt -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)"
-    echo "servi=${servi:-illisible} installé=${installe:-aucun (autorité publique attendue)}"
-  args:
-    executable: /bin/bash
-  register: base_ldap_empreintes
-  changed_when: false
-  failed_when: false
-  when:
-    - base_ldap_liaison is defined
-    - base_ldap_liaison.rc is defined
-    - base_ldap_liaison.rc not in [0, 32]
+    - name: Écrire le mot de passe du compte de liaison
+      ansible.builtin.template:
+        src: 90-liaison.conf.j2
+        dest: /etc/sssd/conf.d/90-liaison.conf
+        owner: root
+        group: "{{ base_sssd_groupe }}"
+        mode: "{{ base_sssd_mode }}"
+      no_log: true
+      notify: Redémarrer sssd
+      when: not (base_sssd_sans_secret | bool)
 
-- name: Arrêter avec un message clair si TLS ou la liaison échoue
-  ansible.builtin.fail:
-    msg: >-
-      {% if "Can't contact LDAP server" in base_ldap_liaison.stderr %}Certificat de l'annuaire NON RECONNU sur
-      {{ base_ldap_hote }}:{{ base_ldap_port }} (ou nom différent de {{ base_ldap_hote }}).
-      Empreintes : {{ base_ldap_empreintes.stdout }}. Fournir le bon certificat avec --ca, ou voir outils/diagnostic-annuaire.sh.
-      {% elif 'Invalid credentials' in base_ldap_liaison.stderr %}Liaison REFUSÉE par l'annuaire : mot de passe ou compte
-      de liaison ({{ base_ldap.liaison_dn }}) incorrect. Le certificat, lui, est reconnu.
-      {% else %}Échec du test de l'annuaire (code {{ base_ldap_liaison.rc }}) : {{ base_ldap_liaison.stderr | trim | truncate(200) }}{% endif %}
-  when:
-    - base_ldap_liaison is defined
-    - base_ldap_liaison.rc is defined
-    - base_ldap_liaison.rc not in [0, 32]
+    # Passage automatique : le fichier existant garde son contenu, seuls ses droits sont alignés.
+    - name: Aligner les droits du mot de passe de liaison en place
+      ansible.builtin.file:
+        path: /etc/sssd/conf.d/90-liaison.conf
+        owner: root
+        group: "{{ base_sssd_groupe }}"
+        mode: "{{ base_sssd_mode }}"
+      notify: Redémarrer sssd
+      when: base_sssd_sans_secret | bool
 
-- name: Signaler que le contrôle de l'annuaire est sauté
-  ansible.builtin.debug:
-    msg: "Annuaire {{ base_ldap_hote }}:{{ base_ldap_port }} injoignable : contrôle TLS et liaison sauté."
-  when:
-    - base_sssd_controle_connexion | bool
-    - base_ldap_joignable.state | default('') != 'started'
+    # Changement du nom de connexion (par exemple cn vers mail) : les comptes gardent leur uidNumber et leur
+    # dossier (/home/<cn>), mais le cache SSSD les connaît sous l'ancien nom. On repart d'un cache vide une fois
+    # (il faudra une connexion en ligne avant de pouvoir se connecter hors ligne). Les dossiers ne sont pas touchés.
+    - name: Lire le nom de connexion précédent
+      ansible.builtin.slurp:
+        src: /etc/fullclear/sssd-identifiant
+      register: base_sssd_identifiant_lu
+      failed_when: false
+
+    - name: Comparer au nom de connexion voulu
+      ansible.builtin.set_fact:
+        base_sssd_identifiant: "{{ base_ldap.attribut_nom }} dossier={{ base_ldap.attribut_dossier | default(base_ldap.attribut_nom) }} casse=insensible"
+        base_sssd_identifiant_precedent: "{{ (base_sssd_identifiant_lu.content | default('') | b64decode).strip() }}"
+
+    - name: Repartir d'un cache SSSD vide (nom de connexion changé)
+      ansible.builtin.shell: |
+        set -e
+        if [ -e /var/lib/sss/db/cache_fullclear.ldb ]; then
+          systemctl stop sssd 2>/dev/null || true
+          rm -f /var/lib/sss/db/cache_fullclear.ldb /var/lib/sss/db/timestamps_fullclear.ldb /var/lib/sss/mc/*
+          echo "cache vidé (avant : {{ base_sssd_identifiant_precedent | default('inconnu', true) }})"
+        else
+          echo "pas de cache"
+        fi
+      args:
+        executable: /bin/bash
+      register: base_sssd_reprise
+      changed_when: "'cache vidé' in base_sssd_reprise.stdout"
+      when: base_sssd_identifiant_precedent != base_sssd_identifiant
+      notify: Redémarrer sssd
+
+    - name: Noter le nom de connexion en place
+      ansible.builtin.copy:
+        dest: /etc/fullclear/sssd-identifiant
+        content: "{{ base_sssd_identifiant }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Vérifier la configuration SSSD
+      ansible.builtin.command: sssctl config-check
+      register: base_sssctl
+      changed_when: false
+      failed_when: false
+
+    - name: Arrêter si la configuration SSSD est refusée ou le mot de passe de liaison ignoré
+      ansible.builtin.assert:
+        that:
+          - "'Issues identified by validators: 0' in base_sssctl.stdout"
+          - "'did not pass access check' not in base_sssctl.stdout"
+          - "'/etc/sssd/conf.d/90-liaison.conf' in base_sssctl.stdout"
+          - base_sssctl.rc == 0
+        fail_msg: >-
+          SSSD refuse sa configuration ou ignore /etc/sssd/conf.d/90-liaison.conf (sssd tourne sous
+          « {{ base_sssd_utilisateur_reel }} », droits appliqués root:{{ base_sssd_groupe }} {{ base_sssd_mode }}) :
+          {{ base_sssctl.stdout_lines | reject('match', '^\\s*$') | join(' | ') | truncate(400) }}
+        quiet: true
+
+    - name: Démarrer SSSD
+      ansible.builtin.systemd_service:
+        name: sssd
+        enabled: true
+        state: started
+      when: ansible_facts.service_mgr == 'systemd'
+
+    - name: Appliquer le redémarrage de SSSD avant de recontrôler
+      ansible.builtin.meta: flush_handlers
+
+    - name: Recontrôler la configuration SSSD après le démarrage
+      ansible.builtin.command: sssctl config-check
+      register: base_sssctl_apres
+      changed_when: false
+      failed_when: >-
+        base_sssctl_apres.rc != 0 or
+        'did not pass access check' in base_sssctl_apres.stdout or
+        '/etc/sssd/conf.d/90-liaison.conf' not in base_sssctl_apres.stdout
+      when: ansible_facts.service_mgr == 'systemd'
+
+  rescue:
+    - name: Retirer le mot de passe de liaison qui n'a pas été validé
+      ansible.builtin.file:
+        path: /etc/sssd/conf.d/90-liaison.conf
+        state: absent
+      when: not (base_sssd_sans_secret | bool)
+
+    - name: Désactiver SSSD (liaison non faite)
+      ansible.builtin.systemd_service:
+        name: sssd
+        enabled: false
+        state: stopped
+      failed_when: false
+      when:
+        - not (base_sssd_sans_secret | bool)
+        - ansible_facts.service_mgr == 'systemd'
+
+    - name: Effacer l'état d'échec de SSSD
+      ansible.builtin.command: systemctl reset-failed sssd.service
+      changed_when: false
+      failed_when: false
+      when: ansible_facts.service_mgr == 'systemd'
+
+    - name: Arrêter avec le message de l'échec
+      ansible.builtin.fail:
+        msg: "SSSD non activé : {{ ansible_failed_result.msg | default('échec') }}"

@@ -29,8 +29,12 @@ xorriso -as mkisofs -quiet -o "$travail/miroir/ubuntu-26.04.1-desktop-amd64.iso"
 (cd "$travail/miroir" && sha256sum ubuntu-26.04.1-desktop-amd64.iso | sed 's/  / */' > SHA256SUMS && echo "signature factice" > SHA256SUMS.gpg)
 port=18080; (cd "$travail/miroir" && exec python3 -m http.server "$port" --bind 127.0.0.1 >/dev/null 2>&1) & serveur=$!
 sleep 1
+# Copie avec une clé de signature d'essai (le dépôt de travail n'en a pas ; le dépôt publié, si).
+rsync -a --exclude tests/ "$racine/" "$travail/avec-cle/"
+ssh-keygen -q -t ed25519 -N "" -C essai -f "$travail/cle-essai" >/dev/null
+printf 'essai namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$travail/cle-essai.pub")" >> "$travail/avec-cle/cles/signataires-autorises"
 if SORTIE_ISO="$travail/s1" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
-   bash outils/preparer-iso.sh >"$travail/r1.txt" 2>&1; then ko "refus d'un SHA256SUMS non signé par Ubuntu"; else
+   bash "$travail/avec-cle/outils/preparer-iso.sh" >"$travail/r1.txt" 2>&1; then ko "refus d'un SHA256SUMS non signé par Ubuntu"; else
   grep -q "signature de SHA256SUMS invalide" "$travail/r1.txt" && ok "refus d'un SHA256SUMS non signé par Ubuntu" || { ko "message signature"; tail -3 "$travail/r1.txt"; }; fi
 [ -z "$(ls "$travail/s1" 2>/dev/null | grep '\.iso$')" ] && ok "aucune ISO produite après un refus" || ko "ISO produite malgré le refus"
 # Garde-fou : une clé privée oubliée dans le dépôt doit bloquer la fabrication, avant tout téléchargement.
@@ -39,6 +43,12 @@ openssl genpkey -algorithm ed25519 -out "$travail/copie/images/oubli.pem" 2>/dev
 if SORTIE_ISO="$travail/s2" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
    bash "$travail/copie/outils/preparer-iso.sh" >"$travail/r3.txt" 2>&1; then ko "refus d'une clé privée dans le contenu"; else
   grep -q "ressemble à un secret" "$travail/r3.txt" && ok "refus d'une clé privée oubliée dans le dépôt" || { ko "message clé privée"; tail -3 "$travail/r3.txt"; }; fi
+# Aucune clé de signature autorisée : les postes refuseraient toute mise à jour, l'ISO n'est pas fabriquée.
+rm -f "$travail/copie/images/oubli.pem"
+printf '# Aucune clé (essai)\n' > "$travail/copie/cles/signataires-autorises"
+if SORTIE_ISO="$travail/s3" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
+   bash "$travail/copie/outils/preparer-iso.sh" >"$travail/r4.txt" 2>&1; then ko "refus sans clé de signature"; else
+  grep -q "aucune clé publique" "$travail/r4.txt" && ok "refus sans clé de signature autorisée" || { ko "message sans clé de signature"; tail -3 "$travail/r4.txt"; }; fi
 
 if [ "${ISO_REEL:-0}" = 1 ]; then
   echo "2. Fabrication des deux ISO réelles"

@@ -67,8 +67,10 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    depuis le pool de la clé (`installer-poste.sh --paquets-locaux`, apt limité au pool, Chrome, RustDesk et ArtCraft
    lus en `file://` avec les mêmes empreintes) : réglages, Chrome seul, LibreOffice, ArtCraft, RustDesk, mises à
    jour automatiques. Environ 10 minutes, une seule fois ; le pool est ensuite effacé du poste.
-4. Puis, si l'annuaire ne répond pas après une attente du réseau de 90 secondes au plus (Entrée pour passer ; le Wi-Fi enregistré « pour tous les utilisateurs » se connecte seul pendant ce temps), la suite (annuaire, RustDesk) se reporte seule et
-   l'écran de connexion (LightDM ou GDM) arrive.
+4. Puis, si l'annuaire ne répond pas après une attente du réseau de 90 secondes au plus (20 s après 3 reports ;
+   Entrée pour passer, « w » pour choisir un Wi-Fi ; le Wi-Fi enregistré « pour tous les utilisateurs » se connecte
+   seul pendant ce temps), la suite (annuaire, RustDesk) se reporte seule et l'écran de connexion (LightDM ou GDM)
+   arrive.
 5. Se connecter avec le compte **`install`**. Choisir le Wi-Fi avec l'**icône réseau** (nm-applet). Le Wi-Fi est
    rendu disponible pour **tout le système** dès qu'il se connecte (script `90-fullclear-wifi-systeme` de
    NetworkManager : plus de restriction de compte, mot de passe gardé par le système), donc actif dès l'écran de
@@ -80,8 +82,10 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    `fullclear-wifi`), ou `sudo fullclear-wifi`.
 6. Au premier réseau, **`fullclear-finalisation`** ne fait plus que le premier passage de la mise à jour signée et
    le VPN (quelques secondes) : les logiciels sont déjà là.
-7. **Avec le réseau**, au démarrage suivant : le premier démarrage demande le mot de passe de liaison de
-   l'annuaire et RustDesk (facultatif, Entrée pour passer). Pas de clé SSH ni de compte `fcadmin` demandés :
+7. **Avec le réseau**, au démarrage suivant : le premier démarrage attend la synchronisation de l'heure (30 s au
+   plus), puis demande le mot de passe de liaison de l'annuaire (testé tout de suite, redemandé s'il est refusé) et
+   RustDesk (facultatif, Entrée pour passer). Échec : « r » réessayer, « p » passer ; 2 minutes sans réponse : on
+   passe. Pas de clé SSH ni de compte `fcadmin` demandés :
    `install` est l'administrateur. Puis l'écran de connexion arrive, sans redémarrage.
 
 ## La finalisation (`fullclear-finalisation`)

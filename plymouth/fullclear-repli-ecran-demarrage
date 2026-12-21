@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Full Clear : repli automatique sans écran de démarrage graphique si plymouthd a planté pendant ce démarrage.
+# Lancé à chaque démarrage par fullclear-repli-ecran-demarrage.service, après l'écran de connexion (il ne retarde rien).
+# Plantage repéré dans le journal du démarrage en cours : plymouthd tué par le noyau (segfault, trap), ou un service
+# plymouth-* terminé par un signal ou un vidage mémoire. Alors : option plymouth.enable=0 ajoutée au démarrage (GRUB),
+# une seule fois, et noté dans le journal. Le démarrage suivant se fait en mode texte, sans plymouth.
+# Pour revenir à l'écran Full Clear : supprimer le fichier GRUB écrit ici, puis « sudo update-grub ».
+# FC_JOURNAL_ESSAI : fichier qui remplace le journal (essais) ; FC_REPLI_GRUB : fichier GRUB écrit.
+set -uo pipefail
+REPLI="${FC_REPLI_GRUB:-/etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg}"
+[ -e "$REPLI" ] && exit 0
+journal() {
+  if [ -n "${FC_JOURNAL_ESSAI:-}" ]; then cat "$FC_JOURNAL_ESSAI"
+  else journalctl -b 0 --no-pager -o cat 2>/dev/null; journalctl -k -b 0 --no-pager -o cat 2>/dev/null; fi
+}
+raison="$(journal | grep -E -m1 \
+  -e 'plymouthd\[[0-9]+\]: segfault' -e 'traps: plymouthd\[' \
+  -e 'plymouth[a-z-]*\.service: Main process exited, code=(dumped|killed)' \
+  -e 'Process [0-9]+ \(plymouthd\) of user [0-9]+ dumped core' || true)"
+[ -n "$raison" ] || exit 0
+mkdir -p "$(dirname "$REPLI")"
+cat > "$REPLI" <<CFG
+# Écrit par fullclear-repli-ecran-demarrage le $(date -u +%Y-%m-%dT%H:%M:%SZ) : plymouthd a planté au démarrage
+# (« ${raison//\"/} »). Démarrage en mode texte, sans écran graphique. Pour revenir à l'écran Full Clear : supprimer
+# ce fichier, puis « sudo update-grub ».
+GRUB_CMDLINE_LINUX_DEFAULT="\$GRUB_CMDLINE_LINUX_DEFAULT plymouth.enable=0"
+CFG
+chmod 0644 "$REPLI"
+echo "fullclear-repli-ecran-demarrage : plymouthd a planté ($raison) : prochain démarrage sans écran graphique."
+if [ -z "${FC_JOURNAL_ESSAI:-}" ] && command -v update-grub >/dev/null && [ -e /boot/grub/grub.cfg ]; then
+  update-grub >/dev/null 2>&1 || echo "fullclear-repli-ecran-demarrage : update-grub a échoué"
+fi
+exit 0

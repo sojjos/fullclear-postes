@@ -33,12 +33,16 @@ autoinstall:
   storage:
     layout:
       name: lvm
-      # Le plus grand disque branché, HORS clé d'installation (jamais choisie par « size ») : SSD, NVMe ou eMMC
-      # /dev/mmcblk0 du Surface Laptop Go. ATTENTION : un disque ou une clé USB externe plus grand serait effacé.
-      # Pendant l'installation, ne brancher aucun autre disque ni clé que la clé d'installation (et l'adaptateur
-      # réseau).
+      # Liste essayée dans l'ordre (subiquity 24.08.1 et suivants, vérifié dans le code de l'ISO 26.04.1) :
+      #  1. le plus grand SSD (SSD, NVMe, ou eMMC /dev/mmcblk0 du Surface Laptop Go : disques non rotatifs) ;
+      #  2. sinon le plus grand disque, disque dur (HDD) compris : un PC sans SSD s'installe aussi.
+      # « size » dans chaque entrée exclut toujours la clé d'installation. ATTENTION : un disque ou une clé USB externe
+      # plus grand serait effacé. Pendant l'installation, ne brancher aucun autre disque ni clé que la clé
+      # d'installation (et l'adaptateur réseau), et vérifier le disque à l'écran de confirmation.
       match:
-        size: largest
+        - ssd: true
+          size: largest
+        - size: largest
 
   # Installation possible SANS RÉSEAU (Wi-Fi non configuré, pas de câble) : pas de recherche du pays par internet
   # (geoip), et sans miroir joignable, installation depuis l'ISO seule (offline-install) au lieu d'un arrêt.
@@ -61,10 +65,16 @@ autoinstall:
   # viennent du pool local de l'ISO hors ligne (hors-ligne/preparer-cible.sh), sinon d'apt au premier démarrage.
 
   late-commands:
-    # Nom unique du poste : fc-poste- suivi de la fin du numéro de série (ou de l'identifiant machine).
+    # Nom unique du poste : fc-poste- suivi de la fin du numéro de série. Numéro absent ou générique (« To be filled
+    # by O.E.M. », « Default string », un seul caractère répété...) : 6 caractères de l'identifiant machine, comme
+    # le rôle (nom-poste.yml).
     - >-
-      sh -c 'n=$(tr "A-Z" "a-z" 2>/dev/null < /sys/class/dmi/id/product_serial | tr -dc "a-z0-9" | tail -c 6);
-      [ -n "$n" ] || n=$(head -c 6 /target/etc/machine-id);
+      sh -c 's=$(tr "A-Z" "a-z" 2>/dev/null < /sys/class/dmi/id/product_serial | tr -dc "a-z0-9");
+      case "$s" in tobefilledbyoem|defaultstring|systemserialnumber|chassisserialnumber|none|notapplicable|notspecified|notavailable|unknown|oem|0123456789|123456789|1234567890|serialnumber|xxxxxxxxxxxx) s="";; esac;
+      c=$(printf "%s" "$s" | cut -c1);
+      if [ ${#s} -lt 4 ] || [ -z "$(printf "%s" "$s" | tr -d "$c")" ]; then s=""; fi;
+      n=$(printf "%s" "$s" | tail -c 6);
+      [ -n "$n" ] || n=$(tr -dc "a-f0-9" < /target/etc/machine-id | head -c 6);
       echo "fc-poste-$n" > /target/etc/hostname;
       sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1 fc-poste-$n/" /target/etc/hosts'
     # Configuration Full Clear sur le poste (rôle Ansible, images, installer-poste.sh).

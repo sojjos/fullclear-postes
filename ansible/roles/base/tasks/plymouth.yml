@@ -9,13 +9,15 @@
   when: base_plymouth_fullclear | bool
   notify: Reconstruire l'initramfs pour l'écran de démarrage
 
-# L'écran de démarrage tourne depuis l'initramfs : si plymouth, libdrm, libc ou le noyau ont changé depuis la dernière
-# reconstruction (mise à jour, pool de la clé), l'initramfs est refait, une fois, à la fin du passage.
+# L'écran de démarrage tourne depuis l'initramfs : si plymouth, libdrm ou libc ont changé depuis la dernière
+# reconstruction (mise à jour, pool de la clé), l'initramfs est refait, une fois, à la fin du passage. Pas le noyau
+# ni dracut : leurs paquets refont eux-mêmes l'initramfs, et un dracut --regenerate-all lancé pendant que dpkg déballe
+# un noyau peut produire un initramfs incomplet.
 - name: Lire les versions qui comptent pour l'initramfs
   ansible.builtin.shell: |
     set -o pipefail
-    dpkg-query -W -f='${Package} ${Version}\n' plymouth plymouth-theme-spinner 'libdrm2*' 'libc6' 'linux-image-*' 'dracut*' \
-      2>/dev/null | sort | sha256sum | cut -d' ' -f1
+    { dpkg-query -W -f='${Package} ${Version}\n' plymouth plymouth-theme-spinner 'libdrm2*' 'libc6' \
+      2>/dev/null || true; } | sort | sha256sum | cut -d' ' -f1
   args:
     executable: /bin/bash
   register: base_initramfs_versions
@@ -30,14 +32,13 @@
     group: root
     mode: "0755"
 
-- name: Noter les versions de la dernière reconstruction de l'initramfs
-  ansible.builtin.copy:
-    content: "{{ base_initramfs_versions.stdout | trim }}\n"
-    dest: /var/lib/fullclear/initramfs-versions.sha256
-    owner: root
-    group: root
-    mode: "0644"
+- name: Comparer aux versions de la dernière reconstruction réussie de l'initramfs
+  ansible.builtin.command: cat /var/lib/fullclear/initramfs-versions.sha256
+  register: base_initramfs_derniere
+  changed_when: (base_initramfs_derniere.stdout | default('') | trim) != (base_initramfs_versions.stdout | trim)
+  failed_when: false
   when: base_initramfs_versions.stdout | default('') | length == 64
+  # L'empreinte n'est écrite qu'APRÈS une reconstruction réussie (handler) : un échec est réessayé au passage suivant.
   notify: Reconstruire l'initramfs pour l'écran de démarrage
 
 - name: Créer le dossier du thème Full Clear
@@ -110,3 +111,28 @@
   when:
     - not (base_plymouth_fullclear | bool)
     - base_plymouth_actuel.stdout == '/usr/share/plymouth/themes/fullclear/fullclear.plymouth'
+
+# Repli : si plymouthd plante quand même au démarrage, le suivant se fait sans écran graphique (plymouth.enable=0).
+- name: Installer le repli sans écran de démarrage
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/plymouth/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: fullclear-repli-ecran-demarrage, dest: /usr/local/sbin/fullclear-repli-ecran-demarrage, mode: "0755" }
+    - { src: fullclear-repli-ecran-demarrage.service, dest: /etc/systemd/system/fullclear-repli-ecran-demarrage.service, mode: "0644" }
+  loop_control:
+    label: "{{ item.dest }}"
+  register: base_plymouth_repli
+  when: base_plymouth_fullclear | bool
+
+- name: Activer le repli sans écran de démarrage
+  ansible.builtin.systemd_service:
+    name: fullclear-repli-ecran-demarrage.service
+    enabled: true
+    daemon_reload: "{{ base_plymouth_repli is changed }}"
+  when:
+    - base_plymouth_fullclear | bool
+    - ansible_facts.service_mgr | default('') == 'systemd'

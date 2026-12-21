@@ -115,6 +115,21 @@ liaison, RustDesk, clé SSH) sont tapés au premier démarrage.
 `sudo dd if=fullclear-ubuntu-26.04-AAAAMM.iso of=/dev/sdX bs=4M status=progress oflag=sync`.
 L'installateur demande une confirmation avant d'effacer le disque : on la garde volontairement.
 
+### Avant d'installer : à savoir
+
+- **Tout le disque est effacé, Windows compris.** Sauvegarder avant. À l'écran de confirmation, **vérifier le
+  disque choisi** (nom et taille) : c'est le plus grand disque branché, hors clé d'installation. Débrancher tout autre
+  disque ou clé USB pendant l'installation.
+- **Disque** : SSD, NVMe ou eMMC de préférence ; un PC qui n'a qu'un disque dur (HDD) s'installe aussi.
+- **Clé USB laissée branchée** après l'installation : le PC peut redémarrer sur la clé au lieu du disque. La retirer
+  quand l'installateur le demande ; sinon, choisir le disque dans le menu de démarrage du PC.
+- **Carte graphique NVIDIA** avec pilote propriétaire et démarrage sécurisé (Secure Boot) : l'installation du pilote
+  demande d'enregistrer une clé MOK (écran bleu au redémarrage suivant, mot de passe choisi pendant l'installation).
+  Les postes Full Clear n'installent pas ce pilote (`drivers: install: false`) : le pilote libre suffit.
+- **Wi-Fi d'entreprise (802.1X, identifiant et mot de passe par personne)** : pas pris en charge par le menu
+  `fullclear-wifi` ni à l'écran de connexion. Utiliser le câble, ou un Wi-Fi à mot de passe partagé (WPA2 ou WPA3
+  personnel), pour le premier démarrage.
+
 ### Installer un PC avec la clé
 
 Sans câble réseau (Surface Laptop Go, Wi-Fi seulement) : utiliser l'ISO fabriquée avec `HORS_LIGNE=oui` et suivre
@@ -126,10 +141,13 @@ Avec l'ISO habituelle :
 3. L'installateur demande le compte d'administration : taper `fcadmin` et son mot de passe.
    Le reste est automatique (langue, clavier, disque, correctifs de sécurité). Le PC redémarre ; rien à taper au
    démarrage (disque non chiffré).
-4. **Premier démarrage** (écran texte, avant l'écran de connexion) : le mot de passe du compte de liaison si
-   l'annuaire répond, la configuration RustDesk (Entrée pour passer), la clé SSH de l'administrateur. Le poste
-   configure l'annuaire, les réglages, Chrome et les applications, puis l'écran de connexion arrive (pas de
-   redémarrage). « plus-tard » reporte au démarrage suivant.
+4. **Premier démarrage** (un seul écran texte, avant l'écran de connexion) : attente du réseau (Entrée pour passer,
+   « w » pour choisir un Wi-Fi), puis le mot de passe du compte de liaison, testé tout de suite et redemandé s'il est
+   refusé, la configuration RustDesk (Entrée pour passer), la clé SSH de l'administrateur. Le poste configure
+   l'annuaire, les réglages, Chrome et les applications, puis l'écran de connexion arrive (pas de redémarrage). En
+   cas d'échec : « r » réessayer, « p » passer. Sans réponse pendant 2 minutes, l'écran de connexion arrive. Ce qui
+   est passé revient au démarrage suivant (attente du réseau ramenée à 20 s après 3 reports). SSSD n'est activé
+   qu'après une liaison réussie : avant, il reste arrêté, jamais en échec.
    Un poste installé par une ancienne clé (disque chiffré) garde l'ancien chemin : clé de secours, Tang, redémarrage.
 
 ## Ordre des étapes
@@ -203,7 +221,10 @@ timer `fullclear-ansible-pull` (5 minutes après le démarrage, après le résea
 décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible-pull` :
 
 1. saute le passage sur batterie à 30 % ou moins (sur secteur, ou sans batterie, il passe toujours) ;
-2. ne tourne jamais deux fois en même temps (verrou `/run/fullclear-ansible-pull.lock`) ;
+2. ne tourne jamais deux fois en même temps (verrou `/run/fullclear/ansible-pull.lock`), ni pendant une
+   installation (verrou `/run/fullclear/installation.lock`, pris aussi par `installer-poste.sh`), ni tant que le
+   premier démarrage n'est pas terminé (`/etc/fullclear/premier-demarrage`) ; avec moins de 1 Go libre sur `/` ou
+   `/var`, le passage est sauté (état `disque-plein`) ;
 3. télécharge la branche suivie du dépôt (`main` par défaut, `base_pull_branche`) dans `/var/lib/fullclear/depot` ;
 4. **vérifie la signature du commit** avec `git verify-commit` et la liste `cles/signataires-autorises`
    (installée en `/etc/fullclear/signataires-autorises`) : commit non signé, mal signé ou signé par une autre clé
@@ -223,8 +244,20 @@ décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible
    `/etc/fullclear/poste.yml`.
 
 Journal : `journalctl -u fullclear-ansible-pull`. État du dernier passage (date, sha, résultat `ok`, `refus`,
-`echec` ou `saute`, détail) : `/var/lib/fullclear/dernier-passage`, affiché par `verifier-poste.sh`. Passage à la
+`echec`, `saute` ou `disque-plein`, détail) : `/var/lib/fullclear/dernier-passage`, affiché par `verifier-poste.sh`. Passage à la
 main : `sudo systemctl start fullclear-ansible-pull`.
+
+**Poste jamais lié à l'annuaire** : tant que le premier démarrage n'est pas terminé (liaison faite), le poste ne
+reçoit **aucune** mise à jour signée (le passage est sauté, état `saute`). Les correctifs de sécurité d'Ubuntu
+(unattended-upgrades) continuent, eux. Faire le premier démarrage avec le réseau dès que possible.
+
+**SSH** : réservé au groupe `sudo` (`AllowGroups sudo`, `/etc/ssh/sshd_config.d/90-fullclear.conf`) : `fcadmin` et
+`install` seulement, jamais un employé de l'annuaire.
+
+**Branche d'essai** (pour plus tard) : `base_pull_branche` existe, mais faire suivre une branche `essai` à 1 ou 2 postes
+n'est pas encore simple. Un poste refuse tout commit qui ne descend pas du dernier commit appliqué : en revenant sur
+`main`, il refuserait `main` tant que `essai` n'y est pas fusionné. À faire avec une règle claire (essai toujours
+fusionné dans `main`, ou point de départ remis à zéro au changement de branche).
 
 Pourquoi pas `ansible-pull --verify-commit` tel quel : il se fie à tout le trousseau GnuPG de root et ne sait pas
 lire les signatures SSH ; le script fait la même chose (récupérer, vérifier, appliquer en local) avec une liste de

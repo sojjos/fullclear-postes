@@ -20,6 +20,15 @@ unite=premier-demarrage/fullclear-premier-demarrage.service
 grep -E '^(After|Wants|Requires)=' "$unite" | grep -q 'plymouth-quit-wait' && ko "l'unité attend encore plymouth-quit-wait" || ok "l'unité n'attend pas plymouth-quit-wait"
 grep -q '^Before=display-manager.service' "$unite" && ok "toujours avant l'écran de connexion (questions sur tty1 d'abord)" || ko "Before=display-manager"
 grep -q '^ExecStartPre=-/usr/bin/plymouth quit' "$unite" && ok "ferme lui-même l'écran de démarrage" || ko "plymouth quit"
+# Aucune unité Full Clear placée avant l'écran de connexion ne peut attendre sans fin.
+bloquantes=0
+for f in $(grep -rlE '^Before=.*(display-manager|gdm|lightdm)' --include='*.service' .); do
+  t="$(sed -n 's/^TimeoutStartSec=//p' "$f" | tail -1)"
+  case "$t" in ""|infinity|0) ko "$f : avant l'écran de connexion sans délai maximal (TimeoutStartSec=${t:-défaut})"; bloquantes=1 ;; esac
+done
+[ "$bloquantes" = 0 ] && ok "unités avant l'écran de connexion : toutes avec un délai maximal (TimeoutStartSec)"
+grep -q '^Before=' plymouth/fullclear-repli-ecran-demarrage.service hors-ligne/fullclear-finalisation.service pull/fullclear-ansible-pull.service hors-ligne/fullclear-wifi-console.service \
+  && ko "un service Full Clear d'arrière-plan passe avant l'écran de connexion" || ok "repli plymouth, finalisation, mise à jour, menu Wi-Fi : jamais avant l'écran de connexion"
 
 docker rm -f poste-ordre >/dev/null 2>&1 || true
 docker run -d --name poste-ordre --privileged --cgroupns=host -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" \
@@ -54,6 +63,11 @@ if demarrer; then ok "nouvel ordre : l'écran de connexion démarre (premier dé
 docker exec poste-ordre bash -c 'systemctl show -p ExecMainExitTimestampMonotonic --value fullclear-premier-demarrage; systemctl show -p ExecMainStartTimestampMonotonic --value display-manager' > "$travail/t.txt"
 pd="$(sed -n 1p "$travail/t.txt")"; dm="$(sed -n 2p "$travail/t.txt")"
 [ "${pd:-0}" -gt 0 ] && [ "$pd" -le "$dm" ] && ok "premier démarrage avant l'écran de connexion" || ko "ordre premier démarrage / écran de connexion ($pd / $dm)"
+# Premier démarrage qui ne finit jamais (personne au clavier, script bloqué) : au bout de TimeoutStartSec (ici 5 s au
+# lieu de 60 min), systemd l'arrête et l'écran de connexion démarre quand même.
+docker exec poste-ordre bash -c 'printf "[Service]\nExecStart=\nExecStart=/bin/sleep infinity\nTimeoutStartSec=5s\n" > /etc/systemd/system/fullclear-premier-demarrage.service.d/zz-bloque.conf; systemctl daemon-reload'
+if demarrer; then ok "premier démarrage bloqué : arrêté au bout du délai, l'écran de connexion démarre quand même"; else ko "premier démarrage bloqué : écran de connexion jamais démarré"; fi
+docker exec poste-ordre bash -c 'rm -f /etc/systemd/system/fullclear-premier-demarrage.service.d/zz-bloque.conf; systemctl daemon-reload'
 docker exec poste-ordre bash -c 'cp /root/ancien.service /etc/systemd/system/fullclear-premier-demarrage.service; systemctl daemon-reload'
 if demarrer; then ko "témoin : l'ancien ordre aurait dû bloquer (l'essai ne prouve rien)"; else ok "témoin : l'ancien ordre bloque bien (interblocage reproduit)"; fi
 

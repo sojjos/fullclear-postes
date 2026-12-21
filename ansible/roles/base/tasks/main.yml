@@ -29,6 +29,9 @@
   ansible.builtin.include_tasks: admin.yml
   when: base_admin_local | bool
 
+- name: Inclure SSH réservé aux administrateurs
+  ansible.builtin.include_tasks: ssh.yml
+
 - name: Inclure le chiffrement du disque
   ansible.builtin.include_tasks: chiffrement.yml
   when:
@@ -41,13 +44,36 @@
   ansible.builtin.stat:
     path: /etc/sssd/conf.d/90-liaison.conf
   register: base_sssd_liaison_en_place
-  when: base_sssd_sans_secret | bool
 
 - name: Inclure SSSD
   ansible.builtin.include_tasks: sssd.yml
   when:
     - base_sssd | bool
     - not (base_sssd_sans_secret | bool) or base_sssd_liaison_en_place.stat.exists
+
+# PAM : dès que libpam-sss est installé (Ubuntu Desktop l'a d'office, avant toute liaison), son profil est remplacé
+# par fullclear-sss : l'écran de connexion et les comptes locaux ne dépendent jamais de SSSD.
+- name: Repérer le profil PAM de libpam-sss
+  ansible.builtin.stat:
+    path: /usr/share/pam-configs/sss
+  register: base_pam_sss_installe
+
+- name: Inclure le profil PAM qui ne bloque pas les comptes hors annuaire si SSSD est en panne
+  ansible.builtin.include_tasks: pam-sss.yml
+  when: base_pam_sss_installe.stat.exists
+
+# Poste pas encore lié à l'annuaire (installation hors ligne, premier démarrage reporté) : SSSD, s'il est installé,
+# reste arrêté et désactivé, pour ne jamais apparaître en échec au démarrage.
+- name: Laisser SSSD arrêté tant que le poste n'est pas lié à l'annuaire
+  ansible.builtin.systemd_service:
+    name: sssd
+    enabled: false
+    state: stopped
+  failed_when: false
+  when:
+    - not base_sssd_liaison_en_place.stat.exists
+    - not (base_sssd | bool) or (base_sssd_sans_secret | bool)
+    - ansible_facts.service_mgr == 'systemd'
 
 - name: Repérer une session XFCE
   ansible.builtin.stat:

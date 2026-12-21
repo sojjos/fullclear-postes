@@ -36,9 +36,30 @@ etat() {  # sha résultat détail
   echo "fullclear-ansible-pull : $2 ($3) commit ${1:0:12}"
 }
 
-# Un seul passage à la fois.
-exec 9>/run/fullclear-ansible-pull.lock
+# Premier démarrage pas encore fait (liaison à l'annuaire, logiciels de la clé) : c'est lui qui installe, pas ce
+# passage (sinon deux Ansible et deux apt en même temps, le timer partant dès le démarrage).
+if [ -e /etc/fullclear/premier-demarrage ]; then
+  etat "$(cat "$APPLIQUE" 2>/dev/null)" saute "premier démarrage pas encore terminé"; exit 0
+fi
+
+# Un seul passage à la fois, et jamais pendant une installation (installer-poste.sh prend le même verrou).
+# Verrous dans /run/fullclear (0700, root) : un employé ne peut ni les ouvrir ni les bloquer.
+install -d -m 0700 -o root -g root /run/fullclear
+( umask 077; : >> /run/fullclear/ansible-pull.lock; : >> /run/fullclear/installation.lock )
+exec 9>/run/fullclear/ansible-pull.lock
 if ! flock -n 9; then echo "fullclear-ansible-pull : un passage est déjà en cours, rien à faire"; exit 0; fi
+exec 8>/run/fullclear/installation.lock
+if ! flock -n 8; then
+  etat "$(cat "$APPLIQUE" 2>/dev/null)" saute "installation Full Clear en cours"; exit 0
+fi
+
+# Disque presque plein (moins de 1 Go libre sur / ou /var) : rien n'est téléchargé ni installé.
+for d in / /var; do
+  libre="$(df -Pk "$d" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  if [[ "$libre" =~ ^[0-9]+$ ]] && [ "$libre" -lt "${FC_LIBRE_MINIMUM_KO:-1048576}" ]; then
+    etat "$(cat "$APPLIQUE" 2>/dev/null)" disque-plein "moins de 1 Go libre sur $d ($(( libre / 1024 )) Mo) : passage sauté"; exit 0
+  fi
+done
 
 # Secteur, ou batterie au-dessus du seuil (un PC sans batterie passe toujours).
 secteur=0; batterie=""

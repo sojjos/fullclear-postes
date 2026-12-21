@@ -63,11 +63,32 @@ grep -Eq 'changed=0 .*failed=0' "$travail/r2.txt" && ok "second passage sans cha
 
 # Une bibliothèque de l'écran de démarrage change (mise à jour simulée) : l'initramfs doit être refait au passage suivant.
 dans bash -c 'echo 0000 > /var/lib/fullclear/initramfs-versions.sha256'
+grep -h "dpkg-query" ansible/roles/base/tasks/plymouth.yml ansible/roles/base/handlers/main.yml | grep -q -e linux-image -e dracut \
+  && ko "le noyau ou dracut compte encore dans l'empreinte" || ok "empreinte sans noyau ni dracut (leurs paquets refont l'initramfs)"
+# dpkg en cours (un noyau en train d'être déballé) : la reconstruction attend, l'empreinte n'est pas écrite.
+# Faux dpkg : python3 copié sous ce nom (sleep, multi-outils sous 26.04, s'arrête si on le renomme).
+dans bash -c 'cp "$(readlink -f /usr/bin/python3)" /root/dpkg; nohup /root/dpkg -c "import time; time.sleep(600)" >/dev/null 2>&1 &'
+sleep 1
+jouer -e base_plymouth_fullclear=true > "$travail/r2a.txt"
+dans bash -c 'for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = dpkg ] && kill "${p#/proc/}"; done; sleep 1' || true
+grep -q "RUNNING HANDLER \[base : Reconstruire l'initramfs pour l'écran de démarrage\]" "$travail/r2a.txt" && [ "$(dans cat /var/lib/fullclear/initramfs-versions.sha256)" = 0000 ] \
+  && ok "dpkg en cours : initramfs pas refait, empreinte pas écrite (refait au passage suivant)" \
+  || { ko "dpkg en cours ($(dans cat /var/lib/fullclear/initramfs-versions.sha256))"; grep -E "RUNNING HANDLER|changed:|ok=" "$travail/r2a.txt" | tail -6; }
 jouer -e base_plymouth_fullclear=true > "$travail/r2b.txt"
 grep -q "RUNNING HANDLER \[base : Reconstruire l'initramfs pour l'écran de démarrage\]" "$travail/r2b.txt" \
-  && ok "versions changées (plymouth, libdrm, libc, noyau) : initramfs refait" || ko "initramfs non refait après un changement de versions"
+  && [ "$(dans cat /var/lib/fullclear/initramfs-versions.sha256)" != 0000 ] \
+  && ok "versions changées (plymouth, libdrm, libc) : initramfs refait, empreinte écrite" || ko "initramfs non refait après un changement de versions"
 jouer -e base_plymouth_fullclear=true > "$travail/r2c.txt"
 grep -Eq 'changed=0 .*failed=0' "$travail/r2c.txt" && ok "puis passage suivant sans changement" || ko "passage après reconstruction ($(grep -E 'ok=' "$travail/r2c.txt" | tail -1))"
+
+echo "Repli si plymouthd plante"
+dans test -x /usr/local/sbin/fullclear-repli-ecran-demarrage && dans test -s /etc/systemd/system/fullclear-repli-ecran-demarrage.service && ok "repli installé (script et service ; activé par le rôle sous systemd)" || ko "repli installé"
+dans bash -c 'printf "[    3.2] plymouthd[311]: segfault at 0 ip 0 sp 0 error 4 in libply-splash-core.so\n" > /root/journal-plante; printf "démarrage normal\n" > /root/journal-normal'
+dans env FC_JOURNAL_ESSAI=/root/journal-normal FC_REPLI_GRUB=/root/repli.cfg /usr/local/sbin/fullclear-repli-ecran-demarrage >/dev/null
+dans test ! -e /root/repli.cfg && ok "démarrage normal : rien ne change" || ko "repli sans plantage"
+dans env FC_JOURNAL_ESSAI=/root/journal-plante FC_REPLI_GRUB=/root/repli.cfg /usr/local/sbin/fullclear-repli-ecran-demarrage >/dev/null
+dans bash -c '. /root/repli.cfg; GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"; . /root/repli.cfg; [ "$GRUB_CMDLINE_LINUX_DEFAULT" = "quiet splash plymouth.enable=0" ]' \
+  && ok "plymouthd planté : démarrage suivant avec plymouth.enable=0 (GRUB)" || ko "repli après plantage"
 
 echo "verifier-poste.sh : section écran de démarrage"
 docker cp tests/verifier-poste.sh poste-plymouth:/root/verifier-poste.sh

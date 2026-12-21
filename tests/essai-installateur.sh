@@ -59,6 +59,11 @@ if [ -n "${CA_PROXY:-}" ]; then
   docker cp "$CA_PROXY" poste-installe:/usr/local/share/ca-certificates/proxy-essai.crt
   dans update-ca-certificates >/dev/null 2>&1
 fi
+# FC_SANS_CONTROLE_DATE=1 : horloge de la machine d'essai en retard (fichier Release d'un dépôt « pas encore
+# valide ») ; dans le conteneur d'essai seulement, jamais sur un poste.
+if [ "${FC_SANS_CONTROLE_DATE:-0}" = 1 ]; then
+  printf 'Acquire::Check-Date "false";\n' | dans tee /etc/apt/apt.conf.d/99-essai-date >/dev/null
+fi
 dans bash -c 'apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl util-linux >/dev/null 2>&1
   useradd -m -s /bin/bash -G sudo marie; echo "marie:Marie-1" | chpasswd
   useradd -m -s /bin/bash paul; echo "paul:Paul-1" | chpasswd
@@ -83,7 +88,7 @@ grep -q "Téléchargement : http://serveur-essai/archive/essai-v1.tar.gz" "$trav
   || { ko "chemin par défaut (version figée)"; grep -E "Télécharg|ARRÊT" "$travail/sortie-1.txt" || tail -5 "$travail/sortie-1.txt"; }
 if grep -q "failed=0" <(bilan 1); then ok "rôle appliqué ($(bilan 1))"; else ko "rôle appliqué"; tail -30 "$travail/sortie-1.txt"; fi
 grep -q "Bureau : $bureau (détecté)" "$travail/sortie-1.txt" && ok "bureau détecté : $bureau" || ko "bureau détecté : $bureau"
-grep -q "ne répond pas : mode sans serveur" "$travail/sortie-1.txt" && ok "serveur absent détecté, SSSD sauté" || ko "serveur absent détecté"
+grep -q "ne répond pas : SSSD sauté" "$travail/sortie-1.txt" && ok "serveur absent détecté, SSSD sauté" || ko "serveur absent détecté"
 grep -q "SAUTÉ    : connexion par l'annuaire" "$travail/sortie-1.txt" && ok "le bilan dit ce qui est sauté" || ko "le bilan dit ce qui est sauté"
 grep -q "Empreinte SHA256 vérifiée" "$travail/sortie-1.txt" && ok "empreinte de l'archive vérifiée" || ko "empreinte de l'archive vérifiée"
 

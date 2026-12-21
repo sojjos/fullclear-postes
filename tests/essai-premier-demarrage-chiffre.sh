@@ -56,6 +56,9 @@ dev="$(dans losetup -f --show /root/disque.img)"
 printf '%s' "$PHRASE" | dans cryptsetup luksFormat -q --key-file=- "$dev"
 uuid="$(dans blkid -s UUID -o value "$dev")"
 dans bash -c "echo 'dm_crypt-0 UUID=$uuid none luks' > /etc/crypttab"
+# Annuaire d'essai : le premier démarrage exige maintenant la liaison à l'annuaire (--exiger-annuaire).
+docker cp tests/essai-ldap.sh poste-pd:/root/essai-ldap.sh
+dans bash /root/essai-ldap.sh preparer > "$travail/ldap.txt" 2>&1 && ok "annuaire d'essai prêt" || { ko "annuaire d'essai"; tail -5 "$travail/ldap.txt"; }
 rsync -a --exclude tests/ --exclude .git "$racine/" "$travail/poste/"
 printf 'TANG_URL="https://tang-pd"\nTANG_HOTE="tang-pd"\nTANG_THP="%s"\n' "$thp" > "$travail/poste/premier-demarrage/tang.conf"
 COMMIT_ESSAI=0123456789abcdef0123456789abcdef01234567   # comme outils/preparer-iso.sh l'écrit dans COMMIT
@@ -69,11 +72,12 @@ dans systemd-analyze verify /etc/systemd/system/fullclear-premier-demarrage.serv
   && ok "unité systemd valide (systemd-analyze verify)" || { grep -v "Unit .* not found\|display-manager\|plymouth" "$travail/verify.txt" | grep -q . && ko "unité systemd : $(head -2 "$travail/verify.txt")" || ok "unité systemd valide (seules des unités absentes du conteneur sont signalées)"; }
 
 echo "Premier démarrage (réponses au clavier)"
-# Questions : clé de secours (deux fois), configuration RustDesk (vide), mot de passe fcadmin (deux fois), clé SSH.
+# Questions : clé de secours (deux fois), mot de passe de liaison, configuration RustDesk (vide), mot de passe
+# fcadmin (deux fois), clé SSH.
 # D'abord trois clés refusées : 7 caractères (« ab12cde »), 8 caractères avec un seul chiffre (« abcdefg1 »),
 # un accent (« éteint42 »).
-printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n' ab12cde ab12cde abcdefg1 abcdefg1 éteint42 éteint42 "$SECOURS" "$SECOURS" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
-  | dans script -qec "env FC_DISQUE_CHIFFRE=1 FC_PAS_DE_REDEMARRAGE=1 FC_OPTIONS_ESSAI='--sans-artcraft --sans-bureautique' bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
+printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n\n%s\n%s\n%s\n' ab12cde ab12cde abcdefg1 abcdefg1 éteint42 éteint42 "$SECOURS" "$SECOURS" essai-liaison-factice "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
+  | dans script -qec "env FC_DISQUE_CHIFFRE=1 FC_PAS_DE_REDEMARRAGE=1 FC_ATTENTE_HEURE=1 FC_OPTIONS_ESSAI='--sans-artcraft --sans-bureautique' bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
   > "$travail/pd.txt" 2>&1 || true
 [ "$(grep -c "Trop courte : 8 caractères au moins, dont 2 chiffres." "$travail/pd.txt")" = 2 ] \
   && ok "clés de secours trop faibles refusées (7 caractères ; 8 avec un seul chiffre)" || ko "refus des clés trop faibles"

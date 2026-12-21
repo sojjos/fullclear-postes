@@ -1,0 +1,15 @@
+# Full Clear : si plymouthd a planté pendant ce démarrage, le suivant se fait sans écran graphique (plymouth.enable=0).
+# Après l'écran de connexion : ne retarde rien.
+[Unit]
+Description=Full Clear : repli sans écran de démarrage si plymouth a planté
+After=display-manager.service plymouth-quit-wait.service
+ConditionPathExists=!/etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fullclear-repli-ecran-demarrage
+Nice=10
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

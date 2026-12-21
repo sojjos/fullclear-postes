@@ -5,5 +5,9 @@
 - name: Configurer les postes Full Clear
   hosts: postes
   become: true
+  # Verrou d'apt tenu par une mise à jour d'Ubuntu : attendre jusqu'à 10 minutes au lieu d'échouer.
+  module_defaults:
+    ansible.builtin.apt:
+      lock_timeout: 600
   roles:
     - role: base
