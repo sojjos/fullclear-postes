@@ -284,8 +284,10 @@ l'écran verrouillé et les écrans de connexion. Refait seulement si le nom, le
 
 **Écran de démarrage** (Plymouth) : thème `fullclear` (logo Full Clear centré sur fond `#030407`, sans texte ; base
 « two-step » du spinner d'Ubuntu, qui garde la demande de la clé de secours si Tang ne répond pas). Interrupteur
-`base_plymouth_fullclear`, **false par défaut** : il faut refaire l'initramfs, qui porte aussi le déverrouillage
-Clevis et Tang ; à activer après un essai sur un vrai PC (false rend le thème d'Ubuntu). Vérifié sur un vrai noyau
+`base_plymouth_fullclear`, **true par défaut depuis le 21/12/2026** (accord de Joska ; le chiffrement étant coupé,
+l'initramfs ne porte plus Clevis) ; l'initramfs est refait au premier passage (false rend le thème d'Ubuntu). Le
+blocage vu sur le Surface (« plymouth-quit-wait … no limit ») venait de l'ordre du service du premier démarrage, pas
+du thème : corrigé, voir `docs/installation-hors-ligne.md`, « Dépannage ». Vérifié sur un vrai noyau
 26.04 en conteneur (`tests/essai-plymouth.sh`) : thème, logo, Clevis, certificats et pilotes USB-Ethernet dans
 l'initramfs. Aperçu : `docs/apercu-demarrage.png`.
 

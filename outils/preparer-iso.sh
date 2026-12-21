@@ -17,6 +17,10 @@
 #   HORS_LIGNE   oui : ISO qui s'installe SANS RÉSEAU (pool local de paquets fabriqué par outils/preparer-paquets.sh,
 #                en root, dans un conteneur ubuntu:26.04 ; premier démarrage sans réseau ; finalisation au premier
 #                réseau). non (défaut) : comportement d'avant (premier démarrage avec le câble réseau).
+#   FC_RUSTDESK_SERVEUR, FC_RUSTDESK_CLE_PUBLIQUE  serveur RustDesk de Full Clear (nom, ports par défaut 21115 à
+#                21117) et sa clé publique (contenu de id_ed25519.pub du serveur hbbs : base64 d'une clé ed25519). Pas des
+#                secrets : écrits dans premier-demarrage/rustdesk.conf ; le premier démarrage ne demande alors que le mot
+#                de passe permanent RustDesk. Les deux ou aucun ; une clé mal formée est refusée.
 #   FC_INSTALL_MDP mot de passe du compte d'installation « install » (administrateur, sudo), donné par
 #                l'environnement (Coolify, valeur verrouillée). Seule son empreinte SHA-512 (openssl passwd -6, lu sur
 #                l'entrée standard) entre dans l'autoinstall de l'ISO, qui ne demande alors plus de compte. Le texte en
@@ -40,6 +44,14 @@ echo_() { printf '== %s\n' "$*"; }
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 printf '%s' "$TANG_THP" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || arreter "TANG_THP manquant ou invalide (empreinte du serveur Tang)"
 case "$HORS_LIGNE" in oui|non) ;; *) arreter "HORS_LIGNE vaut oui ou non" ;; esac
+FC_RUSTDESK_SERVEUR="${FC_RUSTDESK_SERVEUR:-}"; FC_RUSTDESK_CLE_PUBLIQUE="${FC_RUSTDESK_CLE_PUBLIQUE:-}"
+if [ -n "$FC_RUSTDESK_SERVEUR$FC_RUSTDESK_CLE_PUBLIQUE" ]; then
+  printf '%s' "$FC_RUSTDESK_SERVEUR" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?' \
+    || arreter "FC_RUSTDESK_SERVEUR invalide (nom du serveur seul, sans port ni https://)"
+  printf '%s' "$FC_RUSTDESK_CLE_PUBLIQUE" | grep -Eqx '[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=' \
+    && [ "$(printf '%s' "$FC_RUSTDESK_CLE_PUBLIQUE" | base64 -d 2>/dev/null | wc -c)" = 32 ] \
+    || arreter "FC_RUSTDESK_CLE_PUBLIQUE invalide : base64 d'une clé ed25519 attendu (44 caractères, id_ed25519.pub du serveur)"
+fi
 mkdir -p "$SORTIE_ISO"
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
@@ -79,6 +91,12 @@ if grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
   arreter "un fichier ressemble à un secret dans le contenu de l'ISO"
 fi
 [ ! -e "$contenu/poste/ansible/coffre.yml" ] || arreter "coffre.yml ne doit pas entrer dans l'ISO"
+rm -f "$contenu/poste/premier-demarrage/rustdesk.conf"
+if [ -n "$FC_RUSTDESK_SERVEUR" ]; then
+  printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nRUSTDESK_SERVEUR="%s"\nRUSTDESK_CLE_PUBLIQUE="%s"\n' \
+    "$FC_RUSTDESK_SERVEUR" "$FC_RUSTDESK_CLE_PUBLIQUE" > "$contenu/poste/premier-demarrage/rustdesk.conf"
+  echo_ "Serveur RustDesk : $FC_RUSTDESK_SERVEUR (clé publique $FC_RUSTDESK_CLE_PUBLIQUE)"
+fi
 if [ "$HORS_LIGNE" = oui ]; then
   echo_ "Pool local de paquets (installation sans réseau)"
   bash "$racine/outils/preparer-paquets.sh" "$contenu/paquets" || arreter "pool de paquets hors ligne"

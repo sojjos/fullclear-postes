@@ -20,6 +20,10 @@ if SORTIE_ISO="$travail/s0" bash outils/preparer-iso.sh >"$travail/r0.txt" 2>&1;
   grep -q "TANG_THP manquant" "$travail/r0.txt" && ok "refus sans TANG_THP" || ko "message sans TANG_THP"; fi
 if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" HORS_LIGNE=peut-etre bash outils/preparer-iso.sh >"$travail/r0b.txt" 2>&1; then ko "refus d'un HORS_LIGNE invalide"; else
   grep -q "HORS_LIGNE vaut oui ou non" "$travail/r0b.txt" && ok "refus d'un HORS_LIGNE invalide" || ko "message HORS_LIGNE"; fi
+if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" FC_RUSTDESK_SERVEUR=rustdesk.fullclear.be FC_RUSTDESK_CLE_PUBLIQUE=pasunecle bash outils/preparer-iso.sh >"$travail/r0c.txt" 2>&1; then ko "refus d'une clé RustDesk mal formée"; else
+  grep -q "FC_RUSTDESK_CLE_PUBLIQUE invalide" "$travail/r0c.txt" && ok "refus d'une clé publique RustDesk mal formée" || ko "message clé RustDesk"; fi
+if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" FC_RUSTDESK_CLE_PUBLIQUE="$(head -c 32 /dev/urandom | base64)" bash outils/preparer-iso.sh >"$travail/r0d.txt" 2>&1; then ko "refus d'une clé RustDesk sans serveur"; else
+  grep -q "FC_RUSTDESK_SERVEUR invalide" "$travail/r0d.txt" && ok "refus d'une clé publique RustDesk sans serveur" || ko "message serveur RustDesk"; fi
 mkdir -p "$travail/miroir/iso"; echo factice > "$travail/miroir/iso/LISEZMOI.txt"
 xorriso -as mkisofs -quiet -o "$travail/miroir/ubuntu-26.04.1-desktop-amd64.iso" "$travail/miroir/iso"
 (cd "$travail/miroir" && sha256sum ubuntu-26.04.1-desktop-amd64.iso | sed 's/  / */' > SHA256SUMS && echo "signature factice" > SHA256SUMS.gpg)

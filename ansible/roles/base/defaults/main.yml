@@ -24,9 +24,9 @@ base_fond_ecran_drm: /sys/class/drm
 base_fond_nom_poste: true
 
 # Écran de démarrage Full Clear (Plymouth : logo centré, fond #030407, demande de la clé de secours conservée).
-# false par défaut : il faut refaire l'initramfs, qui porte aussi le déverrouillage Clevis et Tang ; à activer après
-# un essai sur un vrai PC. Remettre false rend le thème d'Ubuntu.
-base_plymouth_fullclear: false
+# true par défaut depuis le 21/12/2026 (accord de Joska ; le chiffrement étant coupé, l'initramfs ne porte plus
+# Clevis). L'initramfs est refait au premier passage. Remettre false rend le thème d'Ubuntu.
+base_plymouth_fullclear: true
 
 # Google Chrome (dépôt officiel de Google, pas de snap), mis à jour automatiquement par son dépôt.
 # Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
@@ -250,6 +250,11 @@ base_rustdesk_url: >-
      else 'https://github.com/rustdesk/rustdesk' }}/releases/download/{{ base_rustdesk_version }}/rustdesk-{{ base_rustdesk_version }}-x86_64.deb
 # Mettre à false pour ne pas lancer les commandes de réglage de RustDesk (essais en conteneur).
 base_rustdesk_appliquer_reglages: true
+# Serveur RustDesk de Full Clear et sa clé publique (pas des secrets) : écrits dans l'ISO par preparer-iso.sh
+# (FC_RUSTDESK_SERVEUR, FC_RUSTDESK_CLE_PUBLIQUE). Remplis : réglés par --option, seul le mot de passe permanent est
+# demandé. Vides : chaîne de configuration exportée (base_rustdesk_config), comme avant. Ports par défaut 21115 à 21117.
+base_rustdesk_serveur: ""
+base_rustdesk_cle_publique: ""
 
 # Terminaux réservés au groupe des administrateurs locaux (les employés ne peuvent pas les lancer).
 base_terminaux:

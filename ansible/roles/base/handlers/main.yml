@@ -18,7 +18,25 @@
     argv: [rustdesk, --config, "{{ base_rustdesk_config }}"]
   changed_when: true
   no_log: true
-  when: base_rustdesk_appliquer_reglages | bool
+  when:
+    - base_rustdesk_appliquer_reglages | bool
+    - base_rustdesk_serveur | length == 0
+  listen: Appliquer les réglages RustDesk
+
+# Serveur de l'ISO : adresse (rendez-vous et relais, ports par défaut) et clé publique du serveur.
+- name: Régler le serveur RustDesk (adresse et clé publique de l'ISO)
+  ansible.builtin.command:
+    argv: [rustdesk, --option, "{{ item.0 }}", "{{ item.1 }}"]
+  loop:
+    - [custom-rendezvous-server, "{{ base_rustdesk_serveur }}"]
+    - [relay-server, "{{ base_rustdesk_serveur }}"]
+    - [key, "{{ base_rustdesk_cle_publique }}"]
+  loop_control:
+    label: "{{ item.0 }}"
+  changed_when: true
+  when:
+    - base_rustdesk_appliquer_reglages | bool
+    - base_rustdesk_serveur | length > 0
   listen: Appliquer les réglages RustDesk
 
 - name: Régler le mot de passe permanent RustDesk

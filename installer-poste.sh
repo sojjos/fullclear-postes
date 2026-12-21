@@ -257,6 +257,31 @@ elif [ "$chiffrement" = true ]; then
     printf 'Trop courte : 8 caractères au moins, dont 2 chiffres.\n' >/dev/tty
   done
 fi
+# Serveur RustDesk et clé publique écrits dans l'ISO (preparer-iso.sh), pas des secrets : seul le mot de passe
+# permanent est alors demandé. Fichier absent ou invalide : chaîne de configuration exportée, comme avant.
+rustdesk_serveur=""; rustdesk_cle=""; rustdesk_opts=()
+if [ -r "$racine/premier-demarrage/rustdesk.conf" ]; then
+  rustdesk_serveur="$(sed -n 's/^RUSTDESK_SERVEUR="\(.*\)"$/\1/p' "$racine/premier-demarrage/rustdesk.conf" | head -1)"
+  rustdesk_cle="$(sed -n 's/^RUSTDESK_CLE_PUBLIQUE="\(.*\)"$/\1/p' "$racine/premier-demarrage/rustdesk.conf" | head -1)"
+  if printf '%s' "$rustdesk_serveur" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?' \
+     && printf '%s' "$rustdesk_cle" | grep -Eqx '[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]='; then
+    info "Serveur RustDesk de la clé USB : $rustdesk_serveur (clé publique $rustdesk_cle)."
+    rustdesk_opts=(-e "base_rustdesk_serveur=$rustdesk_serveur" -e "base_rustdesk_cle_publique=$rustdesk_cle")
+  else
+    info "ATTENTION : premier-demarrage/rustdesk.conf invalide (serveur ou clé publique ed25519) : ignoré."
+    rustdesk_serveur=""; rustdesk_cle=""
+  fi
+fi
+lire_mdp_facultatif() {  # question : vide = plus tard, sinon deux fois
+  local a b
+  while true; do
+    a="$(lire_secret "$1 (vide = plus tard) : ")" || exit 3
+    [ -n "$a" ] || return 0
+    b="$(lire_secret "Confirmer : ")" || exit 3
+    if [ "$a" = "$b" ]; then printf '%s' "$a"; return; fi
+    printf 'Différent, recommencer.\n' >/dev/tty
+  done
+}
 if [ -n "$secrets_fichier" ]; then
   :
 elif [ -z "$coffre" ]; then
@@ -264,9 +289,13 @@ elif [ -z "$coffre" ]; then
     liaison="$(lire_secret "Mot de passe du compte de liaison de l'annuaire : ")"
     [ -n "$liaison" ] || arreter "mot de passe de liaison vide"
   fi
-  rustdesk_config="$(lire_secret "Configuration du serveur RustDesk (chaîne exportée ; vide = plus tard) : ")"
-  if [ -n "$rustdesk_config" ]; then
-    rustdesk_mdp="$(lire_mot_de_passe_nouveau "Mot de passe permanent RustDesk")"
+  if [ -n "$rustdesk_serveur" ]; then
+    rustdesk_mdp="$(lire_mdp_facultatif "Mot de passe permanent RustDesk")"
+  else
+    rustdesk_config="$(lire_secret "Configuration du serveur RustDesk (chaîne exportée ; vide = plus tard) : ")"
+    if [ -n "$rustdesk_config" ]; then
+      rustdesk_mdp="$(lire_mot_de_passe_nouveau "Mot de passe permanent RustDesk")"
+    fi
   fi
 else
   [ -f "$coffre" ] || arreter "coffre introuvable : $coffre"
@@ -291,6 +320,7 @@ elif [ -z "$secrets_fichier" ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
 fi
 rustdesk_reglages=false
 if [ -n "$rustdesk_config" ] || [ -n "$coffre" ]; then rustdesk_reglages=true; fi
+if [ -n "$rustdesk_serveur" ] && [ -n "$rustdesk_mdp" ]; then rustdesk_reglages=true; fi
 
 dire "6. Comptes locaux existants"
 info "Membres du groupe sudo avant : $(getent group sudo | cut -d: -f4)"
@@ -322,7 +352,7 @@ trap - ERR
   ANSIBLE_CONFIG="$racine/ansible/ansible.cfg" ANSIBLE_BECOME=false ANSIBLE_LOCALHOST_WARNING=false \
   ansible-playbook -i localhost, -c local poste-local.yml \
     -e "base_sssd=$sssd" -e "base_annuaire=$annuaire" -e "base_bureau=$bureau" -e "base_logiciels_artcraft=$artcraft" -e "base_logiciels_bureautique=$bureautique" "${chiffrement_opts[@]}" -e "base_rustdesk_appliquer_reglages=$rustdesk_reglages" \
-    "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" ${paquets_locaux:+-e "base_paquets_locaux=$paquets_locaux"} ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
+    "${extra_ca[@]}" "${coffre_opts[@]}" "${admin_opts[@]}" "${rustdesk_opts[@]}" ${paquets_locaux:+-e "base_paquets_locaux=$paquets_locaux"} ${commit_depart:+-e "base_pull_commit_depart=$commit_depart"} <&3 ) 2>&1 | tee -a "$JOURNAL"
 code=${PIPESTATUS[0]}
 set -e
 trap 'echec_inattendu "$LINENO" "$BASH_COMMAND"' ERR

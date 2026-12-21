@@ -1,8 +1,7 @@
 ---
 # Écran de démarrage Full Clear (Plymouth) : thème « fullclear » (two-step, comme le spinner d'Ubuntu, logo Full Clear
-# centré sur fond #030407, demande de la clé de secours si Tang ne répond pas). base_plymouth_fullclear (false par
-# défaut : il faut refaire l'initramfs, qui porte aussi le déverrouillage Clevis ; à activer après un essai sur un
-# vrai PC). false : le thème d'Ubuntu redevient celui par défaut.
+# centré sur fond #030407, demande de la clé de secours si Tang ne répond pas, sur un disque encore chiffré).
+# base_plymouth_fullclear (true par défaut depuis le 21/12/2026). false : le thème d'Ubuntu redevient celui par défaut.
 - name: Installer Plymouth et le thème spinner d'Ubuntu (base du thème Full Clear)
   ansible.builtin.apt:
     name: [plymouth, plymouth-theme-spinner]

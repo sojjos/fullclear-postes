@@ -41,6 +41,15 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
   - la clé du dépôt Google (empreinte vérifiée).
   `hors-ligne/preparer-cible.sh` copie ce pool sur le poste pendant l'installation. `HORS_LIGNE=non` (défaut) : l'ISO
   d'avant, sauf les corrections ci-dessus. `POOL_COMPLET=non` : le petit pool d'avant (Ansible, Clevis seulement).
+- `FC_RUSTDESK_SERVEUR` et `FC_RUSTDESK_CLE_PUBLIQUE` : serveur RustDesk de Full Clear (`rustdesk.fullclear.be`,
+  ports par défaut 21115 à 21117) et sa clé publique, pas des secrets. Écrits dans
+  `premier-demarrage/rustdesk.conf` ; le premier démarrage ne demande alors que le mot de passe permanent RustDesk
+  (Entrée pour plus tard), jamais écrit sur l'ISO ni dans un journal. Les deux ou aucun ; une clé qui n'est pas le
+  base64 d'une clé ed25519 (44 caractères) est refusée. Sans eux, la chaîne de configuration exportée est demandée,
+  comme avant. La clé publique se lit sur le serveur hbbs, dans Coolify : fichier `id_ed25519.pub` du dossier de
+  données de hbbs (Terminal du conteneur hbbs : `cat /root/id_ed25519.pub`, ou le volume monté en `/root` ou
+  `/data`), ou au démarrage de hbbs dans ses journaux (ligne « Key: … »). Jamais `id_ed25519` sans `.pub` : c'est
+  la clé privée.
 - `FC_INSTALL_MDP` : mot de passe du compte d'installation **`install`** (administrateur, groupe `sudo`). Dans
   Coolify, Joska le saisit en valeur verrouillée. `preparer-iso.sh` en fait une empreinte SHA-512
   (`openssl passwd -6`, lu sur l'entrée standard, jamais en argument) et seule cette empreinte entre dans

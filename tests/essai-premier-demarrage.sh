@@ -4,7 +4,8 @@
 # fait autoinstall.yaml, tang.conf comme l'écrit preparer-iso.sh, service activé.
 #  1. autoinstall.yaml : disque entier LVM, sans mot de passe ;
 #  2. serveur injoignable : « plus-tard » reporte, le drapeau reste ;
-#  3. serveur joignable : aucune question sur la clé de secours, pas de Tang, pas de redémarrage ; drapeau retiré.
+#  3. serveur joignable : aucune question sur la clé de secours, pas de Tang, pas de redémarrage ; drapeau retiré ;
+#     RustDesk réglé depuis l'ISO (serveur et clé publique), seul le mot de passe est demandé (faux rustdesk).
 # L'ancien chemin (disque chiffré) : tests/essai-premier-demarrage-chiffre.sh.
 # À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, CA_PROXY, CGROUP_HOTE.
 set -euo pipefail
@@ -36,10 +37,17 @@ dans bash -c 'update-ca-certificates >/dev/null 2>&1; apt-get update -qq >/dev/n
 rsync -a --exclude tests/ --exclude .git "$racine/" "$travail/poste/"
 printf 'TANG_URL="https://tang.fullclear.be"\nTANG_HOTE="tang.fullclear.be"\nTANG_THP="EssaiEmpreinteTangFactice0123456789abcd"\nHORS_LIGNE="non"\n' \
   > "$travail/poste/premier-demarrage/tang.conf"
+# Serveur RustDesk et clé publique écrits dans l'ISO (preparer-iso.sh, FC_RUSTDESK_*) : clé ed25519 factice.
+CLE_RD="$(head -c 32 /dev/urandom | base64)"
+MDP_RD="Essai-RustDesk-Factice-7"
+printf '# Écrit par outils/preparer-iso.sh (pas un secret).\nRUSTDESK_SERVEUR="rustdesk.essai.invalid"\nRUSTDESK_CLE_PUBLIQUE="%s"\n' "$CLE_RD" \
+  > "$travail/poste/premier-demarrage/rustdesk.conf"
 docker exec poste-pd mkdir -p /usr/share/fullclear /etc/fullclear
 docker cp "$travail/poste" poste-pd:/usr/share/fullclear/poste
 dans bash -c 'cp /usr/share/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /etc/systemd/system/
   touch /etc/fullclear/premier-demarrage; : > /etc/crypttab; systemctl daemon-reload; systemctl enable fullclear-premier-demarrage.service >/dev/null 2>&1'
+# Faux rustdesk (avant le vrai dans le PATH) : note les réglages demandés, n'appelle aucun serveur.
+dans bash -c 'printf "#!/bin/sh\necho \"\$*\" >> /root/rustdesk-appels.log\n" > /usr/local/bin/rustdesk; chmod 755 /usr/local/bin/rustdesk'
 # Serveur d'essai qui joue l'annuaire (seulement pour « le réseau est là »).
 dans bash -c 'nohup python3 -m http.server 8636 --bind 127.0.0.1 >/dev/null 2>&1 &'
 sleep 1
@@ -50,8 +58,9 @@ grep -q "Installation reportée" "$travail/r.txt" && dans test -e /etc/fullclear
 grep -q "clé de secours" "$travail/r.txt" && ko "la clé de secours est encore citée" || ok "rien sur la clé de secours ni Tang"
 
 echo "4. Serveur joignable : premier démarrage (réponses au clavier)"
-# Questions : configuration RustDesk (vide), mot de passe fcadmin (deux fois), clé SSH.
-printf '\n%s\n%s\n%s\n' "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
+# Questions : mot de passe permanent RustDesk (deux fois ; serveur et clé viennent de l'ISO), mot de passe fcadmin
+# (deux fois), clé SSH.
+printf '%s\n%s\n%s\n%s\n%s\n' "$MDP_RD" "$MDP_RD" "Essai-Admin-Factice-1" "Essai-Admin-Factice-1" "$CLE" \
   | dans script -qec "env FC_ANNUAIRE=127.0.0.1:8636 FC_OPTIONS_ESSAI='--sans-artcraft --sans-bureautique' bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null \
   > "$travail/pd.txt" 2>&1 || true
 grep -q "Installation terminée. L'écran de connexion arrive." "$travail/pd.txt" && ok "premier démarrage terminé, sans redémarrage" || { ko "premier démarrage"; grep -E "ARRÊT|fatal" "$travail/pd.txt" | head -5; }
@@ -60,7 +69,14 @@ dans test ! -e /etc/fullclear/premier-demarrage && ok "drapeau retiré" || ko "d
 dans systemctl is-enabled fullclear-premier-demarrage.service >/dev/null 2>&1 && ko "service désactivé" || ok "service désactivé"
 dans test ! -e /etc/dracut.conf.d/90-fullclear-clevis.conf && ok "rôle : chiffrement sauté (interrupteur base_chiffrement_disque coupé)" || ko "chiffrement appliqué"
 dans test -s /usr/share/fullclear/images/fond-ecran.png && ok "habillage Full Clear appliqué (fond d'écran)" || ko "fond d'écran"
-dans grep -q "Essai-Admin-Factice-1" /var/log/fullclear-installation.log && ko "secret dans le journal" || ok "aucun secret dans le journal"
+dans grep -qF -e "Essai-Admin-Factice-1" -e "$MDP_RD" /var/log/fullclear-installation.log && ko "secret dans le journal" || ok "aucun secret dans le journal"
+grep -q "Configuration du serveur RustDesk" "$travail/pd.txt" && ko "la chaîne RustDesk est encore demandée" || ok "RustDesk : seul le mot de passe permanent est demandé"
+# Le pseudo-terminal renvoie toutes les réponses dès le début (avant les questions) : on regarde depuis les questions.
+sed -n '/== 5. Secrets/,$p' "$travail/pd.txt" | grep -qF "$MDP_RD" && ko "mot de passe RustDesk affiché" || ok "mot de passe RustDesk jamais affiché"
+dans cat /root/rustdesk-appels.log > "$travail/rd.txt" 2>/dev/null || true
+grep -qx -- "--option custom-rendezvous-server rustdesk.essai.invalid" "$travail/rd.txt" && grep -qx -- "--option relay-server rustdesk.essai.invalid" "$travail/rd.txt" \
+  && grep -qxF -- "--option key $CLE_RD" "$travail/rd.txt" && grep -qxF -- "--password $MDP_RD" "$travail/rd.txt" && ! grep -q -- "--config" "$travail/rd.txt" \
+  && ok "RustDesk réglé depuis l'ISO : serveur, relais, clé publique, mot de passe (sans chaîne --config)" || { ko "réglages RustDesk"; cat "$travail/rd.txt"; }
 
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai premier démarrage : tous les contrôles sont passés."; else echo "Essai premier démarrage : $echecs contrôle(s) en échec."; fi

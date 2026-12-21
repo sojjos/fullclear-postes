@@ -2,12 +2,16 @@
 - name: Vérifier les réglages RustDesk
   ansible.builtin.assert:
     that:
-      - base_rustdesk_config is defined
       - base_rustdesk_mot_de_passe is defined
-      - base_rustdesk_config | length > 0
       - base_rustdesk_mot_de_passe | length > 0
-      - "'A_REMPLACER' not in base_rustdesk_config"
       - "'A_REMPLACER' not in base_rustdesk_mot_de_passe"
+      # Serveur et clé publique de l'ISO (clé = base64 d'une clé ed25519 de 32 octets), ou chaîne exportée.
+      - >-
+        (base_rustdesk_serveur | length > 0
+         and base_rustdesk_serveur is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\Z')
+         and base_rustdesk_cle_publique is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=\Z'))
+        or (base_rustdesk_serveur | length == 0 and base_rustdesk_config is defined
+            and base_rustdesk_config | length > 0 and 'A_REMPLACER' not in base_rustdesk_config)
     fail_msg: "Réglages RustDesk manquants ou d'exemple (coffre ou installer-poste.sh)."
     quiet: true
   no_log: true
@@ -61,7 +65,9 @@
 - name: Noter l'empreinte des réglages RustDesk
   when: base_rustdesk_appliquer_reglages | bool
   ansible.builtin.copy:
-    content: "{{ (base_rustdesk_config ~ '|' ~ base_rustdesk_mot_de_passe ~ '|drm=' ~ base_rustdesk_drm) | hash('sha256') }}\n"
+    content: |
+      {{ (base_rustdesk_config | default('') ~ '|' ~ base_rustdesk_serveur ~ '|' ~ base_rustdesk_cle_publique
+          ~ '|' ~ base_rustdesk_mot_de_passe ~ '|drm=' ~ base_rustdesk_drm) | hash('sha256') }}
     dest: /etc/fullclear/rustdesk-reglages.sha256
     owner: root
     group: root
