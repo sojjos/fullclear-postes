@@ -4,4 +4,4 @@
 # Seules des clés PUBLIQUES vont ici ; la clé privée reste chez la personne qui publie.
 # Tant qu'aucune clé n'est listée, les postes refusent tout passage automatique (rien n'est appliqué).
 # Modifier ce fichier demande un commit lui-même signé par une clé déjà autorisée.
-publication-postes namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAD9O2BCKROstRGlOzaYqX8IAXQF7x3aL0n1TcNiOBAx
+publication-postes namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGjqqW6+2ZTH53QGVjot7E1QLSXBsyT6cEJbhjqTQWUf
