@@ -7,6 +7,8 @@ FROM ${IMAGE}
 # l'installe pendant l'essai, et son script échoue en 24.04 quand SSSD sort d'un cas en échec.
 ARG PAQUETS=""
 ENV DEBIAN_FRONTEND=noninteractive
+# L'image Docker d'Ubuntu refuse les traductions (dpkg excludes) ; un vrai PC les a. Sans cela, le bureau d'essai est en anglais.
+RUN sed -i '/locale/d' /etc/dpkg/dpkg.cfg.d/excludes 2>/dev/null || true
 RUN apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt sudo \
       ca-certificates dbus libglib2.0-bin desktop-file-utils gsettings-desktop-schemas dconf-gsettings-backend xterm dracut polkitd xdg-utils ${PAQUETS} \

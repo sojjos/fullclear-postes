@@ -34,3 +34,22 @@
     - db/gdm.d/00-fullclear-connexion
     - db/gdm.d/locks/00-fullclear-connexion
   notify: Mettre à jour dconf
+
+# Favoris du dock : Chrome, web Full Clear et Google, puis ArtCraft (WordCraft, GridCraft, DeckCraft, PdfCraft) ou
+# LibreOffice Writer (base_artcraft_par_defaut coupé), et Claude s'il est installé. Un favori absent est ignoré.
+- name: Écrire les favoris du dock
+  ansible.builtin.copy:
+    dest: /etc/dconf/db/local.d/10-fullclear-favoris
+    content: |
+      # Écrit par Ansible (rôle base, bureau-gnome.yml) : favoris du dock (clé verrouillée).
+      [org/gnome/shell]
+      favorite-apps={{ base_favoris_gnome | to_json | replace('"', "'") | replace(',', ', ') }}
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    base_favoris_gnome: >-
+      {{ base_favoris_web
+         + (base_favoris_artcraft if base_artcraft_par_defaut | bool else ['libreoffice-writer.desktop'])
+         + (['com.anthropic.Claude.desktop'] if base_claude_bureau | bool else []) }}
+  notify: Mettre à jour dconf

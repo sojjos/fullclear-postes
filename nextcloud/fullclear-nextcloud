@@ -33,6 +33,8 @@ VERROU="${XDG_RUNTIME_DIR:-$HOME}/fullclear-nextcloud.lock"
 compte_configure() { grep -qE '^[0-9]+\\url=' "$CFG" 2>/dev/null; }
 serveur_repond() { curl -fsS --max-time 8 "$SERVEUR/status.php" 2>/dev/null | grep -q '"installed":true'; }
 prevenir() { notify-send -a "Dossiers Full Clear" "Dossiers Full Clear" "$1" >/dev/null 2>&1 || true; echo "$1"; }
+# Échec sans conséquence visible : une ligne dans le journal du PC (journalctl -t fullclear-nextcloud), sans nom de fichier.
+noter() { logger -t fullclear-nextcloud -p user.warning -- "$1" 2>/dev/null || true; echo "$1"; }
 
 exec 9>"$VERROU"
 if ! flock -n 9; then
@@ -64,9 +66,9 @@ paires() { sed -n 's/^[0-9]*\\Folders\\[^\\]*\\targetPath=//p' "$CFG" 2>/dev/nul
 passage_en_cours() { grep -qxE "[0-9]+.Folders.[^=]*localPath=$(printf '%s' "$PASSAGE" | sed 's/[][\.*^$+?(){}|]/\\&/g')/?" "$CFG" 2>/dev/null; }
 
 # Le serveur a-t-il Documents et Bureau ? Code 0 : oui, et COMMUN_PERMIS dit si le commun est donné à cette personne
-# (oui, ou non : 403 ou 404). Autre code : réponse incertaine, à refaire. Documents et Bureau sont
-# créés s'ils manquent (MKCOL ne touche jamais à un dossier existant). Le jeton du client est lu dans le trousseau et ne passe que par des tubes : ni argument, ni
-# variable d'environnement, ni fichier.
+# (oui, ou non : 403 ou 404). Autre code : réponse incertaine, à refaire. Documents et Bureau sont créés s'ils manquent
+# (MKCOL ne touche jamais à un dossier existant). Le jeton du client est lu dans le trousseau et ne passe que par des
+# tubes : ni argument, ni variable d'environnement, ni fichier.
 COMMUN_PERMIS=non
 serveur_pret() {
   local compte cle racine jeton d code
@@ -174,7 +176,7 @@ if ! compte_configure || passage_en_cours; then
     sleep "$pause"; pause=$(( pause * 2 )); [ "$pause" -le 60 ] || pause=60
   done
   arreter
-  regler_paires || { prevenir "Réglage des dossiers impossible : nouvel essai à la prochaine session."; exit 1; }
+  regler_paires || { noter "réglage des dossiers en échec (premier réglage)"; prevenir "Réglage des dossiers impossible : nouvel essai à la prochaine session."; exit 1; }
   # Dossier de passage : seulement des dossiers vides et le journal du client ; un vrai fichier y resterait.
   find "$PASSAGE" -maxdepth 1 -type f \( -name '.sync_*' -o -name '.nextcloudsync.log' -o -name '.owncloudsync.log' \) -delete
   find "$PASSAGE" -depth -type d -empty -delete
@@ -184,7 +186,7 @@ if ! compte_configure || passage_en_cours; then
 else
   # Commun pas encore relié (accès donné plus tard) : une question au serveur par session, sans insister.
   if ! paires | grep -qxF -e "/$COMMUN" -e /; then serveur_pret || true; fi
-  regler_paires || true
+  regler_paires || noter "réglage des dossiers en échec : le réglage précédent reste en place, nouvel essai à la prochaine session"
 fi
 
 # Signet du commun dans Fichiers, posé une seule fois : retiré par l'employé, il ne revient pas. Documents y est déjà.

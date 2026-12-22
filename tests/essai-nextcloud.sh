@@ -10,18 +10,25 @@ racine="$PWD"; echecs=0
 ok() { echo "  OK    $1"; }
 ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 travail="$(mktemp -d)"
-trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || { docker rm -f nc-serveur nc-poste; docker network rm essai-nc; } >/dev/null 2>&1 || true' EXIT
+trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || { docker rm -fv nc-serveur nc-poste; docker network rm essai-nc; } >/dev/null 2>&1 || true' EXIT
 dans() { docker exec -i nc-poste "$@"; }
 occ() { docker exec -u www-data -e OC_PASS="${MDP:-}" -e NC_PASS="${MDP:-}" nc-serveur php occ "$@"; }
 attendre() { local n="$1"; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 NOM=fichiers.essai.test
+
+# Le client suspend les téléchargements sous 5 Go libres (réglage voulu) : un disque presque plein, par exemple avec un
+# autre gros essai en parallèle, donnerait de faux échecs. Contrôlé au départ, et redit si un contrôle échoue.
+docker_racine="$(docker info -f '{{.DockerRootDir}}')"
+libre_go() { df -BG --output=avail "$docker_racine" | tail -1 | tr -dc 0-9; }
+[ "$(libre_go)" -ge "${LIBRE_MINIMUM_GO:-12}" ] || { echo "Essai impossible : $(libre_go) Go libres, il en faut ${LIBRE_MINIMUM_GO:-12} (ne pas le lancer avec d'autres gros essais)." >&2; exit 2; }
+ko() { echo "  ÉCHEC $1 [disque : $(libre_go) Go libres]"; echecs=$((echecs + 1)); }
 
 echo "Serveur Nextcloud d'essai"
 openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj "/CN=CA essai" -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$travail/ca.key" -out "$travail/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=$NOM" -keyout "$travail/s.key" -out "$travail/s.csr" 2>/dev/null
 printf 'subjectAltName=DNS:%s\nauthorityKeyIdentifier=keyid\n' "$NOM" > "$travail/e"
 openssl x509 -req -in "$travail/s.csr" -CA "$travail/ca.crt" -CAkey "$travail/ca.key" -CAcreateserial -days 3 -extfile "$travail/e" -out "$travail/s.crt" 2>/dev/null
-docker rm -f nc-serveur nc-poste >/dev/null 2>&1 || true
+docker rm -fv nc-serveur nc-poste >/dev/null 2>&1 || true
 docker network create essai-nc >/dev/null 2>&1 || true
 docker run -d --name nc-serveur --network essai-nc --network-alias "$NOM" -e SQLITE_DATABASE=nc -e NEXTCLOUD_ADMIN_USER=admin \
   -e NEXTCLOUD_ADMIN_PASSWORD=Admin-Essai-Factice-1 -e NEXTCLOUD_TRUSTED_DOMAINS="$NOM" -e OVERWRITEPROTOCOL=https \
@@ -164,7 +171,13 @@ souris() { dans bash -c "DISPLAY=:$1 xdotool mousemove $2 $3 click 1"; }
 fermetures() { souris "$1" 870 293; dans bash -c "DISPLAY=:$1 xdotool search --name 'Remove all files' windowactivate --sync key Escape key alt+F4" || true; sleep 10; }   # croix, Échap, Alt+F4
 poser petit 19; dans runuser -u alice -- bash -c 'rm ~/Documents/petit-*'
 attendre_partout petit "0 0 0" && ! question 1 && ! question 3 && ok "19 fichiers supprimés : pas de question, retirés partout" || ko "19 fichiers ($(partout petit))"
-poser grand 25; dans runuser -u alice -- bash -c 'rm ~/Documents/grand-*'
+# PC déjà reliés par une version d'avant le seuil : il doit arriver dans le réglage de l'employé à la session suivante.
+cfgs="/home/alice/.config/Nextcloud/nextcloud.cfg /home/alice2/.config/Nextcloud/nextcloud.cfg"
+fermer alice; fermer alice2; dans sed -i /^deleteFilesThreshold=/d $cfgs
+dans grep -q deleteFilesThreshold $cfgs && ko "préparation : seuil encore là"
+session alice 1; session alice2 3
+attendre 60 dans sh -c "[ \$(cat $cfgs | grep -cx deleteFilesThreshold=20) = 2 ]" && ok "PC déjà reliés avant la mise à jour : seuil de 20 posé à la session suivante" || ko "seuil absent sur un PC déjà relié"
+sleep 10; poser grand 25; dans runuser -u alice -- bash -c 'rm ~/Documents/grand-*'
 attendre_question 1 && [ "$(partout grand)" = "0 25 25" ] && ok "25 fichiers supprimés : question sur ce PC, rien d'effacé ailleurs" || ko "25 fichiers, PC 1 ($(partout grand))"
 fermetures 1; question 1 && [ "$(partout grand)" = "0 25 25" ] && ok "croix, Échap, Alt+F4 : la question reste, rien d'effacé" || ko "fenêtre fermée sans réponse, PC 1 ($(partout grand))"
 souris 1 576 418   # « Proceed with Deletion »
@@ -224,6 +237,11 @@ dans grep -q 'Folders.1.targetPath=/$' /home/manuel/.config/Nextcloud/nextcloud.
 empreinte="$(dans sha256sum /home/manuel/.config/Nextcloud/nextcloud.cfg)"
 dans timeout 40 runuser -u manuel -- env HOME=/home/manuel XDG_RUNTIME_DIR=/home/manuel FC_COMPTE_LOCAL_ACCEPTE=1 PATH=/opt/faux-nc:/usr/bin:/bin /usr/local/bin/fullclear-nextcloud >/dev/null 2>&1 || true
 [ "$(dans sha256sum /home/manuel/.config/Nextcloud/nextcloud.cfg)" = "$empreinte" ] && dans test -s /home/manuel/Nextcloud/a-moi.txt && ok "réglage et fichiers de l'employé laissés tels quels" || { ko "réglage à la main modifié"; dans cat /home/manuel/.config/Nextcloud/nextcloud.cfg; }
+
+echo "Réglage illisible"
+dans bash -c 'printf "#!/bin/sh\necho \"\$*\" >> /home/manuel/journal.txt\n" > /opt/faux-nc/logger; chmod 755 /opt/faux-nc/logger; sed -i "s#localPath=.*#localPath=/home/manuel/x/#; s#targetPath=/\$#targetPath=/Autre#; s/^\[Accounts\]/[Autre]/" /home/manuel/.config/Nextcloud/nextcloud.cfg'
+dans timeout 40 runuser -u manuel -- env HOME=/home/manuel XDG_RUNTIME_DIR=/home/manuel FC_COMPTE_LOCAL_ACCEPTE=1 PATH=/opt/faux-nc:/usr/bin:/bin /usr/local/bin/fullclear-nextcloud >/dev/null 2>&1 || true
+dans grep -q -- "-t fullclear-nextcloud .*réglage des dossiers en échec" /home/manuel/journal.txt && dans grep -q "targetPath=/Autre" /home/manuel/.config/Nextcloud/nextcloud.cfg && ok "réglage en échec : une ligne dans le journal, réglage précédent gardé" || { ko "journal du réglage en échec"; dans cat /home/manuel/journal.txt; }
 
 echo "Serveur coupé"
 fermer alice; docker stop -t 2 nc-serveur >/dev/null; session alice 1; sleep 45

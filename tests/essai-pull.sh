@@ -94,8 +94,9 @@ g add -A; g commit -q -m "non signé" -m "Branche: main"; publier
 passage && ko "commit non signé refusé" || ok "commit non signé : le service échoue"
 [ "$(etat resultat)" = refus ] && etat detail | grep -q "non signé" && ok "état : refus, « $(etat detail | cut -c1-70)… »" || ko "état refus ($(etat resultat) : $(etat detail))"
 [ "$(nom_odoo)" = "$odoo_avant" ] && ok "rien n'est appliqué (raccourci Odoo inchangé : $odoo_avant)" || ko "commit non signé appliqué ($(nom_odoo))"
+# Pas de « grep -q » : il ferme le tube au premier résultat, journalctl s'arrête en erreur et pipefail compte un échec.
 # journald peut écrire la ligne une ou deux secondes après la fin du service : on attend jusqu'à 15 s.
-journal_refus() { for _ in $(seq 15); do dans journalctl -u fullclear-ansible-pull --no-pager | grep -q "refus (commit non signé" && return 0; sleep 1; done; return 1; }
+journal_refus() { for _ in $(seq 15); do dans journalctl -u fullclear-ansible-pull --no-pager | grep "refus (commit non signé" >/dev/null && return 0; sleep 1; done; return 1; }
 journal_refus && ok "message clair dans journald" || { ko "journald"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -8; }
 
 echo "Commit signé par une clé NON autorisée : refus"
@@ -136,6 +137,56 @@ passage && ko "poste neuf : ancien commit signé refusé" || { etat detail | gre
 role -e "$(python3 -c 'import json,sys; print(json.dumps({"base_pull_signataires": sys.argv[1], "base_pull_commit_depart": sys.argv[2]}))' "$autorises" "$v1")" > "$travail/role-4.txt" 2>&1
 [ "$(dans cat /var/lib/fullclear/dernier-commit-applique)" = "$v2" ] && ok "un nouveau passage du rôle ne recule pas le point de départ" || ko "point de départ reculé"
 publier
+
+echo "Changement de clé de signature"
+ssh-keygen -q -t ed25519 -N "" -C nouvelle -f "$travail/nouvelle" >/dev/null
+nouvelle="publication-nouvelle namespaces=\"git\" $(cut -d' ' -f1,2 "$travail/nouvelle.pub")"
+liste() { printf '%s\n' "$@" > "$src/cles/signataires-autorises"; g add -A; }
+sur_poste() { dans grep -c '^[^#]' /etc/fullclear/signataires-autorises || true; }
+# Remplacement direct : appliqué, mais le poste refuse ensuite ce même commit (signé par la clé qu'il vient de retirer).
+dans cp /etc/fullclear/signataires-autorises /root/liste-ancienne; dans cp /var/lib/fullclear/dernier-commit-applique /root/applique-ancien
+liste "$nouvelle"; signe -m "clé remplacée d'un coup" -m "Branche: main"; publier
+passage && [ "$(sur_poste)" = 1 ] && dans grep -q '^publication-nouvelle ' /etc/fullclear/signataires-autorises && ok "remplacement signé par l'ancienne clé : appliqué" || ko "remplacement direct ($(etat detail))"
+passage && ko "remplacement direct : second passage" || ok "remplacement direct : le passage suivant est refusé jusqu'à une publication signée par la nouvelle clé"
+git -C "$src" reset -q --hard "$v2"; publier; dans cp /root/liste-ancienne /etc/fullclear/signataires-autorises; dans cp /root/applique-ancien /var/lib/fullclear/dernier-commit-applique
+# Procédure conseillée : les deux clés d'abord (signé par l'ancienne), puis la nouvelle seule (signé par la nouvelle).
+liste "$autorises" "$nouvelle"; signe -m "deux clés" -m "Branche: main"; publier
+passage && passage && [ "$(sur_poste)" = 2 ] && ok "étape 1, deux clés, signé par l'ancienne : appliqué, et accepté encore au passage suivant" || ko "deux clés ($(etat detail))"
+liste "$nouvelle"; g -c user.signingkey="$travail/nouvelle" commit -q -S -m "ancienne clé retirée" -m "Branche: main"; publier
+v3="$(git -C "$src" rev-parse HEAD)"
+passage && passage && [ "$(sur_poste)" = 1 ] && [ "$(etat sha)" = "$v3" ] && ok "étape 2, nouvelle clé seule, signé par la nouvelle : appliqué" || ko "nouvelle clé seule ($(etat detail))"
+g commit -q --allow-empty -m vide; signe --amend --allow-empty -m "signé par l'ancienne clé" -m "Branche: main"; publier
+passage && ko "ancienne clé encore acceptée" || ok "ancienne clé retirée : ses commits sont refusés"
+git -C "$src" reset -q --hard "$v3"; publier
+# PC éteint pendant l'étape 1 : il ne connaît que l'ancienne clé.
+dans cp /root/liste-ancienne /etc/fullclear/signataires-autorises; dans cp /root/applique-ancien /var/lib/fullclear/dernier-commit-applique
+passage && ko "PC éteint pendant l'étape 1" || { [ "$(etat resultat)" = refus ] && ok "PC éteint pendant l'étape 1 : refuse tout, rien appliqué, jamais débloqué seul" || ko "PC éteint ($(etat resultat))"; }
+# Reprise à la main : les commandes sont celles de docs/publication.md, lues dans le fichier (bloc 1 : contrôle, bloc 2 :
+# pose), dans un shell root comme après « sudo -i ». Seule la ligne « cle= » change.
+bloc() { awk -v n="$1" '/^<!-- essai-pull.sh/ { v = 1; next } v && /^```bash$/ { b++; d = 1; next } /^```$/ { d = 0; next } v && d && b == n' "$racine/docs/publication.md"; }
+# systemd refuse plus de 5 démarrages en 10 s : compteur remis à zéro, les refus de l'essai s'enchaînant aussitôt.
+reprendre() { figer_timer; dans systemctl reset-failed fullclear-ansible-pull.service >/dev/null 2>&1 || true; { printf 'cle=%q\n' "$1"; bloc 1 | sed 1d; bloc 2; } | dans bash > "$travail/reprise.txt" 2>&1 || true; }
+[ "$(bloc 1 | sed -n 1p)" = "cle='ssh-ed25519 AAAA...'" ] && bloc 2 | grep -q signataires-autorises || ko "blocs de docs/publication.md introuvables"
+pub() { cut -d' ' -f1,2 "$1.pub"; }
+avant_reprise="$(dans sha256sum /etc/fullclear/signataires-autorises)"; bon=1
+for piege in "$(pub "$travail/intrus") $(pub "$travail/nouvelle")" "$(pub "$travail/nouvelle") $(pub "$travail/intrus")" \
+             "$(pub "$travail/intrus")"$'\n'"$(pub "$travail/nouvelle")" "x namespaces=\"git\" $(pub "$travail/intrus") $(pub "$travail/nouvelle")" "ssh-ed25519 AAAA..."; do
+  reprendre "$piege"
+  grep -q "^REFUS" "$travail/reprise.txt" && ! grep -q "^256 SHA256" "$travail/reprise.txt" && [ "$(dans sha256sum /etc/fullclear/signataires-autorises)" = "$avant_reprise" ] || { bon=0; cat "$travail/reprise.txt"; }
+done
+[ "$bon" = 1 ] && ok "reprise : clé pirate glissée avant ou après la bonne, sur une ou deux lignes : refus, aucune empreinte affichée, liste inchangée" || ko "reprise : clé pirate"
+reprendre "$(pub "$travail/nouvelle")"
+grep -qF "$(ssh-keygen -lf "$travail/nouvelle.pub" | cut -d' ' -f2)" "$travail/reprise.txt" && [ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v3" ] && [ "$(sur_poste)" = 1 ] \
+  && ok "reprise avec la bonne clé : empreinte affichée, passage réussi" || { ko "reprise ($(etat detail))"; cat "$travail/reprise.txt"; }
+# Clé de secours déjà dans la liste, clé principale perdue : les deux temps, signés par la clé de secours.
+ssh-keygen -q -t ed25519 -N "" -C publication-secours -f "$travail/secours" >/dev/null
+ssh-keygen -q -t ed25519 -N "" -C suivante -f "$travail/suivante" >/dev/null
+secours="publication-secours namespaces=\"git\" $(pub "$travail/secours")"; suivante="publication-postes namespaces=\"git\" $(pub "$travail/suivante")"
+par() { local c="$1"; shift; g -c user.signingkey="$travail/$c" commit -q -S "$@" -m "Branche: main"; publier; }
+liste "$nouvelle" "$secours"; par nouvelle -m "clé de secours ajoutée"; passage && [ "$(sur_poste)" = 2 ] || ko "ajout de la clé de secours ($(etat detail))"
+liste "$suivante" "$nouvelle" "$secours"; par secours -m "clé perdue, signé par la clé de secours"; passage && [ "$(sur_poste)" = 3 ] || ko "signature de secours ($(etat detail))"
+liste "$suivante" "$secours"; par suivante -m "clé perdue retirée"
+passage && [ "$(sur_poste)" = 2 ] && [ "$(etat sha)" = "$(git -C "$src" rev-parse HEAD)" ] && ok "clé principale perdue : remplacée grâce à la clé de secours, sans toucher au PC" || ko "clé de secours ($(etat detail))"
 
 echo "Batterie et verrou"
 dans bash -c 'mkdir -p /root/alim/BAT0 /root/alim/AC; echo Battery > /root/alim/BAT0/type; echo 20 > /root/alim/BAT0/capacity; echo Mains > /root/alim/AC/type; echo 0 > /root/alim/AC/online'

@@ -37,6 +37,10 @@ sed 's/#012C62/#FFFFFF/' "$src/fullclear_logo_couleur.svg" > "$t/logo-sombre.svg
 rsvg-convert -w 360 "$t/logo-sombre.svg" -o "$t/logo-demarrage.png"
 "$IM" "$t/logo-demarrage.png" -strip "$sortie/logo-demarrage.png"
 
+# Petit logo du bouton « Applications » de la barre du haut (XFCE) : le même, 64 px de haut.
+rsvg-convert -h 64 "$t/logo-sombre.svg" -o "$t/logo-barre.png"
+"$IM" "$t/logo-barre.png" -strip "$sortie/logo-barre.png"
+
 # Logo de l'écran de connexion (GDM) : logo blanc sur fond transparent, l'écran de connexion est sombre.
 rsvg-convert -h 120 "$src/fullclear_logo_blanc.svg" -o "$t/logo-connexion.png"
 "$IM" "$t/logo-connexion.png" -strip "$sortie/logo-connexion.png"

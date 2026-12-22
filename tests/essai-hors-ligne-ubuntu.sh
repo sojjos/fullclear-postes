@@ -8,6 +8,8 @@
 #  4. Wi-Fi depuis l'écran de connexion : polkit et NetworkManager réels de l'ISO, comptes gdm et gdm-greeter ;
 #  5. verifier-poste (bureau gnome).
 # Non essayé ici : l'affichage réel de GDM et de GNOME Shell, le vrai Wi-Fi, l'installateur (subiquity), l'initramfs.
+# SAVEUR=xubuntu : même essai sur le système de l'ISO Xubuntu 26.04 (XFCE, LightDM). L'image vient de essai-xubuntu-iso.sh
+# (IMAGE_ISO, défaut fullclear/xubuntu-desktop-iso:26.04.1) ; l'affichage réel et les connexions sont essayés là-bas.
 # À lancer depuis postes/poste. Variables :
 #   ISO_UBUNTU     ISO ubuntu-26.04.x-desktop-amd64.iso déjà vérifiée (SHA256SUMS signé), pour fabriquer l'image ;
 #                  sans elle, l'image IMAGE_ISO doit déjà exister
@@ -22,20 +24,26 @@ ko() { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 travail="$(mktemp -d)"
 trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || docker rm -f poste-hlu >/dev/null 2>&1 || true' EXIT
 dans() { docker exec -i poste-hlu "$@"; }
-IMAGE_ISO="${IMAGE_ISO:-fullclear/ubuntu-desktop-iso:26.04.1}"
+SAVEUR="${SAVEUR:-ubuntu}"
+case "$SAVEUR" in
+  ubuntu) bureau=gnome; ecran=gdm3; session=gnome-shell ;;
+  xubuntu) bureau=xfce; ecran=lightdm; session=xfce4-session; ISO_UBUNTU="" ;;
+  *) echo "SAVEUR vaut ubuntu ou xubuntu"; exit 2 ;;
+esac
+IMAGE_ISO="${IMAGE_ISO:-fullclear/$SAVEUR-desktop-iso:26.04.1}"
 ADMIN_MDP="Essai-Admin-Hors-Ligne-1"
 
-echo "0. Système de l'ISO Ubuntu Desktop"
+echo "0. Système de l'ISO ($SAVEUR)"
 if [ -n "${ISO_UBUNTU:-}" ]; then
   command -v sqfs2tar >/dev/null || { echo "sqfs2tar manquant (paquet squashfs-tools-ng)"; exit 2; }
   xorriso -osirrox on -indev "$ISO_UBUNTU" -extract /casper/minimal.squashfs "$travail/minimal.squashfs" >/dev/null 2>&1
   sqfs2tar "$travail/minimal.squashfs" 2>/dev/null | docker import -c 'CMD ["/sbin/init"]' -c 'STOPSIGNAL SIGRTMIN+3' - "$IMAGE_ISO" >/dev/null
   rm -f "$travail/minimal.squashfs"
 fi
-docker image inspect "$IMAGE_ISO" >/dev/null 2>&1 || { echo "image $IMAGE_ISO absente : donner ISO_UBUNTU"; exit 2; }
-docker run --rm "$IMAGE_ISO" dpkg-query -W -f='${Package} ${Version}\n' gdm3 gnome-shell firefox snapd > "$travail/versions.txt"
-grep -q "^gdm3 " "$travail/versions.txt" && grep -q "^gnome-shell " "$travail/versions.txt" \
-  && ok "système de l'ISO : $(tr '\n' ',' < "$travail/versions.txt" | sed 's/,$//; s/,/, /g')" || ko "image sans GNOME ni GDM"
+docker image inspect "$IMAGE_ISO" >/dev/null 2>&1 || { echo "image $IMAGE_ISO absente : donner ISO_UBUNTU (xubuntu : lancer d'abord essai-xubuntu-iso.sh)"; exit 2; }
+docker run --rm "$IMAGE_ISO" dpkg-query -W -f='${Package} ${Version}\n' "$ecran" "$session" snapd > "$travail/versions.txt"
+grep -q "^$ecran " "$travail/versions.txt" && grep -q "^$session " "$travail/versions.txt" \
+  && ok "système de l'ISO : $(tr '\n' ',' < "$travail/versions.txt" | sed 's/,$//; s/,/, /g')" || ko "image sans $session ni $ecran"
 
 mkdir -p "$travail/cdrom/fullclear"
 if [ -n "${POOL:-}" ]; then
@@ -73,25 +81,29 @@ dans bash -c "for g in adm cdrom dip lpadmin plugdev sudo users; do getent group
 # Dossiers partagés et VPN demandés : le client vient du pool ; Tailscale (à télécharger) ne doit pas faire échouer.
 dans bash -c 'mkdir -p /etc/fullclear; printf "base_vpn_actif: true\nbase_nextcloud: true\nbase_vpn_serveur: https://vpn.essai.invalid\n" > /etc/fullclear/options.yml'
 debut=$(date +%s)
+# Horloge du PC corrigée vers l'arrière avant le premier démarrage : listes de paquets datées dans le futur.
+dans sh -c 'mkdir -p /var/lib/apt/periodic; touch -d "+3 hours" /var/lib/apt/periodic/update-success-stamp /var/lib/apt/lists'
 dans script -qec "bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/pd.txt" 2>&1 || true
 duree=$(( $(date +%s) - debut ))
 if grep -q "Logiciels installés." "$travail/pd.txt"; then ok "rôle complet appliqué sans réseau en $duree s"
 else ko "rôle hors ligne ($duree s)"; tail -8 "$travail/pd.txt"; dans grep -E "fatal|ARRÊT|FAILED" /var/log/fullclear-installation.log | head -8; fi
-dans grep -q "Bureau : gnome (détecté)" /var/log/fullclear-installation.log && ok "bureau GNOME détecté" || ko "bureau GNOME non détecté"
+dans grep -q "Bureau : $bureau (détecté)" /var/log/fullclear-installation.log && ok "bureau $bureau détecté" || ko "bureau $bureau non détecté"
 for p in google-chrome-stable libreoffice-writer libreoffice-l10n-fr rustdesk pdfcraft wordcraft imagemagick dconf-cli unattended-upgrades; do
   dans dpkg -s "$p" >/dev/null 2>&1 || ko "$p non installé"
 done
 ok "Chrome, LibreOffice FR, RustDesk, ArtCraft, réglages : installés sur le système de l'ISO, sans réseau"
-dans dpkg -s nextcloud-desktop nautilus-nextcloud >/dev/null 2>&1 && dans test -x /usr/local/bin/fullclear-nextcloud && ! dans sh -c 'command -v tailscale' >/dev/null \
-  && ok "dossiers partagés installés sans réseau (Nautilus compris) ; VPN laissé à la première mise à jour" || ko "dossiers partagés hors ligne"
+nc=(nextcloud-desktop); [ "$bureau" = xfce ] || nc+=(nautilus-nextcloud)
+dans dpkg -s "${nc[@]}" >/dev/null 2>&1 && dans test -x /usr/local/bin/fullclear-nextcloud && ! dans sh -c 'command -v tailscale' >/dev/null \
+  && ok "dossiers partagés installés sans réseau (${nc[*]}) ; VPN laissé à la première mise à jour" || ko "dossiers partagés hors ligne"
 dans dpkg -s firefox >/dev/null 2>&1 && ko "firefox (paquet de transition de l'ISO) encore là" || ok "firefox de l'ISO retiré"
 dans apt-get -s -o Debug::NoLocking=1 check > "$travail/check.txt" 2>&1 && ok "apt : aucune dépendance cassée après l'installation hors ligne" || { ko "dépendances cassées"; tail -5 "$travail/check.txt"; }
 dans bash -c 'dpkg -l | grep -E "^(iU|iF|rc )" | grep -v "^rc" | head -3' > "$travail/etats.txt" || true
 [ -s "$travail/etats.txt" ] && { ko "paquets mal configurés"; cat "$travail/etats.txt"; } || ok "aucun paquet à moitié installé"
 
+if [ "$bureau" = gnome ]; then
 echo "3. Habillage Full Clear de GNOME et de GDM (lu par dconf)"
 dans test -s /usr/share/fullclear/images/fond-ecran.png && ok "fond Full Clear installé" || ko "fond Full Clear"
-dans grep -q "^v1 fc-" /usr/share/fullclear/images/fond-ecran.empreinte 2>/dev/null && ok "nom du PC sur le fond ($(dans cut -d' ' -f2 /usr/share/fullclear/images/fond-ecran.empreinte))" || ko "nom du PC sur le fond"
+dans grep -q "^v2 fc-" /usr/share/fullclear/images/fond-ecran.empreinte 2>/dev/null && ok "nom du PC sur le fond ($(dans cut -d' ' -f2 /usr/share/fullclear/images/fond-ecran.empreinte))" || ko "nom du PC sur le fond"
 lire_gdm() { dans runuser -u gdm -- env DCONF_PROFILE=gdm dconf read "$1" 2>/dev/null; }
 lire_session() { dans runuser -u install -- env HOME=/home/install DCONF_PROFILE=user dconf read "$1" 2>/dev/null; }
 [ "$(lire_gdm /org/gnome/login-screen/logo)" = "'/usr/share/fullclear/images/logo-connexion.png'" ] && ok "GDM : logo Full Clear" || ko "GDM logo ($(lire_gdm /org/gnome/login-screen/logo))"
@@ -103,11 +115,13 @@ lire_session /org/gnome/shell/favorite-apps | grep -q "^\['google-chrome.desktop
 for f in google-chrome fullclear-odoo fullclear-gmail fullclear-google-agenda; do
   dans test -f "/usr/share/applications/$f.desktop" || ko "favori $f sans raccourci"
 done
+fi
 
-echo "4. Wi-Fi depuis l'écran de connexion GDM (polkit et NetworkManager de l'ISO)"
+echo "4. Wi-Fi depuis l'écran de connexion (polkit et NetworkManager de l'ISO)"
 dans test -f /usr/share/polkit-1/actions/org.freedesktop.NetworkManager.policy && ok "NetworkManager présent sur l'ISO" || ko "NetworkManager absent"
 dans bash -c 'id gdm-greeter-2 >/dev/null 2>&1 || useradd -r -M gdm-greeter-2; id marie >/dev/null 2>&1 || useradd -m marie; systemctl restart polkit 2>/dev/null || true; sleep 2'
-for u in gdm gdm-greeter-2 install marie; do
+comptes=(gdm gdm-greeter-2); [ "$bureau" = gnome ] || comptes=(lightdm)
+for u in "${comptes[@]}" install marie; do
   pid="$(dans bash -c "setsid runuser -u $u -- sleep 60 >/dev/null 2>&1 < /dev/null & sleep 1; pgrep -u $u -n sleep")"
   r=non; dans pkcheck --action-id org.freedesktop.NetworkManager.settings.modify.system --process "$pid" >/dev/null 2>&1 && r=oui
   s=non; dans pkcheck --action-id org.freedesktop.NetworkManager.wifi.scan --process "$pid" >/dev/null 2>&1 && s=oui
@@ -117,15 +131,15 @@ for u in gdm gdm-greeter-2 install marie; do
     *) [ "$r" = oui ] && [ "$s" = oui ] && [ "$r2" = non ] && ok "$u : recherche et connexion Wi-Fi système autorisées, rien d'autre" || ko "$u : modify.system=$r scan=$s sleep-wake=$r2" ;;
   esac
 done
-dans systemctl is-enabled NetworkManager >/dev/null 2>&1 && ok "NetworkManager activé au démarrage (avant GDM)" || ko "NetworkManager non activé"
+dans systemctl is-enabled NetworkManager >/dev/null 2>&1 && ok "NetworkManager activé au démarrage" || ko "NetworkManager non activé"
 dans test -x /etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme && ok "Wi-Fi de session rendu système (dispatcher posé)" || ko "dispatcher Wi-Fi absent"
 
-echo "5. verifier-poste (bureau gnome)"
+echo "5. verifier-poste (bureau $bureau)"
 docker cp tests/verifier-poste.sh poste-hlu:/root/verifier-poste.sh
-dans bash -c 'id testeur >/dev/null 2>&1 || useradd -m testeur; BUREAU=gnome SANS_SSSD=1 bash /root/verifier-poste.sh' > "$travail/verif.txt" 2>&1 || true
+dans bash -c 'id testeur >/dev/null 2>&1 || useradd -m testeur; BUREAU='"$bureau"' SANS_SSSD=1 bash /root/verifier-poste.sh' > "$travail/verif.txt" 2>&1 || true
 if grep -q "ÉCHEC" "$travail/verif.txt"; then ko "verifier-poste"; grep "ÉCHEC" "$travail/verif.txt"
 else ok "verifier-poste complet sur le système de l'ISO : $(grep -c '  OK' "$travail/verif.txt") contrôles, aucun échec"; fi
 
 echo
-if [ "$echecs" -eq 0 ]; then echo "Essai hors ligne Ubuntu (GNOME) : tous les contrôles sont passés."; else echo "Essai hors ligne Ubuntu (GNOME) : $echecs contrôle(s) en échec."; fi
+if [ "$echecs" -eq 0 ]; then echo "Essai hors ligne $SAVEUR ($bureau) : tous les contrôles sont passés."; else echo "Essai hors ligne $SAVEUR ($bureau) : $echecs contrôle(s) en échec."; fi
 exit "$echecs"

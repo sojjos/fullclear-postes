@@ -1,0 +1,140 @@
+---
+# Claude Desktop (base_claude_bureau, vrai par défaut) depuis le dépôt officiel d'Anthropic, comme Chrome :
+# clé refusée si son empreinte n'est pas base_claude_cle_empreinte, Signed-By limité à ce dépôt, et épinglage apt :
+# de ce dépôt, apt ne prend QUE le paquet claude-desktop. Mises à jour automatiques de cette origine (Origin: Anthropic,
+# voir unattended-upgrades/50unattended-upgrades). Sans les recommandations lourdes (qemu, ovmf, virtiofsd) ; avec le
+# trousseau (gnome-keyring, pour garder la connexion) et bubblewrap (bac à sable). Pas de lancement à l'ouverture de
+# session. Aucun compte ni clé : chaque personne se connecte avec le sien.
+# Notre source déclarée, le paquet n'ajoute ni la sienne ni sa règle de mises à jour (postinst : dépôt déjà déclaré).
+- name: Installer Claude Desktop
+  when: base_claude_bureau | bool
+  block:
+    - name: Installer gpg (vérification de la clé du dépôt Claude)
+      ansible.builtin.apt:
+        name: [gpg, ca-certificates]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Télécharger la clé du dépôt Claude
+      ansible.builtin.get_url:
+        url: "{{ base_claude_cle_url }}"
+        dest: /run/fullclear-claude-cle.asc
+        mode: "0644"
+      changed_when: false
+
+    - name: Vérifier l'empreinte de la clé Claude
+      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-claude-cle.asc
+      register: base_claude_cle
+      changed_when: false
+      failed_when: >-
+        ('fpr:::::::::' ~ base_claude_cle_empreinte ~ ':') not in base_claude_cle.stdout
+        or (base_claude_cle.stdout_lines | select('match', '^pub:') | list | length) != 1
+
+    - name: Installer la clé du dépôt Claude (format apt)
+      ansible.builtin.shell: |
+        set -o pipefail
+        gpg --dearmor < /run/fullclear-claude-cle.asc > /run/fullclear-claude-cle.gpg
+        if cmp -s /run/fullclear-claude-cle.gpg /usr/share/keyrings/fullclear-claude-desktop.gpg; then echo INCHANGE
+        else install -m 0644 -o root -g root /run/fullclear-claude-cle.gpg /usr/share/keyrings/fullclear-claude-desktop.gpg; echo MODIFIE; fi
+        rm -f /run/fullclear-claude-cle.gpg /run/fullclear-claude-cle.asc
+      args:
+        executable: /bin/bash
+      register: base_claude_cle_installee
+      changed_when: "'MODIFIE' in base_claude_cle_installee.stdout"
+
+    - name: Ne pas laisser le paquet déclarer son propre dépôt (le nôtre suffit)
+      ansible.builtin.copy:
+        dest: /etc/default/claude-desktop
+        content: |
+          # Écrit par Ansible (rôle base, claude-bureau.yml) : le dépôt est déclaré par Full Clear
+          # (/etc/apt/sources.list.d/fullclear-claude-desktop.sources), le paquet n'en ajoute pas.
+          CLAUDE_DESKTOP_ADD_REPO="false"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Déclarer le dépôt Claude Desktop
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/fullclear-claude-desktop.sources
+        content: |
+          # Écrit par Ansible (rôle base, claude-bureau.yml) : dépôt officiel de Claude Desktop, clé vérifiée par son empreinte.
+          Types: deb
+          URIs: {{ base_claude_depot }}
+          Suites: stable
+          Components: main
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/fullclear-claude-desktop.gpg
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Limiter ce dépôt au seul paquet claude-desktop (épinglage apt)
+      ansible.builtin.copy:
+        dest: /etc/apt/preferences.d/fullclear-claude-desktop
+        content: |
+          # Écrit par Ansible (rôle base, claude-bureau.yml) : du dépôt de Claude Desktop, apt ne prend que claude-desktop.
+          Package: claude-desktop
+          Pin: origin "{{ base_claude_depot | urlsplit('hostname') }}"
+          Pin-Priority: 500
+
+          Package: *
+          Pin: origin "{{ base_claude_depot | urlsplit('hostname') }}"
+          Pin-Priority: -1
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Installer Claude Desktop (sans qemu, ovmf ni virtiofsd)
+      ansible.builtin.apt:
+        name: "{{ ['claude-desktop'] + base_claude_complements }}"
+        state: present
+        install_recommends: false
+        update_cache: true
+
+    - name: Dossier des réglages d'entreprise de Claude
+      ansible.builtin.file:
+        path: /etc/claude-desktop
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Réglages d'entreprise de Claude (extensions signées seulement, pas de serveur MCP local de développement)
+      ansible.builtin.copy:
+        dest: /etc/claude-desktop/managed-settings.json
+        content: "{{ base_claude_reglages_entreprise | to_nice_json }}\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Pas de lancement de Claude à l'ouverture de session
+      ansible.builtin.shell: |
+        r=INCHANGE
+        for f in /etc/xdg/autostart/*claude* /etc/xdg/autostart/*Claude*; do
+          [ -e "$f" ] || continue
+          rm -f "$f"; r=MODIFIE
+        done
+        echo "$r"
+      register: base_claude_autostart
+      changed_when: "'MODIFIE' in base_claude_autostart.stdout"
+
+- name: Retirer Claude Desktop (base_claude_bureau coupé)
+  when: not (base_claude_bureau | bool)
+  block:
+    - name: Désinstaller Claude Desktop
+      ansible.builtin.apt:
+        name: claude-desktop
+        state: absent
+        purge: true
+
+    - name: Retirer le dépôt, la clé et l'épinglage
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/fullclear-claude-desktop.sources
+        - /etc/apt/preferences.d/fullclear-claude-desktop
+        - /usr/share/keyrings/fullclear-claude-desktop.gpg
+        - /etc/default/claude-desktop
+        - /etc/claude-desktop/managed-settings.json

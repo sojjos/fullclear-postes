@@ -40,7 +40,9 @@ jouer -e base_vpn_actif=false > "$travail/r0.txt" && ok "passage avec le VPN cou
 dans sh -c '! command -v tailscale && ! test -e /usr/local/sbin/fullclear-vpn' && ok "rien d'installé" || ko "VPN installé alors que coupé"
 
 echo "VPN actif"
-jouer -e base_vpn_actif=true > "$travail/r1.txt" && ok "installation" || { ko "installation"; grep -E "fatal|msg" "$travail/r1.txt" | head -5; }
+# Horloge du PC corrigée vers l'arrière : la dernière mise à jour des listes est datée dans le futur.
+dans bash -c 'apt-get update -qq; mkdir -p /var/lib/apt/periodic; touch -d "+1 hour" /var/lib/apt/periodic/update-success-stamp /var/lib/apt/lists'
+jouer -e base_vpn_actif=true > "$travail/r1.txt" && ok "installation, même avec des listes de paquets datées dans le futur" || { ko "installation"; grep -E "fatal|msg" "$travail/r1.txt" | head -5; }
 v="$(dans tailscale version 2>/dev/null | head -1)"; [ -n "$v" ] && ok "tailscale installé : $v" || ko "tailscale absent"
 dans grep -q "Suites: $(dans sh -c '. /etc/os-release; echo $VERSION_CODENAME')" /etc/apt/sources.list.d/tailscale.sources && ok "dépôt pkgs.tailscale.com pour la série du poste" || ko "dépôt"
 dans gpg --show-keys --with-colons /usr/share/keyrings/tailscale-archive-keyring.gpg 2>/dev/null | grep -q "fpr:::::::::2596A99EAAB33821893C0A79458CA832957F5868:" && ok "clé du dépôt à l'empreinte épinglée" || ko "empreinte de la clé"
@@ -139,6 +141,20 @@ jouer -e base_vpn_actif=true > "$travail/r2.txt"; grep -Eq 'changed=0 .*failed=0
   awk '/^VPN$/ { v = 1; next } v && /^[^ ]/ { exit } v' "$travail/verif.txt" > "$travail/verif-vpn.txt"
   if grep -q "ÉCHEC" "$travail/verif-vpn.txt"; then ko "section VPN de verifier-poste"; grep "ÉCHEC" "$travail/verif-vpn.txt"; else ok "section VPN de verifier-poste ($(grep -c '  OK' "$travail/verif-vpn.txt") contrôles)"; fi
 }
+
+echo "Poste qui a déjà un Tailscale plus ancien (1.94.2)"
+version() { dans tailscale version | head -1; }
+neuve="$(version)"
+dans bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --allow-downgrades tailscale=1.94.2' >/dev/null 2>&1; [ "$(version)" = 1.94.2 ] || ko "préparation : version $(version)"
+dans bash -c 'SANS_SSSD=1 bash /root/verifier-poste.sh' > "$travail/verif-ancien.txt" 2>&1 || true
+grep "tailscale 1.94.2 trop ancien" "$travail/verif-ancien.txt" | grep -q "ÉCHEC" && ok "verifier-poste signale une version avant 1.96" || ko "version ancienne non signalée"
+jouer -e base_vpn_actif=true > "$travail/r2b.txt" || ko "passage avec un Tailscale ancien"
+echo "  info  après la mise à jour signée (rôle) : $(version)"
+dans bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades >/dev/null 2>&1'
+docker cp unattended-upgrades/50unattended-upgrades poste-vpn:/etc/apt/apt.conf.d/50unattended-upgrades
+dans bash -c 'apt-get update -qq; unattended-upgrade -v' > "$travail/uu.txt" 2>&1 || true
+[ "$(version)" = "$neuve" ] && ok "mises à jour automatiques du poste : 1.94.2 devient $neuve" || { ko "Tailscale pas mis à jour ($(version))"; tail -5 "$travail/uu.txt"; }
+dans systemctl is-active -q tailscaled && [ "$(dans systemctl show -p Restart --value tailscaled)" = always ] && ok "tailscaled en marche après la mise à jour, réglage gardé" || ko "tailscaled après la mise à jour"
 
 echo "Interrupteur coupé ensuite"
 jouer -e base_vpn_actif=false > "$travail/r3.txt" && ok "passage avec le VPN coupé" || ko "passage coupé"

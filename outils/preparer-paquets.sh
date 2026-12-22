@@ -12,6 +12,7 @@
 #   logiciels/               RustDesk et ArtCraft, aux versions et SHA256 épinglés dans le rôle (defaults/main.yml),
 #                            rangés comme sur GitHub (le rôle les lit par file:// au lieu de https://)
 #   cles/google-chrome.asc   clé du dépôt Google, empreinte principale vérifiée (base_chrome_cle_empreinte)
+#   cles/claude-desktop.asc  clé du dépôt de Claude Desktop, empreinte vérifiée (base_claude_cle_empreinte)
 #
 # Sécurité : les paquets Ubuntu viennent de l'archive signée (vérifiée par apt) ; Chrome du dépôt Google signé par la
 # clé dont l'empreinte est épinglée dans le rôle ; RustDesk et ArtCraft sont refusés si leur SHA256 diffère de celui
@@ -29,6 +30,7 @@ ROLE=(openssh-server gpg dconf-cli imagemagick fonts-montserrat unattended-upgra
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-fr libreoffice-help-fr
       hunspell-fr hyphen-fr mythes-fr fonts-crosextra-carlito fonts-crosextra-caladea language-pack-fr language-pack-gnome-fr
       ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils
+      systemd-zram-generator yaru-theme-gtk yaru-theme-icon fonts-ubuntu xfce4-docklike-plugin xfce4-whiskermenu-plugin
       nextcloud-desktop gnome-keyring libpam-gnome-keyring libsecret-tools libnotify-bin xdg-user-dirs)
 # Sans leurs dépendances, déjà sur l'ISO Ubuntu Desktop (Nautilus tirerait tout GNOME, 250 Mo, inutile sous Xubuntu).
 # Nautilus lui-même : le module exige exactement la même version.
@@ -58,6 +60,10 @@ import shlex, sys, yaml
 d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 print("CHROME_CLE_URL=%s" % shlex.quote(d["base_chrome_cle_url_internet"]))
 print("CHROME_EMPREINTE=%s" % shlex.quote(d["base_chrome_cle_empreinte"]))
+print("CLAUDE_CLE_URL=%s" % shlex.quote(d["base_claude_cle_url_internet"]))
+print("CLAUDE_EMPREINTE=%s" % shlex.quote(d["base_claude_cle_empreinte"]))
+print("CLAUDE_DEPOT=%s" % shlex.quote(d["base_claude_depot"]))
+print("CLAUDE_PAQUETS=%s" % shlex.quote(" ".join(["claude-desktop"] + d["base_claude_complements"])))
 print("RUSTDESK_VERSION=%s" % shlex.quote(str(d["base_rustdesk_version"])))
 print("RUSTDESK_SHA256=%s" % shlex.quote(d["base_rustdesk_sha256"]))
 print("ARTCRAFT_SOURCE=%s" % shlex.quote(d["base_artcraft_source_internet"]))
@@ -68,13 +74,27 @@ PY
 
   echo "Google Chrome : clé du dépôt (empreinte $CHROME_EMPREINTE)"
   curl -fsSL -o "$sortie/cles/google-chrome.asc" "$CHROME_CLE_URL"
-  gpg --show-keys --with-colons "$sortie/cles/google-chrome.asc" | grep -q "^fpr:::::::::$CHROME_EMPREINTE:" \
-    || arreter "clé Google : empreinte inattendue"
+  gpg --show-keys --with-colons "$sortie/cles/google-chrome.asc" > "$travail/chrome-cle.txt"
+  grep -q "^fpr:::::::::$CHROME_EMPREINTE:" "$travail/chrome-cle.txt" && [ "$(grep -c '^pub:' "$travail/chrome-cle.txt")" = 1 ] \
+    || arreter "clé Google : empreinte inattendue ou plusieurs clés principales"
   gpg --dearmor --yes -o "$travail/google-chrome.gpg" "$sortie/cles/google-chrome.asc"
   mkdir -p "$travail/sources.d"
   printf 'deb [arch=amd64 signed-by=%s] https://dl.google.com/linux/chrome-stable/deb/ stable main\n' \
     "$travail/google-chrome.gpg" > "$travail/sources.d/google-chrome.list"
   ROLE+=(google-chrome-stable)
+
+  echo "Claude Desktop : clé du dépôt (empreinte $CLAUDE_EMPREINTE)"
+  curl -fsSL -o "$sortie/cles/claude-desktop.asc" "$CLAUDE_CLE_URL"
+  gpg --show-keys --with-colons "$sortie/cles/claude-desktop.asc" > "$travail/claude-cle.txt"
+  grep -q "^fpr:::::::::$CLAUDE_EMPREINTE:" "$travail/claude-cle.txt" && [ "$(grep -c '^pub:' "$travail/claude-cle.txt")" = 1 ] \
+    || arreter "clé Claude Desktop : empreinte inattendue ou plusieurs clés principales"
+  gpg --dearmor --yes -o "$travail/claude-desktop.gpg" "$sortie/cles/claude-desktop.asc"
+  printf 'deb [arch=amd64 signed-by=%s] %s stable main\n' "$travail/claude-desktop.gpg" "$CLAUDE_DEPOT" \
+    > "$travail/sources.d/claude-desktop.list"
+  # Même épinglage que sur le poste : de ce dépôt, seulement claude-desktop.
+  hote_claude="$(printf '%s' "$CLAUDE_DEPOT" | sed -E 's#^https?://([^/]+).*#\1#')"
+  printf 'Package: claude-desktop\nPin: origin "%s"\nPin-Priority: 500\n\nPackage: *\nPin: origin "%s"\nPin-Priority: -1\n' \
+    "$hote_claude" "$hote_claude" > "$travail/preferences"
 
   echo "RustDesk $RUSTDESK_VERSION (SHA256 épinglé)"
   deb="rustdesk-$RUSTDESK_VERSION-x86_64.deb"
@@ -101,6 +121,7 @@ fi
 paquets=("${LISTE[@]}")
 [ "$POOL_COMPLET" != oui ] || paquets+=("${ROLE[@]}")
 opts=(-o Dir::State::status="$travail/status" -o Dir::Cache::archives="$travail/archives")
+[ ! -f "$travail/preferences" ] || opts+=(-o Dir::Etc::Preferences="$travail/preferences")
 if [ "$POOL_COMPLET" = oui ]; then
   opts+=(-o Dir::Etc::SourceParts="$travail/sources.d" -o Dir::State::Lists="$travail/listes")
   mkdir -p "$travail/listes/partial"
@@ -110,6 +131,14 @@ fi
 # Avec les paquets recommandés : le rôle installe par apt avec eux (comme en ligne) ; sans eux, des outils manqueraient
 # (par exemple fontconfig pour écrire le nom du PC sur le fond d'écran).
 apt-get install -y -qq --download-only "${opts[@]}" "${paquets[@]}" "${locaux[@]}" >/dev/null
+if [ "$POOL_COMPLET" = oui ]; then
+  # Claude Desktop SANS ses recommandations (qemu-system-x86, ovmf, virtiofsd : plusieurs centaines de Mo), comme le
+  # rôle l'installe (install_recommends: false) ; ses compléments utiles sont nommés dans base_claude_complements.
+  # shellcheck disable=SC2086
+  apt-get install -y -qq --download-only --no-install-recommends "${opts[@]}" $CLAUDE_PAQUETS >/dev/null
+  # shellcheck disable=SC2206
+  paquets+=($CLAUDE_PAQUETS)
+fi
 cp "$travail/archives/"*.deb "$sortie/"
 if [ "$POOL_COMPLET" = oui ]; then
   (cd "$travail/archives" && apt-get download -qq "${opts[@]}" "${SANS_DEPENDANCES[@]}" >/dev/null && for p in "${SANS_DEPENDANCES[@]}"; do cp "$p"_*.deb "$sortie/"; done)

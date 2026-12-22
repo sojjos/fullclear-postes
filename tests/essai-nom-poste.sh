@@ -75,11 +75,11 @@ jouer > "$travail/r4.txt" && ko "nom fixé invalide refusé" || { grep -q "nom f
 echo "Nom sur le fond d'écran"
 echo fc-bcde1234 | dans tee /etc/fullclear/nom-poste >/dev/null
 jouer > "$travail/r5.txt" && ok "fond refait pour fc-bcde1234" || ko "fond"
-dans grep -q "^v1 fc-bcde1234 16x9 " /usr/share/fullclear/images/fond-ecran.empreinte && ok "empreinte : nom, format 16x9 (pas d'écran), PNG et police" || ko "empreinte ($(dans cat /usr/share/fullclear/images/fond-ecran.empreinte))"
+dans grep -q "^v2 fc-bcde1234 16x9 " /usr/share/fullclear/images/fond-ecran.empreinte && ok "empreinte : nom, format 16x9 (pas d'écran), PNG et police" || ko "empreinte ($(dans cat /usr/share/fullclear/images/fond-ecran.empreinte))"
 dans grep -q " Montserrat-Regular\.[ot]tf " /usr/share/fullclear/images/fond-ecran.empreinte && ok "police Montserrat Regular" || ko "police ($(dans cat /usr/share/fullclear/images/fond-ecran.empreinte))"
 dans identify -format '%wx%h' /usr/share/fullclear/images/fond-ecran.png | grep -qx 3840x2160 && ok "fond 3840x2160" || ko "taille du fond"
 docker cp poste-nom:/usr/share/fullclear/images/fond-ecran.png "$travail/fond-nom.png"
-python3 -I - "$travail/fond-nom.png" "$racine/images/fond-ecran-16x9.png" <<'PY' && ok "texte en bas à droite, gris #8B93A5 ; reste du fond identique au PNG officiel" || ko "contenu du fond"
+python3 -I - "$travail/fond-nom.png" "$racine/images/fond-ecran-16x9.png" <<'PY' && ok "texte en bas à droite, gris clair #C3C9D6, dans la partie visible sur un écran 3:2 ; reste du fond identique au PNG officiel" || ko "contenu du fond"
 import sys
 from PIL import Image, ImageChops
 a = Image.open(sys.argv[1]).convert("RGB"); b = Image.open(sys.argv[2]).convert("RGB")
@@ -90,13 +90,14 @@ W, H = a.size
 assert x0 > W * 0.75 and y0 > H * 0.9, box          # seulement en bas à droite
 px = a.load()
 gris = max((px[x, y] for x in range(x0, x1) for y in range(y0, y1)), key=sum)
-assert abs(gris[0] - 0x8B) < 12 and abs(gris[2] - 0xA5) < 12, gris
+assert abs(gris[0] - 0xC3) < 12 and abs(gris[2] - 0xD6) < 12, gris
+assert x1 < (W + H * 1.5) / 2, "coupé sur un écran 3:2"
 print("        zone modifiée", box, "couleur la plus claire", gris)
 PY
 cp "$travail/fond-nom.png" /tmp/claude-0/s/578326855418/scratchpad/fond-avec-nom.png 2>/dev/null || true
 echo fc-autre01 | dans tee /etc/fullclear/nom-poste >/dev/null
 jouer > "$travail/r6.txt"
-grep -Eq 'changed=[1-9]' "$travail/r6.txt" && [ "$(nom)" = fc-autre01 ] && dans grep -q "^v1 fc-autre01 " /usr/share/fullclear/images/fond-ecran.empreinte \
+grep -Eq 'changed=[1-9]' "$travail/r6.txt" && [ "$(nom)" = fc-autre01 ] && dans grep -q "^v2 fc-autre01 " /usr/share/fullclear/images/fond-ecran.empreinte \
   && ok "nom changé par l'administrateur : nom du PC et fond refaits" || ko "fond après changement de nom"
 # Nom d'inventaire piégé (nom automatique coupé) : ImageMagick lit « @fichier » et « % » ; le nom est filtré avant.
 python3 -I - "$travail/nom.yml" "$travail/fond.yml" <<'PY'
@@ -106,7 +107,7 @@ open(sys.argv[2], "w").write("    - ansible.builtin.include_role:".join(x for x 
 PY
 (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/fond.yml" -e base_racine="$racine" \
   -e base_nom_poste='Fc@/etc/passwd%w' 2>&1) > "$travail/r6b.txt"
-dans grep -q "^v1 fcetcpasswdw " /usr/share/fullclear/images/fond-ecran.empreinte && ! grep -q "root:x:0" "$travail/r6b.txt" \
+dans grep -q "^v2 fcetcpasswdw " /usr/share/fullclear/images/fond-ecran.empreinte && ! grep -q "root:x:0" "$travail/r6b.txt" \
   && ok "nom piégé « Fc@/etc/passwd%w » filtré avant ImageMagick (écrit : fcetcpasswdw)" || ko "filtre du nom ($(dans cat /usr/share/fullclear/images/fond-ecran.empreinte))"
 jouer -e base_fond_nom_poste=false > "$travail/r7.txt"
 dans cmp -s /usr/share/fullclear/images/fond-ecran.png /usr/share/fullclear/images/fond-ecran-16x9.png && dans test ! -e /usr/share/fullclear/images/fond-ecran.empreinte \

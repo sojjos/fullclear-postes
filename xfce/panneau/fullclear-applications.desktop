@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Toutes les applications
+Comment=Afficher et chercher les applications
+Exec=xfce4-popup-whiskermenu
+Icon=view-app-grid
+OnlyShowIn=XFCE;
+NoDisplay=true

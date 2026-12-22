@@ -27,6 +27,9 @@ base_fond_nom_poste: true
 # true par défaut depuis le 21/12/2026 (accord de Joska ; le chiffrement étant coupé, l'initramfs ne porte plus
 # Clevis). L'initramfs est refait au premier passage. Remettre false rend le thème d'Ubuntu.
 base_plymouth_fullclear: true
+# Échange compressé en mémoire (zram) sur les petits PC : tasks/zram.yml. Limite en Mo de mémoire totale.
+base_zram: true
+base_zram_memoire_max_mo: 6144
 
 # Google Chrome (dépôt officiel de Google, pas de snap), mis à jour automatiquement par son dépôt.
 # Empreinte de la clé principale de Google « Linux Packages Signing Authority », vérifiée au téléchargement
@@ -37,7 +40,26 @@ base_navigateur_chrome_seul: true
 base_nav_types_web: [x-scheme-handler/http, x-scheme-handler/https, text/html, application/xhtml+xml]
 # Lecteur PDF par défaut : PdfCraft (ArtCraft) s'il est installé, sinon Papers, Evince ou Atril.
 base_pdf_par_defaut: true
-# LibreOffice par défaut pour les formats Office et OpenDocument (s'il est installé).
+# ArtCraft par défaut (demande de Joska du 22/12/2026) : chaque format qu'une application ArtCraft installée déclare
+# dans son .desktop s'ouvre avec elle (WordCraft : docx, odt, rtf... ; GridCraft : xlsx, ods, csv ; DeckCraft : pptx ;
+# PdfCraft : pdf ; PhotoCraft : images...). Un format déclaré par plusieurs va à la première de base_artcraft_ordre.
+# Les pages web restent à Chrome. LibreOffice reste installé, ouvre le reste et apparaît toujours dans « Ouvrir avec ».
+# false : retour aux défauts d'avant (LibreOffice pour la bureautique, PdfCraft pour les PDF), favoris avec Writer.
+base_artcraft_par_defaut: true
+# Tableurs Excel (xlsx, xlsm, xlsb) : false = LibreOffice Calc par défaut, pas GridCraft (qui abandonne à
+# l'enregistrement les extensions Excel qu'il ne connaît pas). GridCraft reste installé et dans « Ouvrir avec ».
+base_artcraft_tableurs: false
+base_nav_types_tableurs: [application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,
+                          application/vnd.ms-excel.sheet.macroEnabled.12, application/vnd.ms-excel.sheet.binary.macroEnabled.12]
+# Favoris du dock GNOME (bureau-gnome.yml) : ceux-ci, puis ArtCraft (ou Writer), puis Claude.
+base_favoris_web: [google-chrome.desktop, fullclear-odoo.desktop, fullclear-google-drive.desktop, fullclear-gmail.desktop,
+                   fullclear-google-agenda.desktop, fullclear-assistant-ia.desktop, org.gnome.Nautilus.desktop]
+base_favoris_artcraft: [ai.storyteller.wordcraft.desktop, ai.storyteller.gridcraft.desktop, ai.storyteller.deckcraft.desktop,
+                        ai.storyteller.pdfcraft.desktop]
+base_artcraft_ordre: [wordcraft, gridcraft, deckcraft, pdfcraft, photocraft, lightcraft, vectorcraft, figcraft, designcraft,
+                      cadcraft, filmcraft, effectcraft, anicraft, soundcraft, fontcraft, texturecraft, materialcraft,
+                      craft-anything]
+# LibreOffice par défaut pour les formats Office et OpenDocument (s'il est installé) que ArtCraft ne prend pas.
 base_bureautique_par_defaut: true
 base_nav_types_bureautique:
   writer:
@@ -47,6 +69,8 @@ base_nav_types_bureautique:
     - application/rtf
   calc:
     - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+    - application/vnd.ms-excel.sheet.macroEnabled.12
+    - application/vnd.ms-excel.sheet.binary.macroEnabled.12
     - application/vnd.ms-excel
     - application/vnd.oasis.opendocument.spreadsheet
   impress:
@@ -61,6 +85,26 @@ base_chrome_cle_url: >-
   {{ ('file://' ~ base_paquets_locaux ~ '/cles/google-chrome.asc') if base_paquets_locaux | length > 0
      else base_chrome_cle_url_internet }}
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
+
+# Claude Desktop (application officielle d'Anthropic), installé d'office. Dépôt officiel, clé refusée si son empreinte
+# n'est pas celle-ci (relevée le 22 décembre 2026). Hors ligne : clé lue dans le pool (cles/claude-desktop.asc).
+base_claude_bureau: true
+base_claude_depot: "https://downloads.claude.ai/claude-desktop/apt/stable"
+base_claude_cle_url_internet: "https://downloads.claude.ai/claude-desktop/key.asc"
+base_claude_cle_url: >-
+  {{ ('file://' ~ base_paquets_locaux ~ '/cles/claude-desktop.asc') if base_paquets_locaux | length > 0
+     else base_claude_cle_url_internet }}
+base_claude_cle_empreinte: "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
+# Réglages d'entreprise lus par l'application (/etc/claude-desktop/managed-settings.json, root 0644).
+base_claude_reglages_entreprise:
+  isDesktopExtensionSignatureRequired: true
+  isLocalDevMcpEnabled: false
+# Recommandations gardées (sans qemu-system-x86, ovmf ni virtiofsd, lourds) : son, icône, certificats, trousseau
+# (connexion gardée), bac à sable (bubblewrap), socat et ssh (outils de l'application).
+# libglib2.0-bin (gio) en premier : il remplit la dépendance « kde-cli-tools | … | libglib2.0-bin » sans les
+# bibliothèques KDE (pool hors ligne fait à vide).
+base_claude_complements: [libglib2.0-bin, libasound2t64, libayatana-appindicator3-1, ca-certificates, gnome-keyring, bubblewrap, socat,
+                          openssh-client]
 
 # Applications ArtCraft (libres, MIT ou Apache-2.0). Le compte GitHub storytold n'est PAS à Full Clear :
 # chaque application est épinglée ici à une version et au SHA256 de son .deb linux-x86_64, relevé sur le .deb

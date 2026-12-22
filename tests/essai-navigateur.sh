@@ -38,7 +38,7 @@ dans bash -c 'dpkg -i /root/firefox.deb >/dev/null
   printf "[Desktop Entry]\nType=Application\nName=LibreOffice Writer\nExec=libreoffice --writer %%U\nMimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/msword;application/vnd.oasis.opendocument.text;application/rtf;\n" > /usr/share/applications/libreoffice-writer.desktop
   printf "[Desktop Entry]\nType=Application\nName=LibreOffice Calc\nExec=libreoffice --calc %%U\nMimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;\n" > /usr/share/applications/libreoffice-calc.desktop
   printf "[Desktop Entry]\nType=Application\nName=LibreOffice Impress\nExec=libreoffice --impress %%U\nMimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;application/vnd.oasis.opendocument.presentation;\n" > /usr/share/applications/libreoffice-impress.desktop
-  printf "[Desktop Entry]\nType=Application\nName=WordCraft\nExec=wordcraft %%U\nMimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;\n" > /usr/share/applications/ai.storyteller.wordcraft.desktop
+  printf "[Desktop Entry]\nType=Application\nName=WordCraft\nExec=wordcraft %%U\nMimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;text/html;\n" > /usr/share/applications/ai.storyteller.wordcraft.desktop
   for b in libreoffice wordcraft evince pdfcraft; do printf "#!/bin/sh\n" > /usr/bin/$b; chmod 755 /usr/bin/$b; done  # le bureau ignore un .desktop sans programme
   update-desktop-database /usr/share/applications  # ce que fait dpkg après chaque installation
   useradd -m testeur; mkdir -p /etc/fullclear'
@@ -47,6 +47,22 @@ dans dpkg-query -W -f='${Status}' firefox | grep -q "install ok installed" && ok
 printf '[postes]\nposte-nav ansible_connection=community.docker.docker ansible_python_interpreter=/usr/bin/python3\n' > "$travail/inv.ini"
 printf -- '- hosts: postes\n  gather_facts: true\n  tasks:\n    - ansible.builtin.include_role:\n        name: base\n        tasks_from: navigateur.yml\n' > "$travail/jeu.yml"
 jouer() { (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/jeu.yml" -e base_racine="$racine" "$@" 2>&1); }
+
+echo "Firefox en snap (faux snap)"
+dans tee /usr/bin/snap >/dev/null <<'SH'
+#!/bin/bash
+case "$1" in
+  wait) [ ! -e /root/snap-en-cours ] ;;
+  list) [ -e /root/snap-firefox ] ;;
+  remove) [ ! -e /root/snap-en-cours ] || { echo 'error: snap "firefox" has "seed" change in progress' >&2; exit 10; }; rm /root/snap-firefox ;;
+esac
+SH
+dans sh -c 'chmod 755 /usr/bin/snap; touch /root/snap-en-cours /root/snap-firefox'
+jouer > "$travail/s1.txt" && grep -q "sera retiré à la prochaine mise à jour" "$travail/s1.txt" && ok "premier démarrage, snaps encore en préparation : le rôle continue et le dit" || { ko "snaps en préparation"; grep fatal "$travail/s1.txt" | cut -c1-300; }
+dans rm /root/snap-firefox; jouer > "$travail/s2.txt" && grep -q "sera retiré à la prochaine mise à jour" "$travail/s2.txt" && ok "Firefox pas encore visible pendant la préparation : pas pris pour absent" || ko "Firefox pris pour absent"
+dans touch /root/snap-firefox; dans rm /root/snap-en-cours
+jouer > "$travail/s3.txt" && dans test ! -e /root/snap-firefox && ok "passage suivant : Firefox en snap retiré" || ko "retrait du snap"
+dans sh -c 'rm /usr/bin/snap; dpkg -i /root/firefox.deb >/dev/null'   # point de départ remis pour la suite
 verif() {  # BUREAU : gnome ou xfce
   docker cp tests/verifier-poste.sh poste-nav:/root/verifier-poste.sh
   dans bash -c "BUREAU=$1 SANS_SSSD=1 bash /root/verifier-poste.sh" > "$travail/verif.txt" 2>&1 || true
@@ -65,7 +81,7 @@ else ko "blocage apt de firefox"; cat "$travail/policy.txt"; fi
 dans apt-get install -s -qq firefox > "$travail/sim.txt" 2>&1 && ko "apt installerait firefox" || ok "apt-get install firefox refusé"
 [ "$(dans readlink -f /etc/alternatives/x-www-browser)" = /usr/bin/google-chrome-stable ] && ok "x-www-browser → Chrome" || ko "x-www-browser"
 dans grep -q "^application/pdf=org.gnome.Evince.desktop$" /etc/xdg/mimeapps.list && ok "PDF : Evince sans PdfCraft (repli du bureau)" || ko "PDF repli"
-dans sh -c 'printf "base_navigateur_chrome_seul: true\nbase_bureautique_par_defaut: true\n" > /etc/fullclear/poste.yml'
+dans sh -c 'printf "base_navigateur_chrome_seul: true\nbase_bureautique_par_defaut: true\nbase_artcraft_par_defaut: true\n" > /etc/fullclear/poste.yml'
 verif gnome
 dans bash -c 'printf "[Desktop Entry]\nType=Application\nName=PdfCraft\nExec=pdfcraft %%U\nMimeType=application/pdf;\n" > /usr/share/applications/ai.storyteller.pdfcraft.desktop; update-desktop-database /usr/share/applications'
 jouer > "$travail/r2.txt"
@@ -78,9 +94,23 @@ jouer > "$travail/r4.txt" && ok "passage" || ko "passage XFCE"
 dans grep -qx "WebBrowser=google-chrome" /etc/xdg/xdg-fullclear/xfce4/helpers.rc && ok "helpers.rc : Chrome" || ko "helpers.rc"
 verif xfce
 
+echo "ArtCraft par défaut (formats déclarés), LibreOffice pour le reste et dans « Ouvrir avec »"
+dans grep -qx "application/vnd.openxmlformats-officedocument.wordprocessingml.document=ai.storyteller.wordcraft.desktop" /etc/xdg/mimeapps.list \
+  && ok "docx : WordCraft (il le déclare)" || ko "docx WordCraft"
+dans grep -qx "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop" /etc/xdg/mimeapps.list \
+  && ok "xlsx : LibreOffice Calc (aucun ArtCraft ne le déclare dans cet essai)" || ko "xlsx LibreOffice"
+dans grep -qx "application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop;" /etc/xdg/mimeapps.list \
+  && ok "LibreOffice Writer gardé dans « Ouvrir avec » pour docx" || ko "Ouvrir avec"
+[ "$(dans grep -c "^text/html=" /etc/xdg/mimeapps.list)" = 1 ] && dans grep -qx "text/html=google-chrome.desktop" /etc/xdg/mimeapps.list \
+  && ok "html reste à Chrome (WordCraft le déclare aussi)" || ko "html"
+jouer -e base_artcraft_par_defaut=false > "$travail/r4b.txt"
+dans grep -qx "application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop" /etc/xdg/mimeapps.list \
+  && ok "base_artcraft_par_defaut coupé : docx revient à LibreOffice Writer" || ko "retour en arrière"
+jouer > /dev/null
+
 echo "Interrupteurs coupés"
-jouer -e base_navigateur_chrome_seul=false -e base_pdf_par_defaut=false -e base_bureautique_par_defaut=false > "$travail/r5.txt" && ok "passage" || ko "passage coupé"
-dans sh -c '! test -e /etc/apt/preferences.d/fullclear-sans-firefox && ! grep -q "=" /etc/xdg/mimeapps.list' && ok "blocage de Firefox et défauts retirés" || ko "retrait"
+jouer -e base_navigateur_chrome_seul=false -e base_pdf_par_defaut=false -e base_bureautique_par_defaut=false -e base_artcraft_par_defaut=false > "$travail/r5.txt" && ok "passage" || ko "passage coupé"
+dans sh -c '! test -e /etc/apt/preferences.d/fullclear-sans-firefox && ! sed -n "/^\[Default Applications\]/,/^\[/p" /etc/xdg/mimeapps.list | grep -q "="' && ok "blocage de Firefox et défauts retirés (LibreOffice reste dans « Ouvrir avec »)" || ko "retrait"
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai navigateur : tous les contrôles sont passés."; else echo "Essai navigateur : $echecs contrôle(s) en échec."; fi
 exit "$echecs"

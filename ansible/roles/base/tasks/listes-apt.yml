@@ -1,0 +1,12 @@
+---
+# Horloge corrigée vers l'arrière (pile du PC usée, heure prise sur le réseau après coup) : la dernière mise à jour des
+# listes de paquets est alors datée dans le futur, et le module apt d'Ansible saute « update_cache » SANS MESSAGE. Un dépôt
+# tout juste ajouté reste inconnu : « No package matching 'tailscale' is available ». On remet ces dates à zéro, ce qui
+# oblige à relire les listes. Rien n'est touché quand les dates sont normales.
+- name: Corriger des listes de paquets datées dans le futur
+  ansible.builtin.command: >-
+    find /var/lib/apt/periodic/update-success-stamp /var/lib/apt/lists -maxdepth 0 -newermt now
+    -print -exec touch -d @0 {} +
+  register: base_listes_futur
+  changed_when: base_listes_futur.stdout | length > 0
+  failed_when: false

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Full Clear : verrouillage à la mise en veille et capot fermé, imposés ; le reste vient des réglages de Xubuntu. -->
+<channel name="xfce4-power-manager" version="1.0">
+  <property name="xfce4-power-manager" type="empty">
+    <property name="lock-screen-suspend-hibernate" type="bool" value="true" locked="*" unlocked="root"/>
+    <!-- Mode présentation : il retardait la veille et le verrouillage en un clic depuis l'icône de batterie. -->
+    <property name="presentation-mode" type="bool" value="false" locked="*" unlocked="root"/>
+    <!-- Capot fermé : 1 = veille (sur batterie, l'écran se verrouille), 3 = verrouiller l'écran (sur secteur). -->
+    <property name="lid-action-on-battery" type="uint" value="1" locked="*" unlocked="root"/>
+    <property name="lid-action-on-ac" type="uint" value="3" locked="*" unlocked="root"/>
+    <property name="logind-handle-lid-switch" type="bool" value="false" locked="*" unlocked="root"/>
+  </property>
+</channel>

@@ -1,6 +1,14 @@
 ---
 # Bureau XFCE (Xubuntu) : fond et raccourcis par réglages système xfconf + script d'ouverture de session,
 # écran de connexion LightDM avec saisie manuelle de l'identifiant (indispensable pour l'annuaire).
+# Allure d'Ubuntu : thème, icônes et police Yaru/Ubuntu ; dock = module Docklike du panneau XFCE (120 Ko).
+- name: Installer le thème, la police et les modules du panneau
+  ansible.builtin.apt:
+    name: [yaru-theme-gtk, yaru-theme-icon, fonts-ubuntu, xfce4-docklike-plugin, xfce4-whiskermenu-plugin]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
 - name: Créer les dossiers XFCE et LightDM
   ansible.builtin.file:
     path: "{{ item }}"
@@ -10,6 +18,9 @@
     mode: "0755"
   loop:
     - /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml
+    - /etc/xdg/xdg-fullclear/xfce4/panel
+    - /etc/xdg/xdg-fullclear/autostart
+    - /etc/xdg/xdg-fullclear/xfce4/whiskermenu
     - /etc/xdg/xfce4/kiosk
     - /etc/X11/Xsession.d
     - /etc/xdg/autostart
@@ -25,6 +36,16 @@
     mode: "{{ item.mode | default('0644') }}"
   loop:
     - { src: xfce/xfce4-desktop.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml }
+    - { src: xfce/xsettings.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml }
+    - { src: xfce/xfce4-screensaver.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml }
+    - { src: xfce/xfce4-power-manager.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml }
+    - { src: xfce/xfwm4.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml }
+    - { src: xfce/panneau/default.xml, dest: /etc/xdg/xdg-fullclear/xfce4/panel/default.xml }
+    - { src: xfce/panneau/docklike.rc, dest: /etc/xdg/xdg-fullclear/xfce4/panel/docklike.rc }
+    - { src: xfce/panneau/whiskermenu.rc, dest: /etc/xdg/xdg-fullclear/xfce4/whiskermenu/defaults.rc }
+    - { src: xfce/panneau/fullclear-applications.desktop, dest: /usr/share/fullclear/fullclear-applications.desktop }
+    - { src: images/logo-barre.png, dest: /usr/share/fullclear/images/logo-barre.png }
+    - { src: xfce/ayatana-indicator-application.desktop, dest: /etc/xdg/xdg-fullclear/autostart/ayatana-indicator-application.desktop }
     - { src: xfce/61fullclear-xdg, dest: /etc/X11/Xsession.d/61fullclear-xdg }
     - { src: xfce/kioskrc, dest: /etc/xdg/xfce4/kiosk/kioskrc }
     - { src: xfce/fullclear-session-xfce, dest: /usr/local/bin/fullclear-session-xfce, mode: "0755" }
@@ -33,6 +54,33 @@
     - { src: lightdm/90-fullclear-greeter.conf, dest: /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf }
   loop_control:
     label: "{{ item.dest }}"
+
+# Fond d'écran : depuis xfdesktop 4.20 (26.04), « monitor0/image-path » n'est plus lu. Chaque écran a sa clé, à son vrai
+# nom (eDP-1, HDMI-1...) ; sans elle, c'est l'image par défaut, codée dans xfdesktop. On la remplace donc par la nôtre
+# (dpkg-divert : une mise à jour du paquet ne la remet pas) : tout écran, même branché plus tard, a le fond Full Clear.
+- name: Mettre le fond Full Clear à la place du fond par défaut de Xubuntu
+  ansible.builtin.shell: |
+    set -eu
+    defaut=/usr/share/xfce4/backdrops/xubuntu-wallpaper.png; notre=/usr/share/fullclear/images/fond-ecran.png
+    [ "$(readlink "$defaut" 2>/dev/null || true)" = "$notre" ] && [ -n "$(dpkg-divert --list "$defaut")" ] && exit 0
+    install -d -m 0755 "$(dirname "$defaut")"
+    [ -n "$(dpkg-divert --list "$defaut")" ] || dpkg-divert --quiet --local --rename --divert "$defaut.ubuntu" --add "$defaut"
+    ln -sfn "$notre" "$defaut"; echo MODIFIE
+  register: base_fond_xfce
+  changed_when: "'MODIFIE' in base_fond_xfce.stdout"
+
+# Icône « Fichiers » d'Ubuntu pour Thunar : même lanceur, copié dans /usr/local (lu avant /usr/share).
+- name: Donner à Thunar l'icône des dossiers d'Ubuntu
+  ansible.builtin.shell: |
+    set -eu
+    [ -f /usr/share/applications/thunar.desktop ] || exit 0
+    neuf="$(sed 's/^Icon=org.xfce.thunar$/Icon=org.gnome.Nautilus/' /usr/share/applications/thunar.desktop)"
+    [ "$(cat /usr/local/share/applications/thunar.desktop 2>/dev/null || true)" = "$neuf" ] && exit 0
+    install -d -m 0755 /usr/local/share/applications
+    printf '%s\n' "$neuf" > /usr/local/share/applications/thunar.desktop
+    chmod 0644 /usr/local/share/applications/thunar.desktop; echo MODIFIE
+  register: base_thunar_icone
+  changed_when: "'MODIFIE' in base_thunar_icone.stdout"
 
 # /etc/lightdm/lightdm.conf est lu APRÈS lightdm.conf.d : sur Xubuntu 26.04, il contient greeter-hide-users=false
 # et greeter-show-manual-login=false, qui l'emporteraient sur 50-fullclear.conf. On écrit donc aussi nos valeurs

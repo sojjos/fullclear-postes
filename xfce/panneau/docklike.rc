@@ -1,0 +1,5 @@
+[user]
+pinned=/usr/share/applications/google-chrome.desktop;/usr/share/applications/fullclear-odoo.desktop;/usr/share/applications/fullclear-google-drive.desktop;/usr/share/applications/fullclear-gmail.desktop;/usr/share/applications/fullclear-google-agenda.desktop;/usr/share/applications/com.anthropic.Claude.desktop;/usr/share/applications/fullclear-assistant-ia.desktop;/usr/share/applications/ai.storyteller.wordcraft.desktop;/usr/share/applications/ai.storyteller.gridcraft.desktop;/usr/share/applications/ai.storyteller.deckcraft.desktop;/usr/share/applications/ai.storyteller.pdfcraft.desktop;/usr/local/share/applications/thunar.desktop;
+indicatorStyle=1
+indicatorColorFromTheme=false
+indicatorColor=rgb(224,27,36)

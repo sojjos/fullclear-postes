@@ -14,6 +14,8 @@ Unattended-Upgrade::Allowed-Origins {
 // Le dépôt Tailscale n'a pas de champ Suite : on le désigne par son origine et la série du poste.
 Unattended-Upgrade::Origins-Pattern {
 	"origin=Tailscale,codename=${distro_codename}";
+	// Claude Desktop (dépôt officiel d'Anthropic), seulement s'il est installé (base_claude_bureau).
+	"origin=Anthropic,archive=stable,site=downloads.claude.ai";
 };
 
 Unattended-Upgrade::Package-Blacklist {

@@ -22,6 +22,12 @@ dans() { docker exec -i poste-hl "$@"; }
 IMAGE_BASE="${IMAGE_UBUNTU:-public.ecr.aws/ubuntu/ubuntu:26.04}"
 image="fullclear/poste-essai"
 docker build -q -t "$image" --build-arg IMAGE="$IMAGE_BASE" -f tests/Dockerfile.poste-essai tests >/dev/null
+# BUREAU_ESSAI=xfce : poste avec les vrais paquets de Xubuntu ; sans lui, aucun bureau n'est là et le rôle prend GNOME.
+image_poste="$image"
+if [ "${BUREAU_ESSAI:-}" = xfce ]; then
+  image_poste=essai/xubuntu-bureau
+  docker build -q -t "$image_poste" --build-arg IMAGE="$IMAGE_BASE" --build-arg PAQUETS="$(tr '\n' ' ' < tests/paquets-xubuntu.txt)" -f tests/Dockerfile.poste-essai tests >/dev/null
+fi
 PHRASE="fullclear-installation-temporaire"
 SECOURS="essai-cle-secours-hors-ligne-0123456789"
 ADMIN_MDP="Essai-Admin-Hors-Ligne-1"
@@ -68,12 +74,13 @@ echo "2. Pool local et préparation du système installé, sans réseau"
 docker network inspect essai-postes >/dev/null 2>&1 || docker network create essai-postes >/dev/null
 docker rm -f poste-hl tang-hl >/dev/null 2>&1 || true
 for c in tang-hl poste-hl; do
+  i="$image"; [ "$c" != poste-hl ] || i="$image_poste"
   docker run -d --name "$c" --network essai-postes --privileged --cgroupns=host \
-    -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" --tmpfs /run --tmpfs /run/lock "$image" >/dev/null
+    -v "${CGROUP_HOTE:-/sys/fs/cgroup}:/sys/fs/cgroup:rw" --tmpfs /run --tmpfs /run/lock "$i" >/dev/null
 done
 sleep 4
 for c in tang-hl poste-hl; do
-  if [ -n "${CA_PROXY:-}" ]; then docker cp "$CA_PROXY" "$c":/usr/local/share/ca-certificates/proxy-essai.crt; fi
+  if [ -n "${CA_PROXY:-}" ]; then docker exec "$c" mkdir -p /usr/local/share/ca-certificates; docker cp "$CA_PROXY" "$c":/usr/local/share/ca-certificates/proxy-essai.crt; fi
   docker exec "$c" bash -c 'update-ca-certificates >/dev/null 2>&1; apt-get update -qq >/dev/null 2>&1'
 done
 # Pool : fabriqué comme par preparer-iso.sh (conteneur ubuntu:26.04, réseau ouvert).
@@ -150,6 +157,8 @@ dans bash -c "for g in adm cdrom dip lpadmin plugdev sudo users; do getent group
 groupes_avant="$(dans id -nG install | tr ' ' '\n' | sort | tr '\n' ' ')"
 dans test -s /var/lib/fullclear/paquets/Packages && ok "pool gardé sur le poste pour le premier démarrage" || ko "pool sur le poste"
 debut=$(date +%s)
+# Horloge du PC corrigée vers l'arrière avant le premier démarrage : listes de paquets datées dans le futur.
+dans sh -c 'mkdir -p /var/lib/apt/periodic; touch -d "+3 hours" /var/lib/apt/periodic/update-success-stamp /var/lib/apt/lists'
 dans script -qec "bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/pd.txt" 2>&1 || true
 duree=$(( $(date +%s) - debut ))
 grep -q "Logiciels installés." "$travail/pd.txt" && ok "logiciels installés depuis la clé, SANS RÉSEAU, en $duree s" || { ko "installation locale ($duree s)"; tail -8 "$travail/pd.txt"; dans grep -E "fatal|ARRÊT" /var/log/fullclear-installation.log | head -5; }
@@ -166,6 +175,10 @@ dans grep -q '^locale' /var/lib/fullclear/finalisation/installation.ok && ok "é
 dans test ! -e /var/lib/fullclear/paquets && ok "pool effacé du poste après l'installation" || ko "pool effacé"
 dans grep -rqs "file:" /etc/apt/sources.list /etc/apt/sources.list.d && ko "source apt locale laissée" || ok "sources apt du poste inchangées (aucune source locale « trusted »)"
 grep -q "Installation reportée" "$travail/pd.txt" && ok "puis premier démarrage (Tang, annuaire) reporté seul (écran de connexion ensuite)" || { ko "report du premier démarrage"; tail -5 "$travail/pd.txt"; }
+if [ "${BUREAU_ESSAI:-}" = xfce ]; then
+  dans sh -c 'dpkg -s xfce4-docklike-plugin yaru-theme-gtk yaru-theme-icon fonts-ubuntu >/dev/null 2>&1 && test -s /etc/xdg/xdg-fullclear/xfce4/panel/default.xml && test ! -e /etc/dconf/db/local.d/00-fullclear && [ "$(readlink -f /usr/share/xfce4/backdrops/xubuntu-wallpaper.png)" = /usr/share/fullclear/images/fond-ecran.png ]' \
+    && ok "bureau XFCE Full Clear posé sans réseau (dock, thème, police, fond)" || ko "bureau XFCE hors ligne"
+fi
 dans test -e /etc/fullclear/premier-demarrage && ok "premier démarrage gardé pour plus tard (câble)" || ko "drapeau du premier démarrage"
 dans getent passwd fcadmin >/dev/null && ko "fcadmin créé" || ok "aucun compte fcadmin créé (compte install)"
 groupes_apres="$(dans id -nG install | tr ' ' '\n' | sort | tr '\n' ' ')"

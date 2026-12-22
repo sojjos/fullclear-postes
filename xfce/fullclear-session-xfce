@@ -1,16 +1,12 @@
 #!/bin/sh
 # Full Clear (XFCE) : lancé à chaque ouverture de session (/etc/xdg/autostart/fullclear-session-xfce.desktop).
+# Thème, icônes, police, barre et dock : valeurs par défaut du système (xsettings.xml, xfwm4.xml, panneau/), rien ici.
 # 1. Remet le fond d'écran Full Clear : efface les réglages personnels du fond (retour aux valeurs système).
-# 2. Thème sombre (Greybird-dark) à la première session seulement : l'employé peut ensuite en changer.
-# 3. Pose les raccourcis web (Odoo, Google, Assistant IA) sur le bureau de l'utilisateur, et les marque comme sûrs.
+# 2. Pose les raccourcis web (Odoo, Google, Assistant IA) sur le bureau de l'utilisateur, et les marque comme sûrs.
 xfconf-query -c xfce4-desktop -p /backdrop -r -R 2>/dev/null || true
 
-marque="${XDG_CONFIG_HOME:-$HOME/.config}/fullclear/theme-sombre-pose"
-if [ ! -e "$marque" ] && [ -d /usr/share/themes/Greybird-dark ]; then
-  xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s Greybird-dark 2>/dev/null || true
-  xfconf-query -c xfwm4 -p /general/theme -n -t string -s Greybird-dark 2>/dev/null || true
-  mkdir -p "$(dirname "$marque")" && : > "$marque"
-fi
+# Verrouillage de l'écran : l'économiseur est relancé s'il n'est pas là (lancement automatique coupé par l'employé).
+( sleep 15; pgrep -u "$(id -u)" -x xfce4-screensav >/dev/null || exec xfce4-screensaver ) >/dev/null 2>&1 &
 
 bureau="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$bureau" ] && [ "$bureau" != "$HOME" ] || bureau="$HOME/Bureau"

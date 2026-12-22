@@ -33,15 +33,25 @@
         path: /usr/bin/snap
       register: base_nav_snap
 
+    # Au premier démarrage, snapd installe encore les snaps de l'ISO : Firefox paraît absent, puis son retrait est refusé
+    # (« seed change in progress »). On attend 3 minutes au plus ; ensuite, le rôle continue et le passage suivant le retire.
     - name: Retirer Firefox en snap
       ansible.builtin.shell: |
         set -o pipefail
-        if snap list firefox >/dev/null 2>&1; then snap remove --purge firefox >/dev/null && echo RETIRE; else echo ABSENT; fi
+        pret=oui; timeout 180 snap wait system seed.loaded >/dev/null 2>&1 || pret=non
+        if snap list firefox >/dev/null 2>&1; then
+          if snap remove --purge firefox >/dev/null; then echo RETIRE; elif [ "$pret" = non ]; then echo PLUS_TARD; else exit 1; fi
+        elif [ "$pret" = non ]; then echo PLUS_TARD; else echo ABSENT; fi
       args:
         executable: /bin/bash
       register: base_nav_snap_firefox
       changed_when: "'RETIRE' in base_nav_snap_firefox.stdout"
       when: base_nav_snap.stat.exists
+
+    - name: Dire que Firefox en snap sera retiré au passage suivant
+      ansible.builtin.debug:
+        msg: "Snaps d'Ubuntu encore en préparation : Firefox sera retiré à la prochaine mise à jour signée."
+      when: "'PLUS_TARD' in base_nav_snap_firefox.stdout | default('')"
 
     - name: Retirer Firefox en paquet (y compris le paquet de transition vers le snap)
       ansible.builtin.apt:
@@ -116,6 +126,36 @@
   changed_when: false
   when: base_pdf_par_defaut | bool
 
+- name: Lire les formats déclarés par les applications ArtCraft installées
+  ansible.builtin.script:
+    cmd: "{{ base_racine }}/logiciels/types-artcraft.py {{ {'ordre': base_artcraft_ordre, 'exclus': base_nav_exclus} | to_json | quote }}"
+    executable: python3
+  vars:
+    base_nav_exclus: "{{ base_nav_types_web + ([] if base_artcraft_tableurs | bool else base_nav_types_tableurs) }}"
+  register: base_nav_artcraft
+  changed_when: false
+  when: base_artcraft_par_defaut | bool
+
+- name: Calculer les applications par défaut
+  ansible.builtin.set_fact:
+    base_nav_defauts: >-
+      {%- set d = {} -%}
+      {%- if base_nav_chrome_seul | bool -%}
+      {%- for t in base_nav_types_web -%}{%- set _ = d.update({t: 'google-chrome.desktop'}) -%}{%- endfor -%}{%- endif -%}
+      {%- if base_bureautique_par_defaut | bool -%}
+      {%- for r in base_nav_libreoffice.results if r.stat.exists -%}{%- for t in base_nav_types_bureautique[r.item] -%}
+      {%- set _ = d.update({t: 'libreoffice-' ~ r.item ~ '.desktop'}) -%}{%- endfor -%}{%- endfor -%}
+      {%- endif -%}
+      {%- if (base_pdf_par_defaut | bool) and (base_nav_pdf.stdout | default('AUCUN')) != 'AUCUN' -%}
+      {%- set _ = d.update({'application/pdf': base_nav_pdf.stdout}) -%}{%- endif -%}
+      {%- if base_artcraft_par_defaut | bool -%}{%- set _ = d.update(base_nav_artcraft.stdout | from_json) -%}{%- endif -%}
+      {{ d | to_json }}
+    base_nav_ajouts: >-
+      {%- set a = {} -%}
+      {%- for r in base_nav_libreoffice.results if r.stat.exists -%}{%- for t in base_nav_types_bureautique[r.item] -%}
+      {%- set _ = a.update({t: 'libreoffice-' ~ r.item ~ '.desktop'}) -%}{%- endfor -%}{%- endfor -%}
+      {{ a | to_json }}
+
 - name: Écrire les applications par défaut (navigateur et PDF)
   ansible.builtin.copy:
     dest: "{{ item }}"
@@ -123,21 +163,15 @@
       # Écrit par Ansible (rôle base, navigateur.yml) : applications par défaut des postes Full Clear.
       # Un employé peut choisir autrement pour lui-même (~/.config/mimeapps.list).
       [Default Applications]
-      {% if base_nav_chrome_seul | bool %}
-      {% for t in base_nav_types_web %}
-      {{ t }}=google-chrome.desktop
+      {% for t, app in base_nav_defauts | from_json | dictsort %}
+      {{ t }}={{ app }}
       {% endfor %}
-      {% endif %}
-      {% if base_bureautique_par_defaut | bool %}
-      {% for r in base_nav_libreoffice.results if r.stat.exists %}
-      {% for t in base_nav_types_bureautique[r.item] %}
-      {{ t }}=libreoffice-{{ r.item }}.desktop
+
+      # LibreOffice toujours proposé dans « Ouvrir avec » pour les formats bureautiques.
+      [Added Associations]
+      {% for t, app in base_nav_ajouts | from_json | dictsort %}
+      {{ t }}={{ app }};
       {% endfor %}
-      {% endfor %}
-      {% endif %}
-      {% if (base_pdf_par_defaut | bool) and (base_nav_pdf.stdout | default('AUCUN')) != 'AUCUN' %}
-      application/pdf={{ base_nav_pdf.stdout }}
-      {% endif %}
     owner: root
     group: root
     mode: "0644"
@@ -147,4 +181,6 @@
   ansible.builtin.debug:
     msg: >-
       Navigateur : {{ 'Chrome seul' if base_nav_chrome_seul | bool else 'libre' }} ;
-      PDF : {{ (base_nav_pdf.stdout | default('non imposé')) if base_pdf_par_defaut | bool else 'non imposé' }}
+      PDF : {{ (base_nav_defauts | from_json)['application/pdf'] | default('non imposé') }} ;
+      docx : {{ (base_nav_defauts | from_json)['application/vnd.openxmlformats-officedocument.wordprocessingml.document'] | default('non imposé') }} ;
+      {{ base_nav_defauts | from_json | length }} formats imposés

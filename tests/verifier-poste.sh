@@ -78,6 +78,12 @@ if [ "$BUREAU" = gnome ]; then
   test_ "délai d'inactivité 600 s" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.session idle-delay)" = "uint32 600" ]'
   test_ "raccourci Ctrl+Alt+T vidé (lu dans dconf)" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/settings-daemon/plugins/media-keys/terminal)\" = \"['']\" ]"
   test_ "favoris : Odoo, Google Drive et Assistant IA (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q "fullclear-odoo.desktop.*fullclear-google-drive.desktop.*fullclear-assistant-ia.desktop"'
+  if grep -qx "base_artcraft_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null; then
+    test_ "favoris : WordCraft, GridCraft, DeckCraft et PdfCraft à la place de Writer" sh -c 'f="$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps)"; echo "$f" | grep -q "ai.storyteller.wordcraft.desktop.*gridcraft.*deckcraft.*pdfcraft" && ! echo "$f" | grep -q libreoffice-writer'
+  fi
+  if grep -qx "base_claude_bureau: true" /etc/fullclear/poste.yml 2>/dev/null; then
+    test_ "favoris : Claude" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q "com.anthropic.Claude.desktop"'
+  fi
   test_ "verrous enregistrés (shell, media-keys)" sh -c 'dconf list-locks /org/gnome/ 2>/dev/null | grep -q favorite-apps || grep -q favorite-apps /etc/dconf/db/local.d/locks/00-fullclear'
   test_ "logo de l'écran de connexion" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/gdm dconf read /org/gnome/login-screen/logo)\" = \"'/usr/share/fullclear/images/logo-connexion.png'\" ]"
 else
@@ -175,8 +181,23 @@ if [ "$BUREAU" = gnome ]; then
 else
   test_ "XFCE : le fond configuré existe" sh -c 'test -s "$(sed -n "s/.*name=\"image-path\" type=\"string\" value=\"\([^\"]*\)\".*/\1/p" /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml | head -1)"'
   test_ "XFCE : fond = fond Full Clear" grep -q 'name="image-path" type="string" value="/usr/share/fullclear/images/fond-ecran.png"' /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
-  test_ "LightDM : fond du greeter = fond Full Clear, thème sombre" sh -c 'grep -qx "background=/usr/share/fullclear/images/fond-ecran.png" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf && grep -qx "theme-name=Greybird-dark" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf'
-  test_ "XFCE : thème sombre posé à la première session" grep -q "Greybird-dark" /usr/local/bin/fullclear-session-xfce
+  test_ "LightDM : fond du greeter = fond Full Clear, thème sombre" sh -c 'grep -qx "background=/usr/share/fullclear/images/fond-ecran.png" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf && grep -qx "theme-name=Yaru-blue-dark" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf'
+  # XFCE 4.20 affiche l'image par défaut de Xubuntu sur tout écran sans réglage à son nom : c'est elle qui compte.
+  test_ "XFCE : image par défaut de Xubuntu remplacée par le fond Full Clear" sh -c '[ "$(readlink -f /usr/share/xfce4/backdrops/xubuntu-wallpaper.png)" = /usr/share/fullclear/images/fond-ecran.png ] && dpkg-divert --list /usr/share/xfce4/backdrops/xubuntu-wallpaper.png | grep -q .'
+  # L'employé essaie de couper chaque réglage du verrouillage ; la valeur imposée doit rester.
+  en_testeur env XDG_CONFIG_DIRS="$xdg" dbus-run-session -- sh -c '
+    v() { xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4" 2>/dev/null; echo "$2 $(xfconf-query -c "$1" -p "$2")"; }
+    for p in /lock/enabled /lock/sleep-activation /lock/saver-activation/enabled /saver/enabled /saver/idle-activation/enabled; do v xfce4-screensaver $p bool false; done
+    v xfce4-screensaver /saver/idle-activation/delay int 120; v xfce4-screensaver /lock/saver-activation/delay int 60
+    v xfce4-power-manager /xfce4-power-manager/lock-screen-suspend-hibernate bool false
+    v xfce4-power-manager /xfce4-power-manager/presentation-mode bool true
+    v xfce4-power-manager /xfce4-power-manager/lid-action-on-battery uint 4; v xfce4-power-manager /xfce4-power-manager/lid-action-on-ac uint 4' > /tmp/verrou.txt 2>/dev/null
+  test_ "XFCE : verrouillage de l'écran imposé (10 min, veille), l'employé ne peut pas le couper" sh -c '[ "$(grep -c " true$" /tmp/verrou.txt)" = 6 ] && grep -qx "/saver/idle-activation/delay 10" /tmp/verrou.txt && grep -qx "/lock/saver-activation/delay 0" /tmp/verrou.txt'
+  test_ "XFCE : pas de mode présentation, capot fermé = veille (batterie) ou écran verrouillé (secteur), imposés" sh -c 'p=/xfce4-power-manager; grep -qx "$p/presentation-mode false" /tmp/verrou.txt && grep -qx "$p/lid-action-on-battery 1" /tmp/verrou.txt && grep -qx "$p/lid-action-on-ac 3" /tmp/verrou.txt'
+  test_ "XFCE : thème, icônes et police d'Ubuntu, installés" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml; grep -q "ThemeName.*Yaru-blue-dark" $f && grep -q "IconThemeName.*Yaru-blue-dark" $f && test -d /usr/share/themes/Yaru-blue-dark/gtk-3.0 && test -d /usr/share/icons/Yaru-blue-dark && test -d /usr/share/themes/Yaru-dark/xfwm4 && test -n "$(find /usr/share/fonts -name "Ubuntu*.ttf" -print -quit)"'
+  test_ "XFCE : barre du haut et dock à gauche par défaut, module du dock installé" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/panel/default.xml; python3 -I -c "import sys, xml.etree.ElementTree as e; e.parse(sys.argv[1])" $f && grep -q "\"docklike\"" $f && ls /usr/lib/*/xfce4/panel/plugins/libdocklike.so'
+  manquants="$(sed -n 's/^pinned=//p' /etc/xdg/xdg-fullclear/xfce4/panel/docklike.rc | tr ';' '\n' | while read -r f; do [ -z "$f" ] || [ -f "$f" ] || printf '%s ' "$(basename "$f" .desktop)"; done)"
+  [ -z "$manquants" ] && ok "XFCE : tous les favoris du dock sont installés" || echo "  INFO  favoris du dock pas encore installés : $manquants"
   test_ "LightDM : le fond du greeter existe" sh -c 'test -s "$(sed -n "s/^background=//p" /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf)"'
 fi
 
@@ -226,20 +247,48 @@ if grep -qx "base_navigateur_chrome_seul: true" /etc/fullclear/poste.yml 2>/dev/
   done
   if [ -d /etc/xdg/xdg-fullclear ]; then test_ "XFCE : Chrome dans les applications préférées" grep -qx "WebBrowser=google-chrome" /etc/xdg/xdg-fullclear/xfce4/helpers.rc; fi
 else echo "  INFO  Chrome seul non demandé ou Chrome absent (base_navigateur_chrome_seul, base_chrome)"; fi
-if grep -qx "base_bureautique_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && [ -f /usr/share/applications/libreoffice-writer.desktop ]; then
-  for c in "application/vnd.openxmlformats-officedocument.wordprocessingml.document writer" "application/vnd.oasis.opendocument.text writer" \
-           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet calc" "application/vnd.oasis.opendocument.spreadsheet calc" \
-           "application/vnd.openxmlformats-officedocument.presentationml.presentation impress" "application/vnd.oasis.opendocument.presentation impress"; do
-    read -r type_lo appli_lo <<< "$c"
-    [ -f "/usr/share/applications/libreoffice-$appli_lo.desktop" ] || continue
-    test_ "LibreOffice ($appli_lo) par défaut pour ${type_lo##*/} ($(defaut "$type_lo"))" test "$(defaut "$type_lo")" = "libreoffice-$appli_lo.desktop"
+# Bureautique : l'application ArtCraft qui déclare VRAIMENT le format dans son .desktop (base_artcraft_par_defaut),
+# sinon LibreOffice (base_bureautique_par_defaut) ; LibreOffice toujours proposé dans « Ouvrir avec ».
+artcraft_pour() {  # premier ArtCraft installé, dans l'ordre du rôle, qui déclare le type $1
+  case "$1" in *spreadsheetml.sheet|*sheet.macroEnabled.12|*sheet.binary.macroEnabled.12)
+    grep -qx "base_artcraft_tableurs: true" /etc/fullclear/poste.yml 2>/dev/null || return 0 ;; esac
+  for a in wordcraft gridcraft deckcraft pdfcraft photocraft lightcraft vectorcraft figcraft designcraft cadcraft; do
+    f="/usr/share/applications/ai.storyteller.$a.desktop"
+    [ -f "$f" ] && grep -m1 '^MimeType=' "$f" | tr ';=' '\n\n' | grep -qxF "$1" && { echo "ai.storyteller.$a.desktop"; return; }
   done
-else echo "  INFO  LibreOffice par défaut non demandé ou LibreOffice absent (base_bureautique_par_defaut)"; fi
+}
+artcraft_defaut=0; grep -qx "base_artcraft_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && artcraft_defaut=1
+lo_defaut=0; grep -qx "base_bureautique_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && lo_defaut=1
+for c in "application/vnd.openxmlformats-officedocument.wordprocessingml.document writer" "application/vnd.oasis.opendocument.text writer" \
+         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet calc" "application/vnd.oasis.opendocument.spreadsheet calc" \
+         "application/vnd.openxmlformats-officedocument.presentationml.presentation impress" "application/vnd.oasis.opendocument.presentation impress"; do
+  read -r type_lo appli_lo <<< "$c"
+  attendu=""
+  [ "$artcraft_defaut" = 1 ] && attendu="$(artcraft_pour "$type_lo")"
+  [ -z "$attendu" ] && [ "$lo_defaut" = 1 ] && [ -f "/usr/share/applications/libreoffice-$appli_lo.desktop" ] && attendu="libreoffice-$appli_lo.desktop"
+  if [ -z "$attendu" ]; then echo "  INFO  ${type_lo##*/} : aucun défaut imposé"; continue; fi
+  test_ "${type_lo##*/} s'ouvre avec ${attendu%.desktop} ($(defaut "$type_lo"))" test "$(defaut "$type_lo")" = "$attendu"
+  if [ -f "/usr/share/applications/libreoffice-$appli_lo.desktop" ]; then
+    test_ "LibreOffice ($appli_lo) proposé dans « Ouvrir avec » pour ${type_lo##*/}" grep -qxF "$type_lo=libreoffice-$appli_lo.desktop;" "${dirs_xdg%%:*}/mimeapps.list"
+  fi
+done
 if [ -f /usr/share/applications/ai.storyteller.pdfcraft.desktop ]; then pdf_attendu=ai.storyteller.pdfcraft.desktop
 else pdf_attendu="$(for d in org.gnome.Papers.desktop org.gnome.Evince.desktop atril.desktop; do [ -f /usr/share/applications/$d ] && { echo $d; break; }; done)"; fi
 if [ -n "$pdf_attendu" ]; then
   test_ "lecteur PDF par défaut : $pdf_attendu ($(defaut application/pdf))" test "$(defaut application/pdf)" = "$pdf_attendu"
 else echo "  INFO  aucun lecteur PDF installé"; fi
+
+echo "Claude Desktop"
+if grep -qx "base_claude_bureau: true" /etc/fullclear/poste.yml 2>/dev/null; then
+  test_ "claude-desktop installé" sh -c 'dpkg-query -W -f="\${Status}" claude-desktop | grep -q "install ok installed"'
+  test_ "clé du dépôt Claude à l'empreinte épinglée" sh -c 'gpg --show-keys --with-colons /usr/share/keyrings/fullclear-claude-desktop.gpg 2>/dev/null | grep -q "^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:"'
+  test_ "dépôt Claude limité au seul paquet claude-desktop (épinglage -1 pour le reste)" sh -c 'grep -A2 "^Package: \*" /etc/apt/preferences.d/fullclear-claude-desktop | grep -q "Pin-Priority: -1"'
+  test_ "un seul dépôt Claude déclaré" sh -c '[ "$(grep -rl downloads.claude.ai /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | wc -l)" = 1 ]'
+  test_ "ni qemu-system-x86, ni ovmf, ni virtiofsd" sh -c '! dpkg -s qemu-system-x86 >/dev/null 2>&1 && ! dpkg -s ovmf >/dev/null 2>&1 && ! dpkg -s virtiofsd >/dev/null 2>&1'
+  test_ "trousseau et bac à sable (gnome-keyring, bubblewrap)" sh -c 'dpkg -s gnome-keyring >/dev/null 2>&1 && dpkg -s bubblewrap >/dev/null 2>&1'
+  test_ "réglages d'entreprise de Claude (root 0644, extensions signées, pas de MCP local de développement)" sh -c '[ "$(stat -c %U:%G:%a /etc/claude-desktop/managed-settings.json)" = root:root:644 ] && [ "$(stat -c %U:%a /etc/claude-desktop)" = root:755 ] && python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not (d.get(\"isDesktopExtensionSignatureRequired\") is True and d.get(\"isLocalDevMcpEnabled\") is False))" /etc/claude-desktop/managed-settings.json'
+  test_ "pas de lancement automatique de Claude" sh -c '! ls /etc/xdg/autostart/ 2>/dev/null | grep -qi claude'
+else echo "  INFO  Claude Desktop non demandé sur ce poste (base_claude_bureau)"; fi
 
 echo "Nom du PC"
 if [ -s /etc/fullclear/nom-poste ]; then
@@ -295,12 +344,23 @@ if [ -e /etc/xdg/autostart/fullclear-nextcloud.desktop ]; then
   test_ "trousseau de session (jeton jamais en clair)" sh -c 'dpkg -s gnome-keyring libpam-gnome-keyring'
 else echo "  INFO  dossiers partagés non activés (base_nextcloud et base_vpn_actif)"; fi
 
+zram_max="$(sed -n 's/^host-memory-limit = //p' /etc/systemd/zram-generator.conf 2>/dev/null)"
+memoire="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)"
+if [ -n "$zram_max" ] && [ "$memoire" -le "$zram_max" ]; then
+  test_ "petit PC ($memoire Mo) : zram installé" test -x /usr/lib/systemd/system-generators/zram-generator
+  if grep -q "^/dev/zram0 " /proc/swaps; then ok "zram en service"; else echo "  INFO  zram pas encore en service (après le prochain démarrage)"; fi
+fi
+
 echo "VPN"
 vpn_voulu() { grep -qhsx "base_vpn_actif: true" /etc/fullclear/options.yml /etc/fullclear/poste.yml; }
 if vpn_voulu && ! command -v tailscale >/dev/null && ! grep -qsx "resultat=ok" /var/lib/fullclear/dernier-passage; then
   echo "  INFO  VPN demandé : installé par la première mise à jour signée réussie (poste installé sans réseau)"
 elif vpn_voulu; then
   test_ "tailscale installé depuis le dépôt signé (clé épinglée)" sh -c 'command -v tailscale && [ -s /usr/share/keyrings/tailscale-archive-keyring.gpg ] && grep -q "Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg" /etc/apt/sources.list.d/tailscale.sources'
+  # Avant 1.96, Tailscale perd les adresses directes d'un serveur réinscrit (constaté sur notre serveur de fichiers).
+  v="$(tailscale version 2>/dev/null | head -1)"
+  if [ "$(printf '%s\n1.96\n' "${v:-0}" | sort -V | head -1)" = 1.96 ]; then ok "tailscale $v (1.96 ou plus récent)"
+  else ko "tailscale ${v:-illisible} trop ancien (avant 1.96) : sudo apt-get update && sudo apt-get install --only-upgrade tailscale"; fi
   test_ "tailscaled activé et relancé toujours (Restart=always)" sh -c 'systemctl is-enabled tailscaled && [ "$(systemctl show -p Restart --value tailscaled)" = always ]'
   for f in /usr/local/sbin/fullclear-vpn /etc/systemd/system/fullclear-vpn-inscription.service /etc/systemd/system/fullclear-vpn-controle.service /etc/systemd/system/fullclear-vpn-controle.timer /etc/fullclear/vpn.conf; do
     test_ "$f à root, non modifiable par un employé" sh -c '[ "$(stat -c %U:%G "$1")" = root:root ] && [ $(( 0$(stat -c %a "$1") & 022 )) -eq 0 ]' _ "$f"

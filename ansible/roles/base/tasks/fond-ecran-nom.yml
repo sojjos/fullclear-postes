@@ -30,15 +30,18 @@
     police="$(fc-match -f '%{file}' 'Montserrat:style=Regular' 2>/dev/null || true)"
     case "$police" in *[Mm]ontserrat*) ;; *) police="$(fc-match -f '%{file}' 'DejaVu Sans' 2>/dev/null || true)" ;; esac
     [ -s "$police" ] || { echo "ERREUR aucune police"; exit 3; }
-    empreinte="v1 $FC_NOM $FC_FORMAT $(sha256sum "$src" | cut -d' ' -f1) $(basename "$police") $(sha256sum "$police" | cut -d' ' -f1)"
+    empreinte="v2 $FC_NOM $FC_FORMAT $(sha256sum "$src" | cut -d' ' -f1) $(basename "$police") $(sha256sum "$police" | cut -d' ' -f1)"
     if [ -s "$dossier/fond-ecran.png" ] && [ "$(cat "$dossier/fond-ecran.empreinte" 2>/dev/null)" = "$empreinte" ]; then
       echo "INCHANGE"; exit 0
     fi
     im="$(command -v magick || command -v convert)"
     h="$(identify -format '%h' "$src")"
-    taille=$(( h * 125 / 10000 )); marge_x=$(( h * 35 / 1000 )); marge_y=$(( h * 30 / 1000 ))
+    # Un écran d un autre format rogne l image (16:9 sur un écran 3:2 : 14 % de la hauteur perdus à droite ; 3:2 sur un
+    # écran 16:9 : 8 % perdus en bas). Le nom reste dans la partie visible de 3:2 à 16:9. En millièmes de la hauteur.
+    case "$FC_FORMAT" in 16x9) mx=175; my=35 ;; 16x10) mx=90; my=85 ;; *) mx=35; my=110 ;; esac
+    taille=$(( h * 17 / 1000 )); marge_x=$(( h * mx / 1000 )); marge_y=$(( h * my / 1000 ))
     tmp="$(mktemp --suffix=.png)"
-    "$im" "$src" -font "$police" -pointsize "$taille" -kerning 1 -fill '#8B93A5' -gravity SouthEast \
+    "$im" "$src" -font "$police" -pointsize "$taille" -kerning 1 -fill '#C3C9D6' -gravity SouthEast \
       -annotate "+$marge_x+$marge_y" "$FC_NOM" -strip -define png:exclude-chunks=date,time "$tmp"
     install -m 0644 -o root -g root "$tmp" "$dossier/fond-ecran.png"; rm -f "$tmp"
     printf '%s\n' "$empreinte" > "$dossier/fond-ecran.empreinte"; chmod 0644 "$dossier/fond-ecran.empreinte"

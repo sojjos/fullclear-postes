@@ -1,0 +1,6 @@
+[Desktop Entry]
+# Full Clear : ce programme de Xubuntu disputait à la barre la gestion des icônes (Wi-Fi, Nextcloud), qui manquaient au
+# hasard selon l'ordre de démarrage. La barre XFCE les gère seule. Le paquet reste installé (dépendance).
+Type=Application
+Name=Ayatana Indicator Application
+Hidden=true

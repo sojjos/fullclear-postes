@@ -9,6 +9,7 @@
 #   IMAGE_UBUNTU_2404  image Ubuntu 24.04 : ajoute l'essai de installer-poste.sh sur Ubuntu 24.04 et sur Xubuntu 24.04
 #   IMAGE_LLDAP   image LLDAP (défaut ghcr.io/lldap/lldap:v0.6.4)
 #   ISO_REEL=1    ajoute à l'étape 5 la fabrication des deux vraies ISO (environ 10,5 Go téléchargés ; CACHE_ISO pour les garder)
+#   ISO_XUBUNTU   ISO officielle Xubuntu 26.04 déjà vérifiée : ajoute les étapes 25 à 27 (vraie session XFCE ; en root)
 #   ARTCRAFT_REEL=1  ajoute à l'étape 17 l'installation des vraies versions ArtCraft épinglées, depuis GitHub (environ 2 Go)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -138,8 +139,12 @@ tests/essai-vpn.sh
 etape "17j. Chrome seul (Firefox retiré et bloqué) et lecteur PDF par défaut, sous GNOME et XFCE"
 tests/essai-navigateur.sh
 
+etape "17q. Claude Desktop : dépôt officiel, clé épinglée, seul paquet, sans qemu, sans lancement automatique"
+tests/essai-claude-bureau.sh
+
 etape "17k. Installation sans réseau : pool local hors ligne, premier démarrage sans réseau, finalisation au premier réseau, Wi-Fi"
 tests/essai-hors-ligne.sh
+BUREAU_ESSAI=xfce tests/essai-hors-ligne.sh
 
 etape "17l. installer-poste.sh sur Xubuntu 26.04 (XFCE, LightDM : réglages qui l'emportent sur lightdm.conf)"
 BUREAU_ESSAI=xfce tests/essai-installateur.sh
@@ -150,6 +155,9 @@ tests/essai-premier-demarrage-chiffre.sh
 
 etape "17p. Dossiers partagés : vrai serveur et vrai client Nextcloud, deux employés, coupure, disque plein"
 tests/essai-nextcloud.sh
+
+etape "17r. Bureau XFCE Full Clear : vraie session, fond, nom du PC, barre, dock, en 3:2 et 16:9"
+tests/essai-bureau-xfce.sh
 
 etape "17m. Ordre de démarrage : le premier démarrage ne bloque pas l'écran de connexion (Plymouth)"
 tests/essai-ordre-demarrage.sh
@@ -180,6 +188,17 @@ fi
 if [ -n "${ISO_UBUNTU:-}" ] || docker image inspect "${IMAGE_ISO:-fullclear/ubuntu-desktop-iso:26.04.1}" >/dev/null 2>&1; then
   etape "24. Hors ligne sur le vrai système de l'ISO Ubuntu Desktop (GNOME, GDM)"
   tests/essai-hors-ligne-ubuntu.sh
+fi
+
+if [ -n "${ISO_XUBUNTU:-}" ]; then
+  etape "25. Installateur de l'ISO Xubuntu (simulation) : tout le disque de 64 Go utilisé"
+  tests/essai-disque-xubuntu.sh
+
+  etape "26. Vraie session XFCE sur le système de l'ISO Xubuntu : LightDM, VPN, annuaire, hors ligne, Nextcloud, RustDesk"
+  tests/essai-xubuntu-iso.sh
+
+  etape "27. Hors ligne sur le vrai système de l'ISO Xubuntu (XFCE, LightDM)"
+  SAVEUR=xubuntu tests/essai-hors-ligne-ubuntu.sh
 fi
 
 printf '\nTous les essais ont réussi.\n'

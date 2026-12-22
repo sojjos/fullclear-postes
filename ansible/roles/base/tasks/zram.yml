@@ -1,0 +1,31 @@
+---
+# Petits PC (base_zram, 6 Go de mémoire ou moins, comme un Surface Laptop Go de 4 Go) : la moitié de la mémoire sert
+# d'échange compressé (zram), bien plus rapide et moins usant que l'échange sur le disque eMMC. Actif au démarrage suivant.
+# Un PC mieux pourvu n'a rien de plus : le paquet n'y est pas installé, et la limite est aussi dans le réglage.
+- name: Régler zram avant d'installer le paquet (le réglage du paquet l'activerait partout)
+  ansible.builtin.copy:
+    dest: /etc/systemd/zram-generator.conf
+    content: |
+      # Écrit par Ansible (rôle base, zram.yml) : modifier base_zram et base_zram_memoire_max_mo.
+      {% if base_zram | bool %}
+      [zram0]
+      host-memory-limit = {{ base_zram_memoire_max_mo | int }}
+      zram-size = ram / 2
+      compression-algorithm = zstd
+      swap-priority = 100
+      {% else %}
+      # base_zram coupé : aucun zram (fichier gardé, sinon le réglage du paquet s'appliquerait).
+      {% endif %}
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Installer zram
+  ansible.builtin.apt:
+    name: systemd-zram-generator
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when:
+    - base_zram | bool
+    - ansible_facts.memtotal_mb | int <= base_zram_memoire_max_mo | int

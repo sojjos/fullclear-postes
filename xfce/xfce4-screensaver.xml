@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Full Clear : verrouillage de l'écran imposé, comme sous GNOME (10 minutes, et à la mise en veille). L'attribut « locked »
+     empêche l'employé de le couper, même si c'était déjà fait dans son profil (essayé avec xfconf 4.20). -->
+<channel name="xfce4-screensaver" version="1.0">
+  <property name="saver" type="empty">
+    <property name="enabled" type="bool" value="true" locked="*" unlocked="root"/>
+    <property name="mode" type="int" value="0"/>
+    <property name="idle-activation" type="empty">
+      <property name="enabled" type="bool" value="true" locked="*" unlocked="root"/>
+      <property name="delay" type="int" value="10" locked="*" unlocked="root"/>
+    </property>
+  </property>
+  <property name="lock" type="empty">
+    <property name="enabled" type="bool" value="true" locked="*" unlocked="root"/>
+    <property name="sleep-activation" type="bool" value="true" locked="*" unlocked="root"/>
+    <property name="saver-activation" type="empty">
+      <property name="enabled" type="bool" value="true" locked="*" unlocked="root"/>
+      <property name="delay" type="int" value="0" locked="*" unlocked="root"/>
+    </property>
+  </property>
+</channel>

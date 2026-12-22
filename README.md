@@ -300,8 +300,8 @@ inconnue) ; `16x9`, `16x10` ou `3x2` pour forcer.
 | écran verrouillé GNOME | dconf `org/gnome/desktop/screensaver/picture-uri` | oui |
 | écran de connexion GDM | dconf de GDM `com/ubuntu/login-screen` (réglage d'Ubuntu, 24.04 et 26.04) | oui |
 | bureau XFCE (Xubuntu) | xfdesktop (`xfce4-desktop.xml`), remis à chaque ouverture de session | remis à chaque session |
-| écran de connexion LightDM | `lightdm-gtk-greeter` : `background`, thème `Greybird-dark` | fichier système |
-| thème sombre | GNOME : `color-scheme='prefer-dark'`, `Yaru-dark` ; XFCE : `Greybird-dark` posé à la première session | non (par défaut, l'employé peut changer) |
+| écran de connexion LightDM | `lightdm-gtk-greeter` : `background`, thème `Yaru-blue-dark` | fichier système |
+| thème sombre | GNOME : `color-scheme='prefer-dark'`, `Yaru-dark` ; XFCE : `Yaru-blue-dark`, réglage par défaut du système | non (par défaut, l'employé peut changer) |
 
 **Nom du PC** (`base_nom_poste_auto`, vrai par défaut) : `fc-<8 derniers caractères du numéro de série>` en
 minuscules (`base_nom_poste_schema: "fc-{serie}"`, numéro lu dans `/sys/class/dmi/id/product_serial`), ou
@@ -373,12 +373,69 @@ devient le navigateur par défaut (http, https, html) : `/etc/xdg/mimeapps.list`
 `snap remove` efface les dossiers `~/snap/firefox` : favoris, historique, mots de passe enregistrés). Sur un poste
 déjà utilisé, faire exporter les favoris et les mots de passe vers Chrome avant le passage du rôle.
 
-**LibreOffice par défaut** (`base_bureautique_par_defaut`, vrai par défaut, si LibreOffice est installé) : Writer,
-Calc et Impress pour docx, doc, odt, rtf, xlsx, xls, ods, pptx, ppt et odp (WordCraft, GridCraft et DeckCraft déclarent
-aussi ces formats). Même méthode que Chrome (`mimeapps.list`).
+**ArtCraft par défaut** (`base_artcraft_par_defaut`, vrai par défaut, GNOME et XFCE ; demande de Joska du
+22/12/2026) : chaque format qu'une application ArtCraft installée déclare **vraiment** dans son `.desktop` s'ouvre avec
+elle (`logiciels/types-artcraft.py` lit ces déclarations sur le poste). Sur la version épinglée :
+
+| Application | Formats ouverts par défaut |
+|---|---|
+| WordCraft | docx, doc, odt, rtf, modèles Word, markdown, tex |
+| GridCraft | ods, csv, tsv (xlsx, xlsm, xlsb seulement si `base_artcraft_tableurs: true`) |
+| DeckCraft | pptx, ppt, modèles et diaporamas PowerPoint |
+| PdfCraft | pdf |
+| PhotoCraft, LightCraft, VectorCraft, CADCraft, FilmCraft, SoundCraft... | images, RAW, svg, dxf et dwg, vidéos, sons, polices, 3D |
+
+**Tableurs Excel à LibreOffice** (`base_artcraft_tableurs: false` par défaut) : xlsx, xlsm et xlsb s'ouvrent avec
+LibreOffice Calc et non GridCraft, qui abandonne à l'enregistrement les extensions Excel qu'il ne connaît pas ;
+GridCraft reste installé et proposé dans « Ouvrir avec » (il garde ods, csv et tsv). `true` : GridCraft par défaut.
+
+Un format déclaré par plusieurs applications va à la première de `base_artcraft_ordre` (PdfCraft avant VectorCraft
+pour les PDF, PhotoCraft avant LightCraft pour les photos). Les pages web restent à Chrome (WordCraft déclare aussi
+html). **LibreOffice reste installé** : il ouvre ce qu'ArtCraft ne déclare pas (xls, odp...) et reste proposé dans
+« Ouvrir avec » pour tous les formats bureautiques. `base_artcraft_par_defaut: false` : retour aux défauts d'avant
+(LibreOffice pour la bureautique, PdfCraft pour les PDF) et Writer dans les favoris. Les défauts sont écrits dans
+`/etc/xdg/mimeapps.list` (et `/etc/xdg/xdg-fullclear` pour XFCE) ; chacun peut choisir autrement pour lui-même.
+
+**Favoris GNOME** (dock, verrouillés) : Chrome, Odoo, Google Drive, Gmail, Agenda, Assistant IA, Fichiers, puis
+WordCraft, GridCraft, DeckCraft et PdfCraft (Writer si `base_artcraft_par_defaut` est coupé), puis Claude.
+
+**Ce qu'a montré l'essai réel** (WordCraft 0.21.0, GridCraft 0.20.0, DeckCraft 0.20.0 ; un devis docx avec
+en-tête, liste, tableau et accents, un planning xlsx avec formules, mise en forme et graphique, un pptx de trois
+diapositives avec tableau) : les trois s'ouvrent dans l'application, par `xdg-open` comme par un double-clic,
+avec un rendu fidèle ; les formules sont recalculées juste (contrôle de GridCraft : 8 formules sur 8, aller-retour
+identique) ; un enregistrement par l'application garde texte, en-tête, pied de page, tableau et graphique. Limites
+vues, à dire aux équipes, car ce sont des documents de travail :
+- au démarrage, une application ArtCraft peut proposer sa mise à jour : **la refuser** ; les versions sont épinglées
+  et mises à jour par le dépôt Full Clear (commit relu), jamais depuis l'application ;
+- ce sont des versions 0.x, toutes récentes ; garder LibreOffice sous la main (« Ouvrir avec ») pour un document
+  important ou abîmé ;
+- GridCraft prévient qu'il **abandonne à l'enregistrement les extensions Excel qu'il ne connaît pas** (vu sur un
+  fichier repassé par LibreOffice) : un classeur d'un client avec des fonctions avancées peut perdre des choses
+  s'il est enregistré par GridCraft ;
+- le `.xls` (ancien Excel) et l'`.odp` ne sont pas déclarés : ils restent à LibreOffice ;
+- l'interface est en français avec la langue du poste, mais la langue de correction suit celle du document
+  (un document marqué « anglais » est souligné partout) ;
+- les applications montrent des boutons Discord et « Partager » de l'éditeur ; aucun compte n'est créé par le rôle.
 
 **Lecteur PDF par défaut** (`base_pdf_par_defaut`, vrai par défaut) : PdfCraft (suite ArtCraft) ; s'il n'est pas
 installé, le lecteur du bureau (Papers ou Evince sous GNOME, Atril sous XFCE).
+
+**Claude Desktop** (`base_claude_bureau`, vrai par défaut) : l'application officielle d'Anthropic, installée d'office
+depuis son dépôt officiel `https://downloads.claude.ai/claude-desktop/apt/stable` (suite `stable`, composant `main`).
+Même méthode que Chrome : clé refusée si son empreinte n'est pas `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`,
+`Signed-By` limité à ce dépôt, et épinglage apt (`/etc/apt/preferences.d/fullclear-claude-desktop`) : de ce dépôt,
+apt ne prend que le paquet `claude-desktop`. Mises à jour automatiques de cette origine (`Origin: Anthropic`).
+Installé sans ses recommandations lourdes (qemu-system-x86, ovmf, virtiofsd : machines virtuelles), mais avec le
+trousseau (gnome-keyring : la connexion est gardée) et le bac à sable (bubblewrap). Pas de lancement à l'ouverture
+de session (le Surface a peu de mémoire). Aucun compte ni clé dans le rôle : chaque personne se connecte avec le
+sien. Le paquet n'ajoute pas son propre dépôt (`/etc/default/claude-desktop` : `CLAUDE_DESKTOP_ADD_REPO="false"`,
+et notre dépôt est déjà déclaré). Hors ligne : `claude-desktop` et ses dépendances sont dans le pool de l'ISO
+(environ 205 Mo de plus, presque tout le paquet lui-même), la clé dans `cles/claude-desktop.asc`. Couper l'interrupteur
+désinstalle Claude Desktop et retire dépôt, clé, épinglage et réglages. Réglages d'entreprise
+(`/etc/claude-desktop/managed-settings.json`, root 0644, lus par l'application) : seules les extensions signées
+s'installent (`isDesktopExtensionSignatureRequired`) et pas de serveur MCP local de développement
+(`isLocalDevMcpEnabled: false`) ; à changer dans `base_claude_reglages_entreprise`. Une clé de dépôt (Claude comme
+Chrome) est aussi refusée si le fichier contient plus d'une clé principale.
 
 **Bureautique en français** (`base_logiciels_bureautique`, vrai par défaut ; `--sans-bureautique` dans
 l'installateur pour les essais) : Ubuntu Desktop 26.04 n'installe plus LibreOffice, alors que les favoris le
@@ -391,6 +448,7 @@ l'installateur, lecteur PDF du bureau ; Firefox retiré par « Chrome seul ») :
 | Logiciel | Source | Mises à jour |
 |---|---|---|
 | Google Chrome | dépôt officiel Google, clé vérifiée | automatiques (unattended-upgrades) |
+| Claude Desktop | dépôt officiel d'Anthropic, clé vérifiée, épinglé au seul paquet | automatiques (unattended-upgrades, origine Anthropic) |
 | Suite ArtCraft (18 applications) | `.deb` GitHub épinglés (version et SHA256 dans le dépôt) | par commit relu |
 | LibreOffice en français, polices, langue | Ubuntu | automatiques (sécurité) |
 | RustDesk (assistance à distance) | `.deb` GitHub épinglé (`base_rustdesk_version`, SHA256) | par commit relu |
@@ -597,8 +655,12 @@ seulement `SaveSession` pour le groupe sudo.
 Essayé en conteneur Xubuntu 24.04 (XFCE 4.18, LightDM, lightdm-gtk-greeter, xubuntu-default-settings) : détection,
 deux passages (le second sans changement), configuration LightDM lue, PAM, ordre de `XDG_CONFIG_DIRS`, fond remis
 après un changement personnel (xfconf réel), raccourcis posés pour un employé, Terminal refusé, SSSD et connexions.
-Non essayé : un vrai écran LightDM (saisie au clavier), l'affichage réel du fond (sous Xvfb, xfdesktop lit bien le
-fond Full Clear mais l'écran capturé reste noir), RustDesk sur un vrai X11.
+
+Essayé aussi sur le système de l'ISO officielle Xubuntu 26.04.1 (XFCE 4.20), écran virtuel (`tests/essai-xubuntu-iso.sh`) :
+connexion au clavier dans LightDM, par l'annuaire puis hors ligne ; trousseau ouvert seul ; fenêtre « VPN Full Clear » et mot
+de passe administrateur (agent `mate-polkit`) ; Nextcloud dans la barre ; RustDesk (image, souris, clavier, écran de
+connexion). `tests/essai-disque-xubuntu.sh` : l'installateur de cette ISO, en simulation, prend bien tout un disque de 64 Go.
+Non essayé : le matériel du Surface (écran, Wi-Fi, mémoire), le vrai serveur VPN, authentik, le serveur RustDesk.
 
 ## Chiffrement du disque
 
@@ -741,8 +803,13 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   au groupe `sudo` (`dpkg-statoverride`, conservé aux mises à jour), Ctrl+Alt+T et Alt+F2 sont désactivés.
   C'est un frein, pas une barrière : un employé sans sudo ne peut de toute façon rien casser hors de son dossier.
 - **XFCE** : le fond n'est pas verrouillé, il est remis à chaque connexion (voir « Xubuntu »). « Exécuter un
-  programme » (Alt+F2, xfce4-appfinder) reste disponible : comme le Terminal, il ne donne pas plus de droits que le
-  compte de l'employé. Le verrouillage d'écran de Xubuntu (light-locker ou xfce4-screensaver) garde ses réglages d'origine.
+  programme » (Alt+F2, xfce4-appfinder) reste disponible : réserver le Terminal est donc un frein, pas une barrière. Il ne
+  donne pas plus de droits que le compte de l'employé. Verrouillage de l'écran imposé : 10 minutes, mise en veille, capot
+  fermé (veille sur batterie, écran verrouillé sur secteur), pas de mode présentation. Un employé averti peut encore arrêter
+  l'économiseur de sa propre session ; il est relancé à la session suivante.
+- **Bureau XFCE à l'allure d'Ubuntu** (`xfce/`, captures `docs/apercu-xubuntu-*.png`) : barre en haut, dock à gauche (module
+  Docklike), thème et icônes Yaru. Posé une fois par employé, qui peut ensuite tout changer.
+- **zram** : sur un PC de 6 Go de mémoire ou moins, la moitié sert d'échange compressé (`base_zram`).
 - **Droits SSSD** : sur Ubuntu 26.04, SSSD tourne sous l'utilisateur `sssd` ; ses fichiers sont donc `root:sssd 0640`
   (le service les remet ainsi à chaque démarrage). Sur 24.04, SSSD tourne en root et exige `root:root 0600`.
   Le rôle lit l'utilisateur du service et choisit. Les employés ne peuvent pas lire ces fichiers.
