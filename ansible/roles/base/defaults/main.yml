@@ -131,15 +131,33 @@ base_artcraft_applications:
     version: "0.21.0"
     sha256: "139cc656e75fb1a4c945dece297877d0c24c09138f58e58a0431965ff4b7b356"
 
-# VPN du poste : Tailscale vers le serveur Headscale de Full Clear. false par défaut (à activer avec l'équipe serveur).
+# VPN du poste : Tailscale vers le serveur Headscale de Full Clear. true par défaut depuis le 22/12/2026 (serveur en service).
+# Un poste installé avant garde son choix (/etc/fullclear/poste.yml) : l'activer sur place avec fullclear-activer vpn.
 # Clé du dépôt pkgs.tailscale.com épinglée par son empreinte principale (relevée le 19 décembre 2026, identique pour
 # les séries resolute et noble).
-base_vpn_actif: false
+base_vpn_actif: true
 base_vpn_serveur: "https://vpn.fullclear.be"
 base_vpn_etiquettes: "tag:poste"
 base_vpn_serie: "{{ ansible_facts.distribution_release }}"
 base_vpn_cle_url: "https://pkgs.tailscale.com/stable/ubuntu/{{ base_vpn_serie }}.noarmor.gpg"
 base_vpn_cle_empreinte: "2596A99EAAB33821893C0A79458CA832957F5868"
+
+# Dossiers partagés (Nextcloud), joignables seulement par le VPN : demande aussi base_vpn_actif. false : rien n'est posé.
+# L'adresse VPN du serveur est trouvée par fullclear-vpn (machine base_nextcloud_noeud portant base_nextcloud_etiquette).
+base_nextcloud: false
+base_nextcloud_serveur: "https://fichiers.fullclear.be"
+base_nextcloud_hote: "{{ base_nextcloud_serveur | regex_replace('^https://([^:/]+).*$', '\\1') }}"
+base_nextcloud_noeud: fc-nextcloud
+base_nextcloud_etiquette: "tag:nextcloud"
+base_nextcloud_commun: Commun Full Clear
+# Place toujours gardée libre sur le disque (Surface : 64 Go) ; un nouveau dossier plus gros que cette taille n'est pas
+# synchronisé tant que l'employé ne le coche pas dans le client.
+base_nextcloud_libre_go: 5
+# Documents et Bureau de l'employé suivent la personne d'un PC à l'autre (décision de Joska du 22/12/2026). Au-delà du
+# quota (réglé aussi sur le serveur), ils restent sur le PC et l'employé est prévenu.
+base_nextcloud_documents: true
+base_nextcloud_quota_go: 10
+base_nextcloud_gros_dossier_mo: 500
 
 # Mise à jour automatique depuis le dépôt (timer fullclear-ansible-pull : 5 min après le démarrage puis toutes
 # les 4 h, sauté sur batterie à 30 % ou moins). Seuls les commits signés par une clé de

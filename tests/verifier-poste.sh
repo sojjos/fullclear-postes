@@ -286,14 +286,38 @@ else
   else echo "  INFO  pas de noyau ou pas d'initramfs : contrôle de l'initramfs sauté"; fi
 fi
 
+echo "Dossiers partagés"
+if [ -e /etc/xdg/autostart/fullclear-nextcloud.desktop ]; then
+  test_ "client Nextcloud installé" command -v nextcloud
+  test_ "lanceur et réglages à root, non modifiables par un employé" sh -c 'for f in /usr/local/bin/fullclear-nextcloud /etc/xdg/autostart/fullclear-nextcloud.desktop /etc/Nextcloud/fullclear.conf /etc/Nextcloud/Nextcloud.conf; do [ "$(stat -c %U:%G "$f")" = root:root ] && [ $(( 0$(stat -c %a "$f") & 022 )) -eq 0 ] || exit 1; done'
+  test_ "serveur en HTTPS" grep -q "^SERVEUR=\"https://" /etc/Nextcloud/fullclear.conf
+  test_ "place gardée libre sur le disque" grep -Eq "^LIBRE_GO=[1-9]" /etc/Nextcloud/fullclear.conf
+  test_ "trousseau de session (jeton jamais en clair)" sh -c 'dpkg -s gnome-keyring libpam-gnome-keyring'
+else echo "  INFO  dossiers partagés non activés (base_nextcloud et base_vpn_actif)"; fi
+
 echo "VPN"
-if grep -qx "base_vpn_actif: true" /etc/fullclear/poste.yml 2>/dev/null; then
+vpn_voulu() { grep -qhsx "base_vpn_actif: true" /etc/fullclear/options.yml /etc/fullclear/poste.yml; }
+if vpn_voulu && ! command -v tailscale >/dev/null && ! grep -qsx "resultat=ok" /var/lib/fullclear/dernier-passage; then
+  echo "  INFO  VPN demandé : installé par la première mise à jour signée réussie (poste installé sans réseau)"
+elif vpn_voulu; then
   test_ "tailscale installé depuis le dépôt signé (clé épinglée)" sh -c 'command -v tailscale && [ -s /usr/share/keyrings/tailscale-archive-keyring.gpg ] && grep -q "Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg" /etc/apt/sources.list.d/tailscale.sources'
   test_ "tailscaled activé et relancé toujours (Restart=always)" sh -c 'systemctl is-enabled tailscaled && [ "$(systemctl show -p Restart --value tailscaled)" = always ]'
   for f in /usr/local/sbin/fullclear-vpn /etc/systemd/system/fullclear-vpn-inscription.service /etc/systemd/system/fullclear-vpn-controle.service /etc/systemd/system/fullclear-vpn-controle.timer /etc/fullclear/vpn.conf; do
     test_ "$f à root, non modifiable par un employé" sh -c '[ "$(stat -c %U:%G "$1")" = root:root ] && [ $(( 0$(stat -c %a "$1") & 022 )) -eq 0 ]' _ "$f"
   done
   test_ "inscription unique au démarrage (activée, condition vpn-inscrit)" sh -c 'systemctl is-enabled fullclear-vpn-inscription.service && grep -q "^ConditionPathExists=!/var/lib/fullclear/vpn-inscrit$" /etc/systemd/system/fullclear-vpn-inscription.service'
+  test_ "fenêtre VPN : raccourci réservé au groupe sudo" sh -c '[ "$(stat -c "%U %G %a" /usr/share/applications/fullclear-vpn.desktop)" = "root sudo 640" ]'
+  test_ "fenêtre VPN : trois actions polkit exactes, mot de passe administrateur (auth_admin), rien d'autre" python3 -I -c '
+import sys, xml.etree.ElementTree as e
+r = e.parse("/usr/share/polkit-1/actions/be.fullclear.vpn.policy").getroot(); vu = set()
+for a in r.iter("action"):
+    d = a.find("defaults"); n = {x.get("key"): x.text for x in a.iter("annotate")}
+    ok = [d.findtext(k) for k in ("allow_any", "allow_inactive", "allow_active")] == ["no", "no", "auth_admin"]
+    ok = ok and n == {"org.freedesktop.policykit.exec.path": "/usr/local/sbin/fullclear-vpn", "org.freedesktop.policykit.exec.argv1": a.get("id").removeprefix("be.fullclear.vpn.")}
+    if not ok: sys.exit(1)
+    vu.add(a.get("id"))
+sys.exit(vu != {"be.fullclear.vpn.couper", "be.fullclear.vpn.remettre", "be.fullclear.vpn.approbation"})'
+  test_ "fenêtre VPN : aucune règle polkit ne l'ouvre sans mot de passe" sh -c '! grep -rqs "be.fullclear.vpn" /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d'
   test_ "contrôle du VPN toutes les 10 minutes (timer activé)" systemctl is-enabled fullclear-vpn-controle.timer
   test_ "options de tailscale up : serveur, nom du PC, tag:poste, sans DNS ni routes" sh -c 'f=/usr/local/sbin/fullclear-vpn; for o in "--login-server=" "--hostname=" "--advertise-tags=" "--accept-dns=false" "--accept-routes=false" "--timeout=0"; do grep -q -- "$o" "$f" || exit 1; done'
   test_ "jamais d'operator (un employé ne pilote pas tailscale)" sh -c '! grep -rqs -- "--operator" /usr/local/sbin/fullclear-vpn /etc/systemd/system/fullclear-vpn-*.service /etc/default/tailscaled'

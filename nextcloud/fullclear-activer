@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Full Clear : activer une option sur CE poste, sur place, puis lancer la mise à jour signée.
+#   sudo fullclear-activer vpn             VPN (le poste devra ensuite être approuvé : sudo fullclear-vpn-etat)
+#   sudo fullclear-activer vpn nextcloud   VPN et dossiers partagés
+# Pourquoi : les choix faits à l'installation (/etc/fullclear/poste.yml) l'emportent sur les valeurs du dépôt ; la mise
+# à jour à distance ne peut donc pas activer le VPN d'un poste installé sans lui. Le choix est noté dans
+# /etc/fullclear/options.yml et reste valable après une nouvelle installation du rôle.
+set -euo pipefail
+OPTIONS=/etc/fullclear/options.yml
+[ "$(id -u)" = 0 ] || { echo "fullclear-activer : à lancer avec sudo." >&2; exit 1; }
+[ $# -gt 0 ] || { sed -n '3,4p' "$0" | sed 's/^# *//'; exit 2; }
+for o in "$@"; do case "$o" in vpn|nextcloud) ;; *) echo "Option inconnue : $o (vpn, nextcloud)" >&2; exit 2 ;; esac; done
+[ -e "$OPTIONS" ] || printf '# Options activées sur place (fullclear-activer). Aucun secret ici.\n' > "$OPTIONS"
+for o in "$@"; do
+  case "$o" in vpn) cle=base_vpn_actif ;; nextcloud) cle=base_nextcloud ;; esac
+  sed -i "/^$cle:/d" "$OPTIONS"; printf '%s: true\n' "$cle" >> "$OPTIONS"
+done
+chmod 0644 "$OPTIONS"
+if grep -q '^base_nextcloud: true' "$OPTIONS" && ! grep -qhs '^base_vpn_actif: true' "$OPTIONS" /etc/fullclear/poste.yml; then
+  echo "Attention : les dossiers partagés demandent aussi le VPN (sudo fullclear-activer vpn nextcloud)."
+fi
+[ "${FC_SANS_LANCER:-0}" = 1 ] && exit 0
+echo "Mise à jour signée en cours (quelques minutes)..."
+systemctl start fullclear-ansible-pull.service || true
+sed -n 's/^resultat=/Résultat : /p; s/^detail=/Détail : /p' /var/lib/fullclear/dernier-passage 2>/dev/null || true

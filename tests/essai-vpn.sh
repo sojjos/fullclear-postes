@@ -22,6 +22,8 @@ sleep 3
 if [ -n "${CA_PROXY:-}" ]; then
   docker cp "$CA_PROXY" poste-vpn:/usr/local/share/ca-certificates/proxy-essai.crt; dans update-ca-certificates >/dev/null 2>&1
 fi
+# Horloge de la machine d'essai en retard (voir essai-installateur.sh) : dans le conteneur d'essai seulement.
+[ "${FC_SANS_CONTROLE_DATE:-0}" != 1 ] || printf 'Acquire::Check-Date "false";\n' | dans tee /etc/apt/apt.conf.d/99-essai-date >/dev/null
 dans mkdir -p /etc/fullclear
 printf '[postes]\nposte-vpn ansible_connection=community.docker.docker ansible_python_interpreter=/usr/bin/python3\n' > "$travail/inv.ini"
 printf -- '- hosts: postes\n  gather_facts: true\n  tasks:\n    - ansible.builtin.include_role:\n        name: base\n        tasks_from: vpn.yml\n' > "$travail/jeu.yml"
@@ -29,9 +31,13 @@ printf -- '- hosts: postes\n  gather_facts: true\n  tasks:\n    - ansible.builti
 jouer() { (cd ansible && ANSIBLE_ROLES_PATH=roles ansible-playbook -i "$travail/inv.ini" "$travail/jeu.yml" -e base_racine="$racine" \
   -e base_vpn_serveur=https://vpn.essai.invalid "$@" 2>&1); }
 
-echo "Interrupteur par défaut (false)"
-jouer > "$travail/r0.txt" && ok "passage avec base_vpn_actif par défaut" || ko "passage par défaut"
-dans sh -c '! command -v tailscale && ! test -e /usr/local/sbin/fullclear-vpn' && ok "rien d'installé quand le VPN est coupé (défaut prudent)" || ko "VPN installé alors que coupé"
+grep -qx "base_vpn_actif: true" ansible/roles/base/defaults/main.yml && ok "VPN actif par défaut" || ko "valeur par défaut"
+echo "Dépôt Tailscale injoignable, puis installation sans réseau depuis la clé"
+jouer -e base_vpn_cle_url=https://127.0.0.1:9/cle.gpg > "$travail/r00.txt" && grep -q "VPN pas encore installé" "$travail/r00.txt" && ok "dépôt injoignable : aucun échec, VPN repris plus tard" || { ko "dépôt injoignable"; grep fatal "$travail/r00.txt"; }
+jouer -e base_paquets_locaux=/var/lib/fullclear/paquets > "$travail/r01.txt" && grep -q "VPN pas encore installé" "$travail/r01.txt" && ok "installation hors ligne : aucun échec, VPN repris plus tard" || { ko "hors ligne"; grep fatal "$travail/r01.txt"; }
+echo "Interrupteur coupé"
+jouer -e base_vpn_actif=false > "$travail/r0.txt" && ok "passage avec le VPN coupé" || ko "passage coupé"
+dans sh -c '! command -v tailscale && ! test -e /usr/local/sbin/fullclear-vpn' && ok "rien d'installé" || ko "VPN installé alors que coupé"
 
 echo "VPN actif"
 jouer -e base_vpn_actif=true > "$travail/r1.txt" && ok "installation" || { ko "installation"; grep -E "fatal|msg" "$travail/r1.txt" | head -5; }
@@ -72,18 +78,71 @@ docker cp unattended-upgrades/50unattended-upgrades poste-vpn:/etc/apt/apt.conf.
 dans sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confold unattended-upgrades >/dev/null 2>&1; unattended-upgrade --dry-run --debug 2>&1' > "$travail/uu.txt" || true
 grep -q "origin=Tailscale,codename=" "$travail/uu.txt" && ! grep -q "Marking not allowed.*pkgs.tailscale.com" "$travail/uu.txt" \
   && ok "tailscale mis à jour automatiquement (unattended-upgrades accepte le dépôt Tailscale)" || { ko "dépôt Tailscale refusé par unattended-upgrades"; grep -i "tailscale" "$travail/uu.txt" | head -3; }
+
+echo "Couper, remettre, adresse du serveur de fichiers (faux tailscale)"
+dans bash -s <<'SH'
+mkdir -p /opt/faux /etc/Nextcloud; echo Running > /opt/faux/etat; : > /opt/faux/appels
+cat > /opt/faux/tailscale <<'F'
+#!/bin/bash
+case "$1" in
+  status) printf '{"BackendState":"%s","TailscaleIPs":["100.64.0.7"],"Peer":%s}\n' "$(cat /opt/faux/etat)" "$(cat /opt/faux/pairs 2>/dev/null || echo null)" ;;
+  down) echo down >> /opt/faux/appels; echo Stopped > /opt/faux/etat ;;
+  up) echo "up $*" >> /opt/faux/appels; echo Running > /opt/faux/etat ;;
+  ip) echo 100.64.0.7 ;;
+esac
+F
+chmod 755 /opt/faux/tailscale
+printf 'NOM=fichiers.essai.test\nNOEUD=fc-nextcloud\nETIQUETTE=tag:nextcloud\n' > /etc/Nextcloud/vpn.conf
+date > /var/lib/fullclear/vpn-inscrit; systemctl start fullclear-vpn-controle.timer
+SH
+dans cp /etc/hosts /root/hosts
+faux() { dans env FC_HOTES=/root/hosts PATH=/opt/faux:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/sbin/fullclear-vpn "$@"; }
+faux couper > "$travail/c1.txt" 2>&1 && dans grep -qx down /opt/faux/appels && dans test -e /run/fullclear/vpn-coupe && dans systemctl is-enabled -q fullclear-vpn-controle.timer \
+  && ok "couper : VPN coupé, marqueur dans /run (vidé au redémarrage), contrôle toujours activé" || { ko "couper"; cat "$travail/c1.txt"; }
+faux controle > "$travail/c2.txt" 2>&1; [ "$(dans cat /opt/faux/etat)" = Stopped ] && grep -q "coupé par un administrateur" "$travail/c2.txt" && ok "contrôle automatique : respecte la coupure" || ko "la coupure ne tient pas"
+jouer -e base_vpn_actif=true > "$travail/c3.txt"; faux controle >/dev/null 2>&1; [ "$(dans cat /opt/faux/etat)" = Stopped ] && ok "mise à jour signée (rôle rejoué) : la coupure tient toujours" || ko "la mise à jour remet le VPN"
+dans rm -f /run/fullclear/vpn-coupe   # redémarrage : /run est vidé
+faux controle >/dev/null 2>&1; dans grep -q "^up .*--login-server=" /opt/faux/appels && [ "$(dans cat /opt/faux/etat)" = Running ] && ok "au démarrage suivant, le contrôle remet le VPN seul" || ko "retour du VPN"
+faux couper >/dev/null 2>&1; faux remettre >/dev/null 2>&1; [ "$(dans cat /opt/faux/etat)" = Running ] && dans systemctl is-active -q fullclear-vpn-controle.timer && ok "remettre : VPN et contrôle relancés" || ko "remettre"
+faux couper --operator=employe >/dev/null 2>&1 && ko "argument libre accepté" || { [ "$(dans cat /opt/faux/etat)" = Running ] && ok "argument en plus : refusé, rien ne change" || ko "argument en plus"; }
+hotes() { dans grep -c "fichiers.essai.test" /root/hosts || true; }
+adresse() { dans awk '$2 == "fichiers.essai.test" { print $1 }' /root/hosts; }
+dans tee /opt/faux/pairs >/dev/null <<<'{"a":{"HostName":"fc-nextcloud","Tags":["tag:poste"],"TailscaleIPs":["100.64.0.66"]}}'
+faux controle >/dev/null; [ "$(hotes)" = 0 ] && ok "un PC renommé fc-nextcloud n'est pas pris pour le serveur" || ko "faux serveur accepté"
+dans tee /opt/faux/pairs >/dev/null <<<'{"a":{"HostName":"fc-nextcloud","Tags":["tag:poste"],"TailscaleIPs":["100.64.0.66"]},"b":{"HostName":"fc-nextcloud","Tags":["tag:nextcloud"],"TailscaleIPs":["fd7a::9","100.64.0.9"]}}'
+faux controle >/dev/null; [ "$(adresse)" = 100.64.0.9 ] && [ "$(dans stat -c "%U %a" /root/hosts)" = "root 644" ] && ok "adresse du serveur de fichiers notée" || ko "adresse notée"
+dans sed -i 's/100.64.0.9/100.64.0.12/' /opt/faux/pairs; faux controle >/dev/null; faux controle >/dev/null
+[ "$(adresse)" = 100.64.0.12 ] && [ "$(hotes)" = 1 ] && ok "adresse changée : suivie, une seule ligne" || ko "changement d'adresse"
+dans rm -f /opt/faux/pairs; faux controle >/dev/null; [ "$(hotes)" = 1 ] && ok "serveur pas visible : dernière adresse gardée" || ko "adresse perdue"
+dans bash -c 'diff /etc/hosts <(grep -v "serveur de fichiers (VPN)" /root/hosts) && ! ls /root/hosts.fullclear.* 2>/dev/null' >/dev/null && ok "le reste du fichier est intact, aucun fichier temporaire laissé" || ko "fichier hosts abîmé"
+dans bash -c ': > /root/hosts'; dans tee /opt/faux/pairs >/dev/null <<<'{"b":{"HostName":"fc-nextcloud","Tags":["tag:nextcloud"],"TailscaleIPs":["100.64.0.9"]}}'; faux controle >/dev/null 2>&1
+[ "$(hotes)" = 0 ] && ok "fichier hosts anormal (sans 127.0.0.1) : pas remplacé" || ko "fichier hosts anormal remplacé"
+dans rm -f /etc/Nextcloud/vpn.conf /var/lib/fullclear/vpn-inscrit
+
+echo "Fenêtre des administrateurs"
+dans bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkexec polkitd zenity >/dev/null 2>&1; id chef >/dev/null 2>&1 || useradd -m -G sudo chef; systemctl restart polkit'
+dans runuser -u employe -- cat /usr/share/applications/fullclear-vpn.desktop >/dev/null 2>&1 && ko "raccourci lisible par un employé" || ok "raccourci invisible pour un employé (0640, groupe sudo)"
+dans runuser -u chef -- cat /usr/share/applications/fullclear-vpn.desktop >/dev/null 2>&1 && ok "raccourci visible pour un administrateur" || ko "raccourci administrateur"
+bon=1; for a in couper remettre approbation; do
+  dans pkaction --verbose --action-id "be.fullclear.vpn.$a" > "$travail/pk.txt" 2>&1 || bon=0
+  grep -q "implicit any: *no$" "$travail/pk.txt" && grep -q "implicit inactive: *no$" "$travail/pk.txt" && grep -q "implicit active: *auth_admin$" "$travail/pk.txt" || bon=0
+done
+[ "$bon" = 1 ] && ok "polkit : mot de passe administrateur à chaque action, rien hors d'une session devant le PC" || { ko "politique polkit"; cat "$travail/pk.txt"; }
+dans runuser -u employe -- pkexec /usr/local/sbin/fullclear-vpn couper </dev/null >/dev/null 2>&1 && ko "un employé coupe le VPN" || ok "un employé ne peut pas couper le VPN"
+[ "$(dans grep -c '<action id=' /usr/share/polkit-1/actions/be.fullclear.vpn.policy)" = 3 ] && ok "trois actions seulement" || ko "actions en trop"
+
 jouer -e base_vpn_actif=true > "$travail/r2.txt"; grep -Eq 'changed=0 .*failed=0' "$travail/r2.txt" && ok "second passage sans changement" || { ko "second passage"; grep -E "changed:" "$travail/r2.txt" | head -5; }
 {
   docker cp tests/verifier-poste.sh poste-vpn:/root/verifier-poste.sh
   dans sh -c 'printf "base_vpn_actif: true\n" > /etc/fullclear/poste.yml'
   dans bash -c 'SANS_SSSD=1 bash /root/verifier-poste.sh' > "$travail/verif.txt" 2>&1 || true
-  sed -n '/^VPN$/,/^Sudoers$/p' "$travail/verif.txt" > "$travail/verif-vpn.txt"
+  awk '/^VPN$/ { v = 1; next } v && /^[^ ]/ { exit } v' "$travail/verif.txt" > "$travail/verif-vpn.txt"
   if grep -q "ÉCHEC" "$travail/verif-vpn.txt"; then ko "section VPN de verifier-poste"; grep "ÉCHEC" "$travail/verif-vpn.txt"; else ok "section VPN de verifier-poste ($(grep -c '  OK' "$travail/verif-vpn.txt") contrôles)"; fi
 }
 
 echo "Interrupteur coupé ensuite"
 jouer -e base_vpn_actif=false > "$travail/r3.txt" && ok "passage avec le VPN coupé" || ko "passage coupé"
-dans sh -c '! test -e /etc/systemd/system/fullclear-vpn-inscription.service && ! test -e /etc/systemd/system/fullclear-vpn-controle.timer && ! test -e /usr/local/sbin/fullclear-vpn' && ok "unités et script retirés" || ko "retrait"
+dans sh -c '! test -e /etc/systemd/system/fullclear-vpn-inscription.service && ! test -e /etc/systemd/system/fullclear-vpn-controle.timer && ! test -e /usr/local/sbin/fullclear-vpn && ! test -e /usr/share/applications/fullclear-vpn.desktop && ! test -e /usr/share/polkit-1/actions/be.fullclear.vpn.policy' && ok "unités, script et fenêtre retirés" || ko "retrait"
 echo
 if [ "$echecs" -eq 0 ]; then echo "Essai VPN : tous les contrôles sont passés."; else echo "Essai VPN : $echecs contrôle(s) en échec."; fi
 exit "$echecs"

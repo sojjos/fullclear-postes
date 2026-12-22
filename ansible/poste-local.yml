@@ -5,6 +5,9 @@
   hosts: localhost
   connection: local
   gather_facts: true
+  vars_files:
+    # Options activées sur place (fullclear-activer) : l'emportent sur les choix de l'installation.
+    - [/etc/fullclear/options.yml, options-vides.yml]
   vars:
     base_chiffrement: false
     base_admin_local: true

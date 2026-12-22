@@ -125,6 +125,32 @@ sudo fullclear-finalisation une-fois              # une tentative tout de suite
 - **Le compte `install` marche hors ligne** (compte local). Il est administrateur (`sudo`) : c'est le compte de mise
   en route. La finalisation ne crée pas de compte `fcadmin` sans mot de passe.
 
+## Agrandir le système sur un PC déjà installé
+
+Les ISO d'avant le 22/12/2026 n'utilisent pas tout le disque : la moitié sous 200 Go, 100 Go au plus au-delà. Les nouvelles
+prennent tout. Sur un PC déjà installé, sans redémarrer ni rien effacer :
+
+```bash
+sudo vgs -o vg_name,vg_size,vg_free          # contrôle : VFree est la place inutilisée ; 0 = rien à faire
+findmnt -n -o SOURCE,FSTYPE /                 # contrôle : doit donner /dev/mapper/...-lv et ext4
+sudo lvextend -r -l +100%FREE "$(findmnt -n -o SOURCE /)"
+df -h /                                       # contrôle après
+```
+
+`-r` agrandit aussi le système de fichiers. Une sauvegarde des fichiers importants avant reste prudente. Si `findmnt`
+ne donne pas un volume `/dev/mapper/`, ne pas lancer la commande.
+
+## Dépannage : l'installation semble arrêtée
+
+- Dernière ligne « Get:... file:/cdrom resolute/restricted amd64 Packages » : l'installateur Ubuntu vient de lire la clé,
+  puis il partitionne et copie tout le système **sans rien afficher**. Sur le petit disque (eMMC) d'un Surface Go, cela
+  peut durer longtemps. Dans un terminal, lancer `df -h /target` deux fois à une minute d'écart : si l'espace utilisé
+  augmente, attendre. Sinon, photographier `tail -30 /var/log/installer/curtin-install.log` et `sudo dmesg | tail`.
+- Avec du réseau, les correctifs de sécurité sont téléchargés vers la fin, sans détail à l'écran. Sans réseau, cette
+  étape est sautée.
+- Notre propre copie (2 à 3 Go, tout à la fin) écrit maintenant son avancement : « copie des logiciels, 800 Mo sur
+  2900 Mo ». Un disque trop petit donne un message clair au lieu d'une copie qui échoue.
+
 ## Dépannage : démarrage bloqué sur « plymouth-quit-wait »
 
 ISO fabriquées avant le correctif (dont celle de `f035d52`) : après la phrase du disque, le démarrage restait bloqué

@@ -148,6 +148,9 @@ etape "17n. Premier démarrage sans chiffrement (défaut), puis avec disque chif
 tests/essai-premier-demarrage.sh
 tests/essai-premier-demarrage-chiffre.sh
 
+etape "17p. Dossiers partagés : vrai serveur et vrai client Nextcloud, deux employés, coupure, disque plein"
+tests/essai-nextcloud.sh
+
 etape "17m. Ordre de démarrage : le premier démarrage ne bloque pas l'écran de connexion (Plymouth)"
 tests/essai-ordre-demarrage.sh
 

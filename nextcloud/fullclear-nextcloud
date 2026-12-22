@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Full Clear : dossiers partagés (Nextcloud) dans la session d'un employé. Lancé à l'ouverture de la session par
+# /etc/xdg/autostart/fullclear-nextcloud.desktop, et par le raccourci « Dossiers Full Clear » du menu. Jamais en root.
+#  - Comptes de l'annuaire seulement : un compte local du poste (install, fcadmin) n'est jamais dérangé.
+#  - Première fois : attend EN SILENCE que le serveur réponde (VPN absent, pas approuvé, pas de réseau : aucune fenêtre,
+#    aucune erreur), puis ouvre le client avec l'adresse déjà remplie ; le navigateur s'ouvre seul.
+#  - Dossiers synchronisés SUR PLACE, aucun fichier n'est déplacé : Documents et Bureau de l'employé (les vrais dossiers
+#    de la session) avec Documents et Bureau de son espace personnel, et ~/Commun Full Clear pour tous. Des fichiers déjà
+#    là sont envoyés ; même nom et contenu différent des deux côtés : le client garde les deux versions.
+#  - Raccourcis *.desktop jamais envoyés ni reçus : propres à chaque PC, et un raccourci venu d'ailleurs n'arrive jamais.
+#  - Ensuite : lance le client en arrière-plan, avec ou sans réseau.
+#  - Disque : le client arrête de télécharger quand il reste moins de LIBRE_GO Go.
+# Le jeton du compte est gardé par le client dans le trousseau de la session, jamais dans un fichier d'ici.
+set -uo pipefail
+umask 077
+CONF="${FC_NEXTCLOUD_CONF:-/etc/Nextcloud/fullclear.conf}"
+SERVEUR=""; LIBRE_GO=5; COMMUN="Commun Full Clear"; DOCUMENTS=oui; QUOTA_GO=10
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+[ "$(id -u)" != 0 ] && [ -n "$SERVEUR" ] || exit 0
+[ "${FC_COMPTE_LOCAL_ACCEPTE:-0}" = 1 ] || ! grep -q "^$(id -un):" /etc/passwd || exit 0
+
+REGLAGES="${XDG_CONFIG_HOME:-$HOME/.config}"
+CFG="$REGLAGES/Nextcloud/nextcloud.cfg"
+SIGNETS="$REGLAGES/gtk-3.0/bookmarks"
+AUTRE_LANCEMENT="$REGLAGES/autostart/Nextcloud.desktop"
+SIGNET_FAIT="$REGLAGES/fullclear-nextcloud-signet"
+# Dossier de passage du premier réglage : le client ne sait relier un compte neuf qu'à un seul dossier. Aucun
+# fichier n'y est téléchargé ; il est aussitôt remplacé par les vrais dossiers.
+PASSAGE="$HOME/.cache/fullclear-nextcloud-passage"
+VERROU="${XDG_RUNTIME_DIR:-$HOME}/fullclear-nextcloud.lock"
+
+compte_configure() { grep -qE '^[0-9]+\\url=' "$CFG" 2>/dev/null; }
+serveur_repond() { curl -fsS --max-time 8 "$SERVEUR/status.php" 2>/dev/null | grep -q '"installed":true'; }
+prevenir() { notify-send -a "Dossiers Full Clear" "Dossiers Full Clear" "$1" >/dev/null 2>&1 || true; echo "$1"; }
+
+exec 9>"$VERROU"
+if ! flock -n 9; then
+  # Déjà lancé (clic dans le menu) : montrer la fenêtre du client s'il a un compte.
+  compte_configure && exec nextcloud 9>&-
+  exit 0
+fi
+mkdir -p "$(dirname "$CFG")" "$(dirname "$SIGNETS")"
+rm -f "$AUTRE_LANCEMENT"   # un seul lancement automatique, celui-ci : l'autre n'aurait pas la limite de place
+# La liste de l'employé REMPLACE celle du système : on repart donc de la liste complète du client (verrous LibreOffice,
+# téléchargements en cours...), plus les raccourcis, majuscules ou minuscules, car le filtre distingue la casse.
+{ cat "${FC_EXCLUSIONS:-/etc/Nextcloud/sync-exclude.lst}" 2>/dev/null
+  printf '\n%s\n%s\n' "# Full Clear : raccourcis propres à chaque PC." '*.[dD][eE][sS][kK][tT][oO][pP]'
+} > "$(dirname "$CFG")/sync-exclude.lst"
+
+client=""
+lancer() {  # octets à garder libres, octets libres exigés pour synchroniser
+  OWNCLOUD_FREE_SPACE_BYTES="$1" OWNCLOUD_CRITICAL_FREE_SPACE_BYTES="$2" nextcloud --background 9>&- &
+  client=$!
+}
+arreter() {
+  kill "$client" 2>/dev/null; for _ in $(seq 30); do kill -0 "$client" 2>/dev/null || break; sleep 1; done
+  kill -KILL "$client" 2>/dev/null; wait "$client" 2>/dev/null; client=""
+}
+# Paires déjà réglées (chemins du serveur).
+paires() { sed -n 's/^[0-9]*\\Folders\\[^\\]*\\targetPath=//p' "$CFG" 2>/dev/null; }
+# Premier réglage commencé et pas fini : une paire a bien pour dossier local le dossier de passage. Un client réglé à la
+# main par l'employé (par exemple tout l'espace dans ~/Nextcloud) n'est jamais pris pour lui.
+passage_en_cours() { grep -qxE "[0-9]+.Folders.[^=]*localPath=$(printf '%s' "$PASSAGE" | sed 's/[][\.*^$+?(){}|]/\\&/g')/?" "$CFG" 2>/dev/null; }
+
+# Le serveur a-t-il Documents et Bureau ? Code 0 : oui, et COMMUN_PERMIS dit si le commun est donné à cette personne
+# (oui, ou non : 403 ou 404). Autre code : réponse incertaine, à refaire. Documents et Bureau sont
+# créés s'ils manquent (MKCOL ne touche jamais à un dossier existant). Le jeton du client est lu dans le trousseau et ne passe que par des tubes : ni argument, ni
+# variable d'environnement, ni fichier.
+COMMUN_PERMIS=non
+serveur_pret() {
+  local compte cle racine jeton d code
+  compte="$(sed -n 's/^\([0-9]*\)\\url=.*/\1/p' "$CFG" 2>/dev/null | head -1)"; [ -n "$compte" ] || return 1
+  cle="$(sed -n "s/^$compte\\\\webflow_user=//p" "$CFG" | tr -d '"')"
+  racine="$(sed -n "s/^$compte\\\\dav_user=//p" "$CFG" | tr -d '"')"
+  [ -n "$cle" ] && [ -n "$racine" ] || return 1
+  # Nom donné par le client : sans numéro de compte juste après la connexion, avec ensuite.
+  jeton="$(timeout 20 secret-tool lookup server Nextcloud type plaintext user "$cle:$SERVEUR/:$compte" 2>/dev/null)"
+  [ -n "$jeton" ] || jeton="$(timeout 20 secret-tool lookup server Nextcloud type plaintext user "$cle:$SERVEUR/" 2>/dev/null)"
+  [ -n "$jeton" ] || return 1
+  racine="$SERVEUR/remote.php/dav/files/$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$racine")"
+  demander() {  # méthode, dossier : code HTTP
+    printf 'user = "%s:%s"\n' "$cle" "$jeton" | curl -sS -K - -o /dev/null -w '%{http_code}' --max-time 15 -X "$1" -H 'Depth: 0' \
+      "$racine/$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$2")" 2>/dev/null
+  }
+  for d in Documents Bureau; do code="$(demander MKCOL "$d")"; case "$code" in 201|405) ;; *) return 1 ;; esac; done
+  case "$(demander PROPFIND "$COMMUN")" in 207) COMMUN_PERMIS=oui ;; 403|404) COMMUN_PERMIS=non ;; *) return 1 ;; esac
+}
+
+# Vrai dossier de la session (Documents, Bureau), seulement s'il est sûr : existant, dans le dossier personnel, pas un lien.
+dossier_session() {  # DOCUMENTS ou DESKTOP
+  local d; d="$(xdg-user-dir "$1" 2>/dev/null)"; d="${d%/}"
+  case "$d" in "$HOME"/?*) ;; *) return 1 ;; esac
+  [ -d "$d" ] && [ ! -L "$d" ] && [ "$(readlink -f "$d")" = "$(readlink -f "$HOME")${d#"$HOME"}" ] || return 1
+  printf '%s' "$d"
+}
+
+# Ajoute au réglage du client les paires qui manquent ; n'en retire jamais une, ne touche à aucun fichier.
+regler_paires() {
+  local docs bureau octets voulu=() deja; deja="$(paires)"
+  # Client réglé à la main sur tout l'espace : on n'y touche pas.
+  if grep -qx / <<<"$deja" && ! passage_en_cours; then return 0; fi
+  if [ "$COMMUN_PERMIS" = oui ]; then
+    mkdir -p "$HOME/$COMMUN"; chmod 0700 "$HOME/$COMMUN"
+    voulu+=("/$COMMUN" "$HOME/$COMMUN/")
+  fi
+  if [ "$DOCUMENTS" = oui ] && ! { grep -qx /Documents <<<"$deja" && grep -qx /Bureau <<<"$deja"; }; then
+    if docs="$(dossier_session DOCUMENTS)" && bureau="$(dossier_session DESKTOP)" && [ "$docs" != "$bureau" ]; then
+      octets="$(du -scb --exclude='*.desktop' "$docs" "$bureau" 2>/dev/null | tail -1 | cut -f1)"
+      if [ "${octets:-0}" -le $(( QUOTA_GO * 1000000000 )) ]; then
+        chmod go-rwx "$docs" "$bureau"
+        voulu+=(/Documents "$docs/" /Bureau "$bureau/")
+      else
+        prevenir "Documents et Bureau pèsent $(( octets / 1000000000 )) Go, plus que les $QUOTA_GO Go permis : ils restent seulement sur ce PC. Rien n'a été modifié."
+      fi
+    fi
+  fi
+  python3 -I - "$CFG" "$SERVEUR" "$PASSAGE" "$COMMUN" "${voulu[@]}" <<'PY'
+import os, re, sys
+cfg, serveur, dossier_passage, commun, voulu = *sys.argv[1:5], sys.argv[5:]
+lignes = open(cfg, encoding="utf-8").read().splitlines(); avant = sorted(lignes)
+compte = next(m[1] for l in lignes if (m := re.match(r"(\d+)\\url=(.*)$", l)) and m[2].strip('"').rstrip("/") == serveur)
+pre = compte + "\\Folders\\"
+groupes = {}
+for l in lignes:
+    if l.startswith(pre): groupes.setdefault(l[len(pre):].split("\\")[0], []).append(l)
+passage = [g for g, ls in groupes.items() if any("\\localPath=" in l and l.split("=", 1)[1].rstrip("/") == dossier_passage for l in ls)]
+deja = {l.split("=", 1)[1] for ls in groupes.values() for l in ls if "\\targetPath=" in l}
+lignes = [l for l in lignes if not any(l.startswith(pre + g + "\\") for g in passage)]
+numero = max([int(g) for g in groupes if g.isdigit()] + [0]) + 1
+neuves = []
+for cible, local in zip(voulu[::2], voulu[1::2]):
+    if cible in deja: continue
+    p = f"{pre}{numero}\\"; numero += 1
+    neuves += [p + "ignoreHiddenFiles=false", p + "journalPath=", p + f"localPath={local}", p + "paused=false",
+               p + f"targetPath={cible}", p + "version=2", p + "virtualFilesMode=off"]
+i = lignes.index("[Accounts]") + 1
+lignes[i:i] = neuves
+# Garde-fou : dossier entier vidé, ou plus de 20 fichiers supprimés d'un coup, ici ou ailleurs : le client demande avant.
+lignes = [l for l in lignes if not l.startswith(("promptDeleteAllFiles=", "deleteFilesThreshold="))]
+g = lignes.index("[General]") + 1
+lignes[g:g] = ["promptDeleteAllFiles=true", "deleteFilesThreshold=20"]
+# La question met le dossier en pause ; session fermée sans réponse, il y resterait pour toujours, sans message. Nos
+# dossiers repartent donc à chaque session, et le client repose la question.
+nous = {g for g, ls in groupes.items() for l in ls if "\\targetPath=" in l and l.split("=", 1)[1] in ("/" + commun, "/Documents", "/Bureau")}
+lignes = [pre + g + "\\paused=false" if (g := l[len(pre):].split("\\")[0]) in nous and l == pre + g + "\\paused=true" else l for l in lignes]
+if sorted(lignes) == avant: sys.exit(0)
+tmp = cfg + ".fullclear"
+with open(tmp, "w", encoding="utf-8") as f: f.write("\n".join(lignes) + "\n")
+os.replace(tmp, cfg)
+PY
+}
+
+# Premier réglage, repris au début s'il a été coupé (extinction, mot de passe pas tapé) : rien n'est encore relié.
+if ! compte_configure || passage_en_cours; then
+  attente="${FC_PAUSE:-15}"
+  until serveur_repond; do
+    sleep "$attente"
+    [ "$attente" -ge 30 ] || attente=$(( attente * 2 ))   # au plus une demi-minute après le retour du VPN
+  done
+  mkdir -p "$PASSAGE"
+  compte_configure || printf '[General]\noverrideServerUrl=%s\noverrideLocalDir=%s\nisVfsEnabled=false\nlaunchOnSystemStartup=false\n' \
+    "$SERVEUR" "$PASSAGE" > "$CFG"
+  lancer 1000000000000000 0   # aucun téléchargement dans le dossier de passage
+  # Tant que l'employé n'a pas autorisé l'accès : simple coup d'œil local toutes les 3 s, rien n'est demandé au serveur.
+  until compte_configure; do kill -0 "$client" 2>/dev/null || exit 0; sleep 3; done
+  pause="${FC_PAUSE_REGLAGE:-3}"; debut=$SECONDS; prevenu=0
+  until serveur_pret; do
+    kill -0 "$client" 2>/dev/null || exit 0
+    if [ "$prevenu" = 0 ] && [ $(( SECONDS - debut )) -ge "${FC_DELAI_ALERTE:-300}" ]; then
+      prevenir "Les dossiers Full Clear ne sont pas encore reliés : le serveur ne répond pas comme prévu. Nouvel essai automatique. Si cela dure, prévenir l'administrateur."
+      prevenu=1
+    fi
+    sleep "$pause"; pause=$(( pause * 2 )); [ "$pause" -le 60 ] || pause=60
+  done
+  arreter
+  regler_paires || { prevenir "Réglage des dossiers impossible : nouvel essai à la prochaine session."; exit 1; }
+  # Dossier de passage : seulement des dossiers vides et le journal du client ; un vrai fichier y resterait.
+  find "$PASSAGE" -maxdepth 1 -type f \( -name '.sync_*' -o -name '.nextcloudsync.log' -o -name '.owncloudsync.log' \) -delete
+  find "$PASSAGE" -depth -type d -empty -delete
+  if [ -e "$SIGNETS" ]; then grep -vF "file://$PASSAGE" "$SIGNETS" > "$SIGNETS.tmp"; mv -f "$SIGNETS.tmp" "$SIGNETS"; fi
+  rm -f "$AUTRE_LANCEMENT"
+  [ "$COMMUN_PERMIS" = oui ] || prevenir "« $COMMUN » n'est pas encore ouvert pour ce compte : Documents et Bureau sont reliés. Prévenir l'administrateur si le dossier commun manque."
+else
+  # Commun pas encore relié (accès donné plus tard) : une question au serveur par session, sans insister.
+  if ! paires | grep -qxF -e "/$COMMUN" -e /; then serveur_pret || true; fi
+  regler_paires || true
+fi
+
+# Signet du commun dans Fichiers, posé une seule fois : retiré par l'employé, il ne revient pas. Documents y est déjà.
+if [ ! -e "$SIGNET_FAIT" ] && paires | grep -qxF "/$COMMUN"; then
+  printf 'file://%s %s\n' "$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$HOME/$COMMUN")" "$COMMUN" >> "$SIGNETS"
+  : > "$SIGNET_FAIT"
+fi
+
+lancer $(( LIBRE_GO * 1000000000 )) $(( LIBRE_GO * 500000000 ))
+wait "$client"
+rm -f "$AUTRE_LANCEMENT"

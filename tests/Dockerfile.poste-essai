@@ -11,5 +11,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv python3 python3-apt sudo \
       ca-certificates dbus libglib2.0-bin desktop-file-utils gsettings-desktop-schemas dconf-gsettings-backend xterm dracut polkitd xdg-utils ${PAQUETS} \
  && rm -rf /var/lib/apt/lists/*
+# Le VPN est actif par défaut : un PC d'essai ne doit JAMAIS appeler le vrai serveur. Adresse sans existence (.invalid),
+# lue par poste-local.yml et poste-pull.yml comme une option activée sur place.
+RUN install -d -m 0700 /etc/fullclear && printf 'base_vpn_serveur: "https://vpn.essai.invalid"\n' > /etc/fullclear/options.yml
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

@@ -17,6 +17,19 @@
 # Ce qui est passé revient au prochain démarrage. Le drapeau n'est retiré que si la liaison est faite
 # (/etc/sssd/conf.d/90-liaison.conf, écrit seulement après un test réussi).
 set -uo pipefail
+# Ctrl+C, Ctrl+\ et Ctrl+Z ignorés ici et dans tout ce qui est lancé d'ici (hérité) : une touche ne coupe jamais dpkg
+# au milieu d'une installation. Les délais des questions (read -t), « p » pour passer et le menu Wi-Fi n'utilisent
+# pas ces signaux et marchent toujours. Arrêt du poste (SIGTERM) : fichier de progression et commande en cours
+# nettoyés.
+trap '' INT QUIT TSTP
+progression_fichier=""; progression_pid=""
+nettoyer() {
+  # La commande en cours et ses enfants directs (sous systemd, tout le groupe du service est arrêté de toute façon).
+  if [ -n "$progression_pid" ]; then pkill -TERM -P "$progression_pid" 2>/dev/null; kill "$progression_pid" 2>/dev/null; fi
+  [ -z "$progression_fichier" ] || rm -f "$progression_fichier"
+}
+trap nettoyer EXIT
+trap 'nettoyer; exit 143' TERM HUP
 racine="${FC_RACINE:-/usr/share/fullclear/poste}"
 drapeau=/etc/fullclear/premier-demarrage
 etat_dir=/var/lib/fullclear
@@ -66,6 +79,32 @@ wifi() {
   if [ -x /usr/local/sbin/fullclear-wifi ]; then timeout --foreground 300 /usr/local/sbin/fullclear-wifi || true
   else echo "Menu Wi-Fi absent sur ce poste."; sleep 2; fi
 }
+# Lance une commande longue sans afficher sa sortie, avec une ligne rafraîchie toutes les 2 s : temps écoulé et étape
+# en cours (titre « == N. » de installer-poste.sh, ou nom de la tâche Ansible ; jamais une valeur, les secrets sont
+# masqués par no_log). La sortie va dans /run/fullclear (0700, root), effacée à la fin ; le journal complet reste
+# /var/log/fullclear-installation.log.
+avec_progression() {
+  local sortie pid debut etape ecoule code
+  install -d -m 0700 -o root -g root /run/fullclear
+  sortie="$(umask 077; mktemp /run/fullclear/progression.XXXXXX)"
+  progression_fichier="$sortie"
+  "$@" </dev/null >"$sortie" 2>&1 &
+  pid=$!
+  progression_pid="$pid"
+  debut=$(date +%s)
+  while kill -0 "$pid" 2>/dev/null; do
+    etape="$(grep -a -E '^(== [0-9]+\. |TASK \[)' "$sortie" 2>/dev/null | tail -1 \
+             | sed -E 's/^== //; s/^TASK \[(base : )?//; s/\] \**$//' | tr -d '\000-\037\177' | cut -c1-58 | iconv -f UTF-8 -t UTF-8 -c 2>/dev/null)"
+    ecoule=$(( $(date +%s) - debut ))
+    printf '\r\033[K  %02d:%02d  %s' $(( ecoule / 60 )) $(( ecoule % 60 )) "${etape:-préparation}"
+    sleep 2
+  done
+  wait "$pid"; code=$?
+  progression_pid=""
+  printf '\r\033[K'
+  rm -f "$sortie"; progression_fichier=""
+  return "$code"
+}
 titre() {
   clear 2>/dev/null || true
   cat <<'TXT'
@@ -81,16 +120,17 @@ if [ "$HORS_LIGNE" = oui ]; then
   pool=/var/lib/fullclear/paquets
   if [ ! -e /var/lib/fullclear/finalisation/installation.ok ] && [ -s "$pool/Packages" ]; then
     titre
-    printf '\nInstallation des logiciels depuis la clé, sans réseau (3 à 5 minutes).\n'
-    printf 'Ne pas éteindre le poste. Journal : /var/log/fullclear-installation.log\n\n'
+    printf '\nInstallation des logiciels depuis la clé, sans réseau (5 à 10 minutes).\n'
+    printf 'Ne pas éteindre le poste. La ligne ci-dessous montre le temps écoulé et l'"'"'étape en cours.\n'
+    printf 'Journal : /var/log/fullclear-installation.log\n\n'
     mkdir -p /etc/fullclear/finalisation /var/lib/fullclear/finalisation
     chmod 0700 /etc/fullclear/finalisation
     vide=/etc/fullclear/finalisation/secrets
     [ -e "$vide" ] || { : > "$vide"; chmod 0600 "$vide"; }
     # FC_OPTIONS_ESSAI : options en plus pour les essais en conteneur.
     # shellcheck disable=SC2086
-    if bash "$racine/installer-poste.sh" --sans-serveur --secrets-fichier "$vide" --paquets-locaux "$pool" \
-         ${FC_OPTIONS_ESSAI:-} </dev/null >/dev/null 2>&1; then
+    if avec_progression bash "$racine/installer-poste.sh" --sans-serveur --secrets-fichier "$vide" --paquets-locaux "$pool" \
+         ${FC_OPTIONS_ESSAI:-}; then
       echo "locale $(date -u +%Y-%m-%dT%H:%M:%SZ)" > /var/lib/fullclear/finalisation/installation.ok
       rm -rf "$pool"
       echo "Logiciels installés."
@@ -138,13 +178,13 @@ else
   printf 'de passe RustDesk (facultatif : Entrée pour passer). Rien de ce que vous tapez n'"'"'est affiché.\n'
 fi
 printf 'Sans réponse pendant %s minutes, l'"'"'écran de connexion arrive.\n' "$(( INACTIVITE / 60 ))"
-essai=0
+code=1
 while true; do
-  essai=$(( essai + 1 ))
   options=(--exiger-annuaire)
   [ "$chiffre" = 0 ] || options+=(--chiffrement --tang-thp "$TANG_THP" --tang-url "$TANG_URL")
-  # RustDesk n'est demandé qu'au premier essai.
-  [ "$essai" = 1 ] || options+=(--sans-question-rustdesk)
+  # RustDesk : le mot de passe n'est appliqué que si l'installation réussit (handlers à la fin d'Ansible). Il est donc
+  # redemandé à chaque essai tant qu'un essai n'a pas réussi ; il n'est jamais gardé sur le disque.
+  [ "$code" != 0 ] || options+=(--sans-question-rustdesk)
   # FC_OPTIONS_ESSAI : options en plus pour les essais en conteneur (par exemple --sans-artcraft).
   # shellcheck disable=SC2086
   bash "$racine/installer-poste.sh" "${options[@]}" ${FC_OPTIONS_ESSAI:-}; code=$?

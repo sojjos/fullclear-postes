@@ -4,7 +4,7 @@ Wants=network-online.target
 # Pas d'After=plymouth-quit-wait.service : il attend que l'écran de démarrage se ferme, ce que fait l'écran de
 # connexion, lui-même placé APRÈS ce service (Before=display-manager) : interblocage vu sur la Surface (Xubuntu
 # 26.04, « Job plymouth-quit-wait.service/start running … / no limit »). Ce service ferme lui-même l'écran de
-# démarrage (ExecStartPre=plymouth quit) avant d'afficher ses questions sur tty1.
+# démarrage (ExecStartPre=plymouth quit) avant d'afficher ses questions sur la console 8.
 After=network-online.target systemd-user-sessions.service plymouth-start.service
 Before=display-manager.service getty@tty1.service
 ConditionPathExists=/etc/fullclear/premier-demarrage
@@ -12,12 +12,14 @@ ConditionPathExists=/etc/fullclear/premier-demarrage
 [Service]
 Type=oneshot
 ExecStartPre=-/usr/bin/plymouth quit
-ExecStartPre=-/usr/bin/chvt 1
+# Console 8, pas la 1 : les messages du système (cloud-init, noyau) restent sur la console 1 et ne se mélangent plus
+# à cet écran. L'écran de connexion reprend ensuite sa propre console (GDM : 1, LightDM : 7).
+ExecStartPre=-/usr/bin/chvt 8
 ExecStart=/usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh
 StandardInput=tty-force
 StandardOutput=tty
 StandardError=tty
-TTYPath=/dev/tty1
+TTYPath=/dev/tty8
 TTYReset=yes
 TTYVHangup=yes
 # Jamais d'attente sans fin avant l'écran de connexion : chaque question passe seule après 2 minutes sans réponse

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Dossiers Full Clear
+Comment=Dossiers partagés Full Clear (Nextcloud)
+Exec=/usr/local/bin/fullclear-nextcloud
+Icon=Nextcloud
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-Delay=10

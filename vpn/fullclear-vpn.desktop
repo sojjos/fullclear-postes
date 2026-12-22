@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VPN Full Clear
+Comment=Voir, couper ou remettre le VPN de ce PC (administrateurs)
+Keywords=vpn;réseau;tailscale;
+Exec=/usr/local/bin/fullclear-vpn-fenetre
+Icon=network-vpn
+Categories=System;Settings;
+Terminal=false

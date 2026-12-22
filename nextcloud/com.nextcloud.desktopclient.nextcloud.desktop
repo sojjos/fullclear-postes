@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dossiers Full Clear
+Comment=Dossiers partagés Full Clear (Nextcloud)
+Keywords=Nextcloud;fichiers;dossiers;commun;partage;
+Exec=/usr/local/bin/fullclear-nextcloud
+Icon=Nextcloud
+Categories=Utility;
+Terminal=false
+SingleMainWindow=true

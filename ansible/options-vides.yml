@@ -1,0 +1,3 @@
+---
+# Lu à la place de /etc/fullclear/options.yml quand aucune option n'a été activée sur place (fullclear-activer).
+base_options_sur_place: false

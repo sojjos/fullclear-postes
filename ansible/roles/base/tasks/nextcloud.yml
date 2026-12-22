@@ -1,0 +1,129 @@
+---
+# Dossiers partagés Full Clear (Nextcloud), seulement par le VPN : base_nextcloud ET base_vpn_actif. Le rôle installe le
+# client et le lanceur de session (nextcloud/fullclear-nextcloud) ; aucun compte, aucun jeton ici.
+- name: Installer la commande d'activation sur place (VPN, dossiers partagés)
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/nextcloud/fullclear-activer"
+    dest: /usr/local/sbin/fullclear-activer
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Dire que les dossiers partagés attendent le VPN
+  ansible.builtin.debug:
+    msg: "base_nextcloud est à true mais base_vpn_actif est à false : dossiers partagés non installés."
+  when:
+    - base_nextcloud | bool
+    - not (base_vpn_actif | bool)
+
+- name: Installer les dossiers partagés
+  when:
+    - base_nextcloud | bool
+    - base_vpn_actif | bool
+  block:
+    - name: Vérifier l'adresse du serveur de fichiers
+      ansible.builtin.assert:
+        that:
+          - base_nextcloud_serveur is match('^https://[A-Za-z0-9.-]+(:[0-9]+)?\Z')
+          - base_nextcloud_noeud is match('^[a-z0-9-]+\Z')
+          - base_nextcloud_etiquette is match('^tag:[a-z0-9-]+\Z')
+          - base_nextcloud_commun is match('^[^/"$`\\\\]+\Z')
+        fail_msg: "base_nextcloud_serveur (https://nom), base_nextcloud_noeud, base_nextcloud_etiquette ou base_nextcloud_commun invalide."
+        quiet: true
+
+    - name: Installer le client Nextcloud et le trousseau
+      ansible.builtin.apt:
+        name: [nextcloud-desktop, gnome-keyring, libpam-gnome-keyring, libsecret-tools, libnotify-bin, xdg-user-dirs, curl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Installer l'intégration à Fichiers (GNOME)
+      ansible.builtin.apt:
+        name: nautilus-nextcloud
+        state: present
+      when: base_bureau_effectif == 'gnome'
+
+    - name: Créer les dossiers de réglages
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [/etc/Nextcloud, /usr/local/share/applications]
+
+    # confirmExternalStorage=false : le dossier commun est vu par le client comme un stockage externe ; sans cela, il
+    # demanderait une confirmation et ne synchroniserait pas le commun.
+    # Pas de moveToTrash : sans effet avec le client 4.0.6 sous Linux (propagatorjobs.cpp : la corbeille du PC ne sert que
+    # sous Windows). Un fichier supprimé ailleurs est effacé du PC ; il se récupère dans la corbeille du serveur.
+    - name: Régler le client pour tous les employés
+      ansible.builtin.copy:
+        dest: "/etc/Nextcloud/{{ item.nom }}"
+        content: "{{ item.contenu }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - nom: Nextcloud.conf
+          contenu: |
+            [General]
+            skipUpdateCheck=true
+            confirmExternalStorage=false
+            useNewBigFolderSizeLimit=true
+            newBigFolderSizeLimit={{ base_nextcloud_gros_dossier_mo | int }}
+        - nom: fullclear.conf
+          contenu: |
+            # Écrit par Ansible (rôle base, nextcloud.yml), lu par fullclear-nextcloud.
+            SERVEUR="{{ base_nextcloud_serveur }}"
+            LIBRE_GO={{ base_nextcloud_libre_go | int }}
+            COMMUN="{{ base_nextcloud_commun }}"
+            DOCUMENTS={{ 'oui' if base_nextcloud_documents | bool else 'non' }}
+            QUOTA_GO={{ base_nextcloud_quota_go | int }}
+        - nom: vpn.conf
+          contenu: |
+            # Écrit par Ansible (rôle base, nextcloud.yml), lu par fullclear-vpn pour tenir /etc/hosts à jour.
+            NOM={{ base_nextcloud_hote }}
+            NOEUD={{ base_nextcloud_noeud }}
+            ETIQUETTE={{ base_nextcloud_etiquette }}
+      loop_control:
+        label: "{{ item.nom }}"
+
+    - name: Installer le lanceur de session
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/nextcloud/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: fullclear-nextcloud, dest: /usr/local/bin/fullclear-nextcloud, mode: "0755" }
+        - { src: fullclear-nextcloud.desktop, dest: /etc/xdg/autostart/fullclear-nextcloud.desktop, mode: "0644" }
+        - src: com.nextcloud.desktopclient.nextcloud.desktop
+          dest: /usr/local/share/applications/com.nextcloud.desktopclient.nextcloud.desktop
+          mode: "0644"
+      loop_control:
+        label: "{{ item.dest }}"
+
+# Interrupteur coupé : plus de lancement automatique. Les fichiers des employés et le paquet restent.
+- name: Retirer le lanceur des dossiers partagés (interrupteur coupé)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/xdg/autostart/fullclear-nextcloud.desktop
+    - /usr/local/share/applications/com.nextcloud.desktopclient.nextcloud.desktop
+    - /usr/local/bin/fullclear-nextcloud
+    - /etc/Nextcloud/fullclear.conf
+    - /etc/Nextcloud/Nextcloud.conf
+    - /etc/Nextcloud/vpn.conf
+  when: not (base_nextcloud | bool and base_vpn_actif | bool)
+
+# unsafe_writes : seulement si le remplacement d'un coup est impossible (conteneur d'essai).
+- name: Retirer l'adresse du serveur de fichiers (interrupteur coupé)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '# Full Clear : serveur de fichiers \(VPN\)$'
+    state: absent
+    unsafe_writes: true
+  when: not (base_nextcloud | bool and base_vpn_actif | bool)

@@ -133,6 +133,32 @@ grep -q "répond : SSSD sera configuré" "$travail/sortie-4.txt" && ok "serveur 
 grep -q "ATTENTION : commit installé inconnu" "$travail/sortie-4.txt" && ok "archive sans identifiant de commit : avertissement affiché" || ko "avertissement commit inconnu"
 if grep -q "failed=0" <(bilan 4); then ok "SSSD ajouté ($(bilan 4))"; else ko "SSSD ajouté"; tail -30 "$travail/sortie-4.txt"; fi
 dans bash /root/essai-ldap.sh controler > "$travail/ldap.txt" 2>&1 && ok "essai LDAP : connexion, groupes, hors ligne 30 jours" || { ko "essai LDAP"; grep ÉCHEC "$travail/ldap.txt" || tail -15 "$travail/ldap.txt"; }
+docker cp -q tests/essai-trousseau.sh poste-installe:/root/essai-trousseau.sh
+dans bash /root/essai-trousseau.sh > "$travail/trousseau.txt" 2>&1 && ok "trousseau de session avec un compte de l'annuaire : $(grep -c '  OK' "$travail/trousseau.txt") contrôles" || { ko "trousseau"; grep ÉCHEC "$travail/trousseau.txt"; }
+# Administrateur avec un compte de l'annuaire ajouté au groupe sudo du PC (cas de Joska) : pkexec accepte SON mot de passe.
+dans bash -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pkexec polkitd >/dev/null 2>&1; gpasswd -a alice.martin@fullclear.be sudo >/dev/null; systemctl reset-failed sssd; systemctl restart sssd polkit; sleep 3'
+# Agent polkit lancé sous le nom d'alice, comme celui du bureau (l'agent texte de pkexec, en root, ne marche pas ici).
+dans tee /usr/local/bin/essai-agent >/dev/null <<'SH'
+#!/bin/bash
+pkttyagent --process $$ & sleep 2
+pkexec --disable-internal-agent /usr/bin/id -u > /tmp/resultat-pkexec 2>&1; echo "code $?" >> /tmp/resultat-pkexec
+kill %1
+SH
+dans chmod 755 /usr/local/bin/essai-agent
+essai_pkexec() {  # mot de passe : attend la question, choisit alice dans la liste, répond
+  dans sh -c ': > /tmp/resultat-pkexec; chmod 666 /tmp/resultat-pkexec'
+  mkfifo "$travail/touches"; : > "$travail/pkx.txt"
+  timeout -k 2 40 docker exec -i poste-installe runuser -u alice.martin@fullclear.be -- script -qefc essai-agent /dev/null < "$travail/touches" > "$travail/pkx.txt" 2>&1 & local essai=$!
+  exec 7> "$travail/touches"
+  for _ in $(seq 15); do grep -q "Choose identity" "$travail/pkx.txt" && break; sleep 1; done
+  tr -d '\r' < "$travail/pkx.txt" | sed -n 's/^ *\([0-9]*\)\. .*alice\.martin@fullclear\.be.*/\1/p' | head -1 >&7; sleep 3
+  printf '%s\n' "$1" >&7; sleep 5; exec 7>&-; wait "$essai" || true; rm -f "$travail/touches"
+  dans cat /tmp/resultat-pkexec
+}
+essai_pkexec Essai-Alice-1 > "$travail/pk1.txt"; grep -qx 0 "$travail/pk1.txt" && grep -qx "code 0" "$travail/pk1.txt" \
+  && ok "administrateur de l'annuaire (groupe sudo) : son propre mot de passe suffit pour agir" || { ko "polkit avec un compte de l'annuaire"; cat "$travail/pkx.txt" "$travail/pk1.txt"; }
+essai_pkexec mauvais-1 > "$travail/pk2.txt"; grep -qx "code 0" "$travail/pk2.txt" && ko "mauvais mot de passe accepté" || ok "mauvais mot de passe : refusé"
+dans gpasswd -d alice.martin@fullclear.be sudo >/dev/null
 dans env BUREAU="$bureau" bash /root/verifier-poste.sh > "$travail/verif-2.txt" 2>&1 && ok "verifier-poste.sh complet : tout passe" || { ko "verifier-poste.sh complet"; grep ÉCHEC "$travail/verif-2.txt" || true; }
 n_fond="$(grep -cE '^  OK +(fond Full Clear installé|GNOME : fond du bureau = fond Full Clear|GNOME : écran verrouillé = fond Full Clear|GDM : fond de l.écran de connexion = fond Full Clear|XFCE : fond = fond Full Clear|LightDM : fond du greeter = fond Full Clear)' "$travail/verif-2.txt" || true)"
 attendu=4; [ "$bureau" = xfce ] && attendu=3

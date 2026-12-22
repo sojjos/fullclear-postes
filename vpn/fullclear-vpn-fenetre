@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Full Clear : fenêtre « VPN Full Clear » pour les administrateurs du PC (groupe sudo). Lecture de l'état sans droit ;
+# couper, remettre et voir l'adresse d'approbation passent par pkexec (politique be.fullclear.vpn.*), avec le mot de passe
+# d'un administrateur. Mêmes actions dans le Terminal : sudo fullclear-vpn couper | remettre.
+set -uo pipefail
+TITRE="VPN Full Clear"
+SCRIPT=/usr/local/sbin/fullclear-vpn
+id -nG | tr ' ' '\n' | grep -qx sudo || { zenity --error --title="$TITRE" --text="Réservé aux administrateurs de ce PC." 2>/dev/null; exit 1; }
+agir() {  # action, message d'échec
+  local sortie code
+  sortie="$(pkexec "$SCRIPT" "$1" 2>&1)"; code=$?
+  # 126 : demande de mot de passe fermée ; 127 : refusé.
+  [ "$code" = 0 ] || [ "$code" = 126 ] || zenity --error --no-markup --title="$TITRE" --text="$2" 2>/dev/null
+  printf '%s' "$sortie"; return "$code"
+}
+while true; do
+  read -r etat adresse < <(tailscale status --json 2>/dev/null | python3 -I -c '
+import json, sys
+s = json.load(sys.stdin); ip = [a for a in (s.get("TailscaleIPs") or []) if ":" not in a]
+print(s.get("BackendState") or "inconnu", ip[0] if ip else "aucune")' 2>/dev/null || echo "inconnu aucune")
+  pc="Nom du PC : $(hostname)"
+  if [ ! -e /var/lib/fullclear/vpn-inscrit ]; then
+    choix="$(zenity --question --icon=network-vpn --no-markup --title="$TITRE" --width=420 --ok-label="Voir l'adresse" --cancel-label="Fermer" --extra-button="Actualiser" \
+      --text="PAS ENCORE APPROUVÉ"$'\n\n'"$pc"$'\n\n'"Ce PC attend d'être approuvé sur le serveur VPN." 2>/dev/null)"; code=$?
+    [ "$choix" = Actualiser ] && continue
+    [ "$code" = 0 ] || exit 0
+    url="$(agir approbation "Impossible de lire l'adresse.")" || continue
+    case "$url" in
+      https://*) zenity --entry --title="$TITRE" --width=520 --ok-label="Fermer" --entry-text="$url" \
+                   --text="Ouvrir cette adresse pour approuver le PC « $(hostname) »."$'\n'"N'approuver qu'un PC que l'on a devant soi." >/dev/null 2>&1 || true ;;
+      *) zenity --info --no-markup --title="$TITRE" --text="Pas encore d'adresse : vérifier le réseau, puis attendre une minute." 2>/dev/null ;;
+    esac
+    continue
+  fi
+  if [ "$etat" = Running ]; then
+    texte="RELIÉ"$'\n\n'"$pc"$'\n'"Adresse VPN : $adresse"$'\n\n'"Si vous le coupez, il revient seul au prochain démarrage du PC."; bouton=Couper; action=couper
+  else
+    texte="COUPÉ"$'\n\n'"$pc"$'\n\n'"Il revient seul au prochain démarrage du PC."; bouton=Remettre; action=remettre
+  fi
+  choix="$(zenity --question --icon=network-vpn --no-markup --title="$TITRE" --width=420 --ok-label="$bouton" --cancel-label="Fermer" --extra-button="Actualiser" --text="$texte" 2>/dev/null)"; code=$?
+  [ "$choix" = Actualiser ] && continue
+  [ "$code" = 0 ] || exit 0
+  agir "$action" "L'action n'a pas abouti. Vérifier le réseau, puis réessayer." >/dev/null
+done

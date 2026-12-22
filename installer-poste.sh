@@ -379,7 +379,7 @@ elif [ -z "$coffre" ]; then
   if [ "$question_rustdesk" = 0 ]; then
     info "RustDesk : pas de question (déjà demandé ; réglage plus tard avec la même commande)."
   elif [ -n "$rustdesk_serveur" ]; then
-    rustdesk_mdp="$(lire_mdp_facultatif "Mot de passe permanent RustDesk")"
+    rustdesk_mdp="$(lire_mdp_facultatif "Choisissez un mot de passe pour prendre ce PC en main à distance")"
   else
     rustdesk_config="$(lire_secret "Configuration du serveur RustDesk (chaîne exportée ; vide = plus tard) : ")"
     if [ -n "$rustdesk_config" ]; then
@@ -409,7 +409,9 @@ elif [ -z "$secrets_fichier" ] && printf '%s' "$cle_ssh" | grep -q EXEMPLE; then
 fi
 rustdesk_reglages=false
 if [ -n "$rustdesk_config" ] || [ -n "$coffre" ]; then rustdesk_reglages=true; fi
-if [ -n "$rustdesk_serveur" ] && [ -n "$rustdesk_mdp" ]; then rustdesk_reglages=true; fi
+# Serveur et clé publique de l'ISO : appliqués dans tous les cas ; seul le mot de passe permanent est facultatif.
+if [ -n "$rustdesk_serveur" ]; then rustdesk_reglages=true; fi
+rustdesk_mdp_donne=false; [ -z "$rustdesk_mdp" ] && [ -z "$coffre" ] || rustdesk_mdp_donne=true
 
 dire "6. Comptes locaux existants"
 info "Membres du groupe sudo avant : $(getent group sudo | cut -d: -f4)"
@@ -463,7 +465,12 @@ if [ "$artcraft" = true ]; then info "Appliqué : Google Chrome, applications Ar
 else info "Appliqué : Google Chrome. SAUTÉ    : applications ArtCraft (--sans-artcraft)."; fi
 [ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 30 jours." \
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."
-[ "$rustdesk_reglages" = true ] || info "SAUTÉ    : réglages RustDesk (serveur et mot de passe). Relancer avec la chaîne de configuration."
+if [ "$rustdesk_reglages" != true ]; then
+  info "SAUTÉ    : réglages RustDesk (serveur et mot de passe). Relancer avec la chaîne de configuration."
+elif [ -n "$rustdesk_serveur" ] && [ "$rustdesk_mdp_donne" = false ]; then
+  info "Appliqué : serveur RustDesk $rustdesk_serveur et sa clé publique."
+  info "Mot de passe de prise en main : non choisi ; un mot de passe déjà réglé reste inchangé (README, section RustDesk)."
+fi
 [ -n "$cle_ssh" ] || info "SAUTÉ    : clé SSH de l'administrateur."
 if [ "$chiffrement" = true ]; then info "Appliqué : disque lié au serveur Tang ($tang_url), clé de secours ajoutée, phrase temporaire supprimée."
 else info "SAUTÉ    : chiffrement du disque (impossible sur un disque déjà installé ; réinstaller avec la clé USB)."; fi

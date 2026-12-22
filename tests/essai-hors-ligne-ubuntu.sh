@@ -70,6 +70,8 @@ dans dpkg -s ansible-core >/dev/null 2>&1 && ok "Ansible installé depuis le poo
 echo "2. Premier démarrage SANS RÉSEAU : rôle complet depuis le pool"
 dans bash -c "for g in adm cdrom dip lpadmin plugdev sudo users; do getent group \$g >/dev/null || groupadd -r \$g; done
   useradd -m -s /bin/bash -G adm,cdrom,dip,lpadmin,plugdev,sudo,users install && echo 'install:$ADMIN_MDP' | chpasswd"
+# Dossiers partagés et VPN demandés : le client vient du pool ; Tailscale (à télécharger) ne doit pas faire échouer.
+dans bash -c 'mkdir -p /etc/fullclear; printf "base_vpn_actif: true\nbase_nextcloud: true\nbase_vpn_serveur: https://vpn.essai.invalid\n" > /etc/fullclear/options.yml'
 debut=$(date +%s)
 dans script -qec "bash /usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/pd.txt" 2>&1 || true
 duree=$(( $(date +%s) - debut ))
@@ -80,6 +82,8 @@ for p in google-chrome-stable libreoffice-writer libreoffice-l10n-fr rustdesk pd
   dans dpkg -s "$p" >/dev/null 2>&1 || ko "$p non installé"
 done
 ok "Chrome, LibreOffice FR, RustDesk, ArtCraft, réglages : installés sur le système de l'ISO, sans réseau"
+dans dpkg -s nextcloud-desktop nautilus-nextcloud >/dev/null 2>&1 && dans test -x /usr/local/bin/fullclear-nextcloud && ! dans sh -c 'command -v tailscale' >/dev/null \
+  && ok "dossiers partagés installés sans réseau (Nautilus compris) ; VPN laissé à la première mise à jour" || ko "dossiers partagés hors ligne"
 dans dpkg -s firefox >/dev/null 2>&1 && ko "firefox (paquet de transition de l'ISO) encore là" || ok "firefox de l'ISO retiré"
 dans apt-get -s -o Debug::NoLocking=1 check > "$travail/check.txt" 2>&1 && ok "apt : aucune dépendance cassée après l'installation hors ligne" || { ko "dépendances cassées"; tail -5 "$travail/check.txt"; }
 dans bash -c 'dpkg -l | grep -E "^(iU|iF|rc )" | grep -v "^rc" | head -3' > "$travail/etats.txt" || true

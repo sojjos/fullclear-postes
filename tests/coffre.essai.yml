@@ -13,3 +13,5 @@ base_sssd_controle_connexion: false
 base_logiciels_artcraft: false
 # LibreOffice : environ 360 paquets, installé une seule fois par tests/essai-bureautique.sh.
 base_logiciels_bureautique: false
+# Jamais le vrai serveur VPN pendant les essais (site.yml).
+base_vpn_serveur: "https://vpn.essai.invalid"

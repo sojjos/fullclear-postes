@@ -18,8 +18,10 @@ docker build -q -t "$image" --build-arg IMAGE="${IMAGE_UBUNTU:-public.ecr.aws/ub
 unite=premier-demarrage/fullclear-premier-demarrage.service
 
 grep -E '^(After|Wants|Requires)=' "$unite" | grep -q 'plymouth-quit-wait' && ko "l'unité attend encore plymouth-quit-wait" || ok "l'unité n'attend pas plymouth-quit-wait"
-grep -q '^Before=display-manager.service' "$unite" && ok "toujours avant l'écran de connexion (questions sur tty1 d'abord)" || ko "Before=display-manager"
+grep -q '^Before=display-manager.service' "$unite" && ok "toujours avant l'écran de connexion (questions sur la console 8 d'abord)" || ko "Before=display-manager"
 grep -q '^ExecStartPre=-/usr/bin/plymouth quit' "$unite" && ok "ferme lui-même l'écran de démarrage" || ko "plymouth quit"
+grep -qx 'TTYPath=/dev/tty8' "$unite" && grep -qx 'ExecStartPre=-/usr/bin/chvt 8' "$unite" \
+  && ok "écran sur la console 8 (messages du système, cloud-init compris, laissés sur la console 1)" || ko "console du premier démarrage"
 # Aucune unité Full Clear placée avant l'écran de connexion ne peut attendre sans fin.
 bloquantes=0
 for f in $(grep -rlE '^Before=.*(display-manager|gdm|lightdm)' --include='*.service' .); do

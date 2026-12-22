@@ -9,8 +9,41 @@
     path: /etc/NetworkManager
   register: base_vpn_networkmanager
 
+# Installation sans réseau depuis la clé (base_paquets_locaux) : Tailscale se télécharge, il est donc posé ensuite par la
+# première mise à jour signée (le choix base_vpn_actif est noté dans /etc/fullclear/poste.yml).
+# Dépôt de Tailscale injoignable (panne, filtrage) : le reste du poste s'installe normalement et le VPN est repris au
+# passage suivant ; un VPN déjà installé garde ses réglages.
+- name: Regarder si le dépôt Tailscale répond
+  ansible.builtin.uri:
+    url: "{{ base_vpn_cle_url }}"
+    method: HEAD
+    timeout: 15
+  register: base_vpn_depot
+  failed_when: false
+  when: base_vpn_actif | bool and base_paquets_locaux | length == 0
+
+- name: Regarder si Tailscale est déjà installé
+  ansible.builtin.stat:
+    path: /usr/bin/tailscale
+  register: base_vpn_installe
+
+- name: Choisir ce qui est possible pour le VPN
+  ansible.builtin.set_fact:
+    base_vpn_depot_repond: "{{ base_vpn_depot.status | default(0) == 200 }}"
+
+- name: Dire que le VPN attend le prochain passage
+  ansible.builtin.debug:
+    msg: "VPN pas encore installé (sans réseau, ou dépôt Tailscale injoignable) : repris à la prochaine mise à jour signée."
+  when:
+    - base_vpn_actif | bool
+    - not (base_vpn_depot_repond | bool)
+    - not base_vpn_installe.stat.exists
+
 - name: Installer le VPN
-  when: base_vpn_actif | bool
+  when:
+    - base_vpn_actif | bool
+    - base_paquets_locaux | length == 0
+    - base_vpn_depot_repond | bool or base_vpn_installe.stat.exists
   block:
     - name: Installer gpg (vérification de la clé du dépôt Tailscale)
       ansible.builtin.apt:
@@ -25,12 +58,14 @@
         dest: /run/fullclear-tailscale-cle.gpg
         mode: "0644"
       changed_when: false
+      when: base_vpn_depot_repond | bool
 
     - name: Vérifier l'empreinte de la clé Tailscale
       ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-tailscale-cle.gpg
       register: base_vpn_cle
       changed_when: false
       failed_when: "('fpr:::::::::' ~ base_vpn_cle_empreinte ~ ':') not in base_vpn_cle.stdout"
+      when: base_vpn_depot_repond | bool
 
     - name: Installer la clé du dépôt Tailscale
       ansible.builtin.copy:
@@ -40,6 +75,7 @@
         owner: root
         group: root
         mode: "0644"
+      when: base_vpn_depot_repond | bool
 
     - name: Déclarer le dépôt Tailscale
       ansible.builtin.copy:
@@ -65,6 +101,7 @@
         name: tailscale
         state: present
         update_cache: true
+      when: base_vpn_depot_repond | bool
 
     - name: Écrire le serveur du VPN
       ansible.builtin.copy:
@@ -90,6 +127,22 @@
         src: /usr/local/sbin/fullclear-vpn
         dest: /usr/local/sbin/fullclear-vpn-etat
         state: link
+
+    # Fenêtre « VPN Full Clear » : raccourci lisible par le groupe sudo seulement (0640), donc invisible pour un employé ;
+    # actions par pkexec, chacune avec le mot de passe d'un administrateur (politique polkit, sans règle).
+    - name: Installer la fenêtre VPN des administrateurs
+      ansible.builtin.copy:
+        src: "{{ base_racine }}/vpn/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: "{{ item.groupe }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: fullclear-vpn-fenetre, dest: /usr/local/bin/fullclear-vpn-fenetre, groupe: root, mode: "0755" }
+        - { src: be.fullclear.vpn.policy, dest: /usr/share/polkit-1/actions/be.fullclear.vpn.policy, groupe: root, mode: "0644" }
+        - { src: fullclear-vpn.desktop, dest: /usr/share/applications/fullclear-vpn.desktop, groupe: sudo, mode: "0640" }
+      loop_control:
+        label: "{{ item.dest }}"
 
     - name: Créer le dossier du complément de tailscaled
       ansible.builtin.file:
@@ -154,4 +207,7 @@
         - /etc/systemd/system/tailscaled.service.d/fullclear.conf
         - /usr/local/sbin/fullclear-vpn
         - /usr/local/sbin/fullclear-vpn-etat
+        - /usr/local/bin/fullclear-vpn-fenetre
+        - /usr/share/polkit-1/actions/be.fullclear.vpn.policy
+        - /usr/share/applications/fullclear-vpn.desktop
         - /etc/NetworkManager/conf.d/90-fullclear-tailscale.conf

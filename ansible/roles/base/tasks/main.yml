@@ -143,5 +143,8 @@
 - name: Inclure le VPN (Tailscale vers Headscale)
   ansible.builtin.include_tasks: vpn.yml
 
+- name: Inclure les dossiers partagés (Nextcloud, par le VPN)
+  ansible.builtin.include_tasks: nextcloud.yml
+
 - name: Inclure la mise à jour automatique signée
   ansible.builtin.include_tasks: pull.yml

@@ -28,7 +28,11 @@ LISTE=(ansible-core curl git openssh-client python3-apt ca-certificates
 ROLE=(openssh-server gpg dconf-cli imagemagick fonts-montserrat unattended-upgrades plymouth plymouth-theme-spinner
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-fr libreoffice-help-fr
       hunspell-fr hyphen-fr mythes-fr fonts-crosextra-carlito fonts-crosextra-caladea language-pack-fr language-pack-gnome-fr
-      ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils)
+      ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils
+      nextcloud-desktop gnome-keyring libpam-gnome-keyring libsecret-tools libnotify-bin xdg-user-dirs)
+# Sans leurs dépendances, déjà sur l'ISO Ubuntu Desktop (Nautilus tirerait tout GNOME, 250 Mo, inutile sous Xubuntu).
+# Nautilus lui-même : le module exige exactement la même version.
+SANS_DEPENDANCES=(nautilus-nextcloud python3-nautilus gir1.2-nautilus-4.1 nautilus nautilus-data libnautilus-extension4)
 
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || arreter "à lancer en root (conteneur ubuntu:26.04)"
@@ -107,6 +111,10 @@ fi
 # (par exemple fontconfig pour écrire le nom du PC sur le fond d'écran).
 apt-get install -y -qq --download-only "${opts[@]}" "${paquets[@]}" "${locaux[@]}" >/dev/null
 cp "$travail/archives/"*.deb "$sortie/"
+if [ "$POOL_COMPLET" = oui ]; then
+  (cd "$travail/archives" && apt-get download -qq "${opts[@]}" "${SANS_DEPENDANCES[@]}" >/dev/null && for p in "${SANS_DEPENDANCES[@]}"; do cp "$p"_*.deb "$sortie/"; done)
+  paquets+=("${SANS_DEPENDANCES[@]}")
+fi
 (cd "$sortie" && apt-ftparchive packages . > Packages 2>/dev/null)
 printf '%s\n' "${LISTE[@]}" > "$sortie/LISTE"
 for p in "${paquets[@]}"; do

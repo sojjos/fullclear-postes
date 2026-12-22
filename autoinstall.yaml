@@ -33,6 +33,9 @@ autoinstall:
   storage:
     layout:
       name: lvm
+      # Tout le disque pour le système. Sans cette ligne, l'installateur Ubuntu n'en donne que la moitié sous 200 Go
+      # (environ 28 Go sur le Surface de 64 Go), le reste étant perdu dans LVM.
+      sizing-policy: all
       # Liste essayée dans l'ordre (subiquity 24.08.1 et suivants, vérifié dans le code de l'ISO 26.04.1) :
       #  1. le plus grand SSD (SSD, NVMe, ou eMMC /dev/mmcblk0 du Surface Laptop Go : disques non rotatifs) ;
       #  2. sinon le plus grand disque, disque dur (HDD) compris : un PC sans SSD s'installe aussi.

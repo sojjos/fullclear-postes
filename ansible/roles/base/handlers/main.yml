@@ -44,7 +44,9 @@
     argv: [rustdesk, --password, "{{ base_rustdesk_mot_de_passe }}"]
   changed_when: true
   no_log: true
-  when: base_rustdesk_appliquer_reglages | bool
+  when:
+    - base_rustdesk_appliquer_reglages | bool
+    - base_rustdesk_mot_de_passe | default('') | length > 0
   listen: Appliquer les réglages RustDesk
 
 - name: Activer la capture d'écran DRM de RustDesk

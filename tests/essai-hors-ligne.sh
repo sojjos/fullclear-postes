@@ -57,7 +57,7 @@ def parcourir(t):
 for f in pathlib.Path(sys.argv[1]).glob("*.yml"):
     parcourir(yaml.safe_load(f.read_text(encoding="utf-8")))
 texte = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
-listes = re.findall(r"^(?:LISTE|ROLE)=\((.*?)\)", texte, re.S | re.M)
+listes = re.findall(r"^(?:LISTE|ROLE|SANS_DEPENDANCES)=\((.*?)\)", texte, re.S | re.M)
 pool = set(" ".join(listes).split()) | {"google-chrome-stable", "rustdesk", "clevis-initramfs", "clevis-tpm2"}
 manque = sorted(noms - pool - {"tailscale"})
 if manque:
@@ -119,9 +119,13 @@ dans bash -c 'mkdir -p /usr/share/fullclear /etc/fullclear && cp -r /cdrom/fullc
   cp /cdrom/fullclear/poste/premier-demarrage/fullclear-premier-demarrage.service /etc/systemd/system/
   touch /etc/fullclear/premier-demarrage; systemctl enable fullclear-premier-demarrage.service >/dev/null 2>&1'
 debut=$(date +%s)
-if dans env FC_CIBLE=/ FC_EN_CIBLE=env sh /cdrom/fullclear/poste/hors-ligne/preparer-cible.sh > "$travail/cible.txt" 2>&1; then
+if dans env FC_PAS_COPIE=1 FC_CIBLE=/ FC_EN_CIBLE=env sh /cdrom/fullclear/poste/hors-ligne/preparer-cible.sh > "$travail/cible.txt" 2>&1; then
   ok "preparer-cible.sh sans réseau en $(( $(date +%s) - debut )) s"
 else ko "preparer-cible.sh"; tail -15 "$travail/cible.txt"; fi
+grep -q "fullclear : copie des logiciels de la clé sur le disque, [0-9]* Mo" "$travail/cible.txt" && grep -q "copie des logiciels terminée" "$travail/cible.txt" && grep -qE "copie des logiciels, [0-9]+ Mo sur [0-9]+ Mo" "$travail/cible.txt" \
+  && ok "avancement de la copie affiché ($(grep -cE "Mo sur" "$travail/cible.txt") lignes)" || ko "avancement de la copie"
+if dans env FC_CIBLE=/root/cible-petite FC_EN_CIBLE=true FC_MARGE_MO=99999999 sh -c 'mkdir -p /root/cible-petite; sh /cdrom/fullclear/poste/hors-ligne/preparer-cible.sh' > "$travail/petit.txt" 2>&1; then ko "disque trop petit accepté"
+else grep -q "disque trop petit" "$travail/petit.txt" && ok "disque trop petit : arrêt avec un message clair" || ko "message du disque trop petit"; fi
 for p in ansible-core curl git clevis clevis-luks clevis-dracut jose cryptsetup; do
   dans dpkg -s "$p" >/dev/null 2>&1 || ko "$p non installé depuis le pool"
 done

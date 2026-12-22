@@ -16,7 +16,12 @@ travail="$(mktemp -d)"
 trap 'rm -rf "$travail"; [ "${GARDER:-0}" = 1 ] || docker rm -f poste-pull serveur-git >/dev/null 2>&1 || true' EXIT
 dans() { docker exec -i poste-pull "$@"; }
 etat() { dans sed -n "s/^$1=//p" /var/lib/fullclear/dernier-passage 2>/dev/null || true; }
-passage() { dans systemctl start fullclear-ansible-pull.service >/dev/null 2>&1; }  # code ≠ 0 si refus
+# Un passage réussi relance le timer, qui peut démarrer aussitôt un autre passage : on l'arrête et on attend la fin de ce
+# passage, sinon « systemctl start » s'y raccroche et l'essai lit son résultat au lieu du nouveau.
+passage() {
+  dans bash -c 'systemctl stop fullclear-ansible-pull.timer; while systemctl is-active fullclear-ansible-pull.service | grep -q activating; do sleep 1; done
+    systemctl start fullclear-ansible-pull.service' >/dev/null 2>&1
+}  # code ≠ 0 si refus
 nom_odoo() { dans sed -n 's/^Name=//p' /usr/share/applications/fullclear-odoo.desktop 2>/dev/null | head -1; }
 
 echo "Clés et faux dépôt"
@@ -57,7 +62,7 @@ printf '[postes]\nposte-pull ansible_connection=community.docker.docker ansible_
 role() {
   local r=0
   (cd ansible && ansible-playbook -i "$travail/inventaire.ini" site.yml -e @../tests/coffre.essai.yml -e base_chrome=false \
-     -e base_sssd=false -e base_pull_depot=http://serveur-git/fullclear-postes.git "$@") || r=$?
+     -e base_sssd=false -e base_vpn_actif=false -e base_pull_depot=http://serveur-git/fullclear-postes.git "$@") || r=$?
   [ -n "${GARDER_TIMER:-}" ] || figer_timer
   return "$r"
 }
@@ -153,6 +158,14 @@ dans env FC_LIBRE_MINIMUM_KO=999999999999 /usr/local/sbin/fullclear-ansible-pull
 [ "$(etat resultat)" = disque-plein ] && ok "disque presque plein : passage sauté, sortie 0 ($(etat detail))" || ko "disque plein ($(etat resultat) : $(etat detail))"
 dans /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1
 [ "$(etat resultat)" = ok ] && ok "verrous libérés : passage fait" || ko "après les verrous ($(etat resultat) : $(etat detail))"
+
+echo "Activation sur place du VPN et des dossiers partagés (poste installé sans eux, comme le ThinkPad)"
+dans grep -q '^base_vpn_actif: false' /etc/fullclear/poste.yml && dans sh -c '! command -v tailscale && ! command -v nextcloud' >/dev/null && ok "avant : VPN et client Nextcloud absents, VPN figé à false dans poste.yml" || ko "état de départ"
+dans /usr/local/sbin/fullclear-activer vpn nextcloud > "$travail/activer.txt" 2>&1 || true
+grep -q "Résultat : ok" "$travail/activer.txt" && dans sh -c 'command -v tailscale && command -v nextcloud && test -x /usr/local/bin/fullclear-nextcloud && test -e /etc/xdg/autostart/fullclear-nextcloud.desktop && systemctl is-enabled fullclear-vpn-inscription.service' >/dev/null \
+  && ok "fullclear-activer vpn nextcloud : installés par la mise à jour signée, sans réinstaller le poste" || { ko "activation sur place"; cat "$travail/activer.txt"; dans journalctl -u fullclear-ansible-pull --no-pager -o cat | grep -E "fatal|msg" | tail -4; }
+passage || true
+[ "$(etat resultat)" = ok ] && dans test -e /etc/xdg/autostart/fullclear-nextcloud.desktop && ok "passage suivant : les options activées sur place restent" || ko "passage suivant ($(etat resultat))"
 
 echo "verifier-poste.sh : section mise à jour automatique"
 dans systemctl start fullclear-ansible-pull.timer

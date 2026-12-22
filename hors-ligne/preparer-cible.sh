@@ -43,7 +43,26 @@ copie="$CIBLE$copie_rel"
 outils="$CIBLE/var/cache/fullclear-apt"
 rm -rf "$copie" "$outils"
 mkdir -p "$copie" "$outils/listes/partial" "$outils/aucune-autre-source"
-cp -a "$pool"/. "$copie/"
+# 2 à 3 Go à copier : contrôle de la place, puis avancement toutes les 10 s (sur l'eMMC d'un Surface, cela dure plusieurs
+# minutes et l'installation semblait bloquée).
+taille="$(du -sm "$pool" | cut -f1)"
+libre="$(df -Pm "$CIBLE" | awk 'NR == 2 { print $4 }')"
+if [ "$libre" -lt $(( taille + ${FC_MARGE_MO:-6000} )) ]; then
+  echo "fullclear : ARRÊT, disque trop petit : $libre Mo libres, il faut $taille Mo pour les logiciels et ${FC_MARGE_MO:-6000} Mo pour les installer" >&2
+  exit 1
+fi
+echo "fullclear : copie des logiciels de la clé sur le disque, $taille Mo ($libre Mo libres). Ne pas éteindre."
+cp -a "$pool"/. "$copie/" &
+copie_pid=$!
+secondes=0
+while kill -0 "$copie_pid" 2>/dev/null; do
+  sleep 1; secondes=$(( secondes + 1 ))
+  if [ $(( secondes % ${FC_PAS_COPIE:-10} )) = 0 ]; then
+    echo "fullclear : copie des logiciels, $(du -sm "$copie" 2>/dev/null | cut -f1) Mo sur $taille Mo"
+  fi
+done
+wait "$copie_pid" || { echo "fullclear : ARRÊT, copie des logiciels interrompue (clé USB ou disque ?)" >&2; exit 1; }
+echo "fullclear : copie des logiciels terminée."
 # Pool de l'ISO seulement : il vient de l'ISO vérifiée (SHA256SUMS), et chaque .deb a été vérifié au moment de la
 # fabrication (outils/preparer-paquets.sh : archive Ubuntu et dépôt Google signés, SHA256 épinglés).
 printf 'deb [trusted=yes] file:%s ./\n' "$copie_rel" > "$outils/sources.list"

@@ -12,6 +12,8 @@
   gather_facts: true
   vars_files:
     - /etc/fullclear/poste.yml
+    # Options activées sur place (fullclear-activer) : l'emportent sur les choix de l'installation.
+    - [/etc/fullclear/options.yml, options-vides.yml]
   vars:
     base_pull_passage: true
     base_sssd_sans_secret: true

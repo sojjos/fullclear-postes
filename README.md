@@ -402,8 +402,8 @@ l'installateur, lecteur PDF du bureau ; Firefox retiré par « Chrome seul ») :
 
 ## VPN (Tailscale vers le serveur Headscale de Full Clear)
 
-Coupé par défaut : `base_vpn_actif: false`. À activer quand le serveur `base_vpn_serveur`
-(défaut `https://vpn.fullclear.be`) est prêt. Tang, LDAPS et le reste du poste marchent sans le VPN.
+**Actif par défaut** depuis le 22/12/2026 (`base_vpn_actif: true`) : serveur `base_vpn_serveur`
+(défaut `https://vpn.fullclear.be`). Tang, LDAPS et le reste du poste marchent sans le VPN.
 
 - Paquet `tailscale` du dépôt signé `pkgs.tailscale.com/stable/ubuntu` (série du poste, `resolute` en 26.04) ; la clé
   est refusée si son empreinte n'est pas `2596A99EAAB33821893C0A79458CA832957F5868` (`base_vpn_cle_empreinte`).
@@ -422,9 +422,92 @@ Coupé par défaut : `base_vpn_actif: false`. À activer quand le serveur `base_
 - Verrouillage : jamais `--operator` (seul root pilote tailscale), pas d'icône dans la barre, fichiers à root,
   `tailscale0` non géré par NetworkManager, et `verifier-poste.sh` refuse toute règle polkit qui ouvrirait la gestion
   des services ou NetworkManager aux employés.
+- **Fenêtre « VPN Full Clear »** (menu, administrateurs du PC seulement) : relié ou coupé, nom du PC, adresse, boutons
+  « Couper » et « Remettre » ; PC pas encore approuvé : son adresse d'approbation (n'approuver qu'un PC que l'on a
+  devant soi). Chaque action demande le mot de passe d'un administrateur. Le raccourci n'est lisible que par le groupe
+  `sudo`. Même chose au Terminal : `sudo fullclear-vpn couper`, `sudo fullclear-vpn remettre`. Un VPN coupé le
+  reste jusqu'au prochain démarrage du PC, même pendant une mise à jour signée, puis il revient seul.
+- Dépôt Tailscale injoignable pendant l'installation : le reste s'installe, le VPN est repris au passage suivant.
 - Aucun secret partagé : chaque poste crée sa propre clé dans `/var/lib/tailscale` à l'inscription.
 - Couper l'interrupteur retire les unités, le script et la règle NetworkManager ; le paquet reste (`apt purge
   tailscale` pour l'enlever).
+
+## Dossiers partagés (Nextcloud, par le VPN)
+
+Chaque employé retrouve, sur tous les PC Full Clear : son **Bureau** et ses **Documents** (espace personnel, 10 Go), et
+**Commun Full Clear** (`~/Commun Full Clear`, signet dans Fichiers, 50 Go pour tous). Le serveur n'est joignable que par le
+VPN.
+
+Interrupteurs : `base_nextcloud` (`false` par défaut) **et** `base_vpn_actif`. L'un sans l'autre : rien n'est posé. Serveur :
+`base_nextcloud_serveur`. Les postes n'utilisent pas le DNS du VPN : `fullclear-vpn` trouve lui-même l'adresse (machine
+`fc-nextcloud` portant `tag:nextcloud`), la note dans `/etc/hosts` et la suit si elle change (contrôle toutes les 10 min).
+
+**Aucun fichier n'est déplacé** : le client synchronise les vrais dossiers `~/Documents` et `~/Bureau`, là où ils sont.
+Chrome, LibreOffice et le Bureau gardent les mêmes chemins. Des fichiers déjà présents sont envoyés. Même nom et contenu
+différent sur deux PC : les **deux versions** sont gardées (l'une porte « conflicted copy » dans son nom). Rien n'est
+relié avant une connexion réussie ; tout reste local et normal tant que Nextcloud est absent.
+
+- Plus de `base_nextcloud_quota_go` (10 Go) dans Documents et Bureau : ils restent sur ce PC, l'employé est prévenu, et le
+  réglage se refait seul à une session suivante, une fois la place faite.
+- Raccourcis du Bureau (`*.desktop`) : jamais envoyés ni reçus. Ceux de Full Clear restent propres à chaque PC, sans
+  doublon, et un raccourci piégé déposé sur le serveur n'arrive sur aucun PC.
+- Un fichier supprimé quelque part (autre PC, collègue dans le commun) disparaît de tous les PC, **sans passer par la
+  corbeille des autres PC** (le client 4.0.6 ne sait pas le faire sous Linux). Il se récupère dans la corbeille du serveur,
+  page web, « Fichiers supprimés ».
+- Plus de 20 fichiers supprimés d'un coup dans un dossier, ou tout le dossier vidé : le client pose la question, d'abord
+  sur le PC qui supprime, puis sur chaque autre PC, et n'efface rien avant la réponse. La croix et Échap ne ferment pas la
+  fenêtre ; la touche Entrée restaure les fichiers (pour tout le monde si c'est le commun). Session fermée sans réponse :
+  rien n'est effacé, la question revient à la session suivante. Jusqu'à 20 fichiers, ou si les suppressions arrivent par
+  petits lots, rien n'est demandé.
+- Un dossier Full Clear mis en pause par l'employé repart à la session suivante (sinon il resterait en pause sans message).
+- Un client déjà réglé à la main sur tout l'espace (par exemple dans `~/Nextcloud`) est laissé tel quel.
+- Compte sans accès au commun : Documents et Bureau sont reliés quand même, l'employé est prévenu, et le commun s'ajoute
+  tout seul à une session suivante, une fois l'accès donné.
+- Retour en arrière (`base_nextcloud: false`) : plus de synchronisation, tous les fichiers restent sur le PC à leur place.
+- `base_nextcloud_documents: false` : seulement Commun Full Clear.
+
+**Première session d'un employé.** Dès que le serveur répond, le navigateur s'ouvre seul. Il reste à se connecter avec le
+compte Full Clear (si ce n'est pas déjà fait dans le navigateur) et à autoriser l'accès. Adresse et dossier sont déjà
+remplis. Ces gestes ne peuvent pas être automatisés : le client doit recevoir un jeton propre à la personne, et le faire
+passer par un script le rendrait lisible par d'autres. Un compte local du poste (`install`, `fcadmin`) n'est pas dérangé.
+
+**Sans VPN, sans réseau, poste pas approuvé** : la connexion au PC est normale, aucune fenêtre ni message. Les fichiers déjà
+synchronisés restent utilisables ; les changements partent au retour du serveur.
+
+**Place sur le disque** : de vrais fichiers sont copiés sur le PC. Les « fichiers à la demande » existent sous Linux, mais
+sous forme de faux fichiers `nom.docx.nextcloud` que les logiciels n'ouvrent pas : non retenus. Le client arrête de
+télécharger quand il reste moins de `base_nextcloud_libre_go` (5 Go). Un nouveau dossier de plus de
+`base_nextcloud_gros_dossier_mo` (500 Mo) n'est pris que si l'employé le coche dans le client.
+
+**PC partagé** : dossiers en 0700, un employé ne lit jamais ceux d'un autre (le commun est copié une fois par employé). Un
+administrateur du poste, lui, peut tout lire. **Départ d'un employé** : ses copies restent dans `/home/<nom>` et le disque
+n'est pas chiffré. Désactiver son compte Nextcloud coupe l'accès, mais n'efface pas ces copies. « Effacer l'appareil »,
+dans Nextcloud, ne les efface que si sa session s'ouvre encore avec le réseau. Le geste sûr reste sur place, en
+administrateur : supprimer son dossier, après avoir vérifié que tout est bien sur le serveur.
+
+**Commun de 50 Go et petits disques** : chaque employé du PC a sa propre copie du commun. Sur un Surface de 64 Go, elle
+s'arrête quand il reste 5 Go libres. Garder les gros dossiers à part et ne cocher que l'utile.
+
+**Trousseau** : le jeton est dans le trousseau GNOME, chiffré avec le mot de passe de session, jamais en clair. Il s'ouvre
+tout seul, hors ligne aussi. **Si le mot de passe Full Clear change**, le trousseau garde l'ancien : une fenêtre demande de
+le déverrouiller à chaque session. Deux solutions : l'application « Mots de passe et clés » (Seahorse), changer le mot de
+passe du trousseau « Connexion » ; ou, ancien mot de passe oublié, supprimer
+`~/.local/share/keyrings/login.keyring` puis rouvrir la session (il faudra relier Nextcloud une fois, et les mots de
+passe gardés dans ce trousseau sont perdus).
+
+**XFCE** : signets et icône dans la barre ; Thunar n'a pas les pastilles d'état (il n'existe pas de module).
+
+**Activer sur un PC déjà installé, sans le réinstaller.** La mise à jour signée apporte le code, mais elle ne peut pas
+activer le VPN d'un poste installé sans lui : `/etc/fullclear/poste.yml` garde les choix de l'installation. Une fois sur
+place, avec le réseau :
+
+```bash
+sudo fullclear-activer vpn nextcloud   # note le choix et lance la mise à jour signée
+sudo fullclear-vpn-etat                # adresse d'approbation, à ouvrir pour approuver le PC
+```
+
+Cela suppose que la version publiée contient cette commande : elle arrive avec la première mise à jour signée. Sur les
+postes où le VPN est déjà actif, `base_nextcloud: true` dans le dépôt suffit, sans rien faire sur place.
 
 ## Annuaire : authentik (par défaut) ou LLDAP
 
@@ -638,6 +721,19 @@ pas de Xorg ; la sécurité repose sur le mot de passe permanent (coffre) et le 
 (ni dans les machines virtuelles sans « kernel mode setting »). Sur un tel poste, mettre `base_rustdesk_capture_drm: false`
 pour ce poste dans l'inventaire (`fc-poste-xxxxxx base_rustdesk_capture_drm=false`) : RustDesk revient au portail
 (accord de la personne devant l'écran). Non essayé ici : il faut un écran et une carte graphique.
+
+### Mot de passe de prise en main (mot de passe permanent RustDesk)
+
+Demandé au premier démarrage, facultatif : le serveur et la clé publique de l'ISO sont réglés dans tous les cas. Laissé
+vide, rien n'est changé : **un mot de passe déjà réglé reste en place**. Il est redemandé à chaque nouvel essai du
+premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque).
+
+- **Le choisir ou le changer** : relancer `sudo bash /usr/share/fullclear/poste/installer-poste.sh --sans-serveur`
+  (la liaison à l'annuaire en place est gardée) et répondre à la question, ou taper `sudo rustdesk --password` suivi
+  du nouveau mot de passe entre apostrophes (il apparaît alors dans l'historique du shell de l'administrateur).
+- **Le retirer** (plus d'accès sans quelqu'un devant l'écran) : `sudo rustdesk --option verification-method
+  use-temporary-password`, ce qui n'accepte plus que le mot de passe temporaire affiché à l'écran. Option de RustDesk à
+  vérifier sur un poste réel avant de s'en servir.
 
 ## Limites connues
 

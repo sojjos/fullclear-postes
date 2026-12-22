@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Full Clear : fenêtre VPN. Trois actions fixes d'un seul script, mot de passe d'administrateur à chaque fois, session
+     ouverte devant le PC seulement. Le script refuse tout argument en plus. -->
+<policyconfig>
+  <vendor>Full Clear</vendor>
+  <action id="be.fullclear.vpn.couper">
+    <description>Couper le VPN Full Clear</description>
+    <message>Mot de passe administrateur pour couper le VPN de ce PC</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/fullclear-vpn</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">couper</annotate>
+  </action>
+  <action id="be.fullclear.vpn.remettre">
+    <description>Remettre le VPN Full Clear</description>
+    <message>Mot de passe administrateur pour remettre le VPN de ce PC</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/fullclear-vpn</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remettre</annotate>
+  </action>
+  <action id="be.fullclear.vpn.approbation">
+    <description>Voir l'adresse d'approbation du VPN</description>
+    <message>Mot de passe administrateur pour voir l'adresse d'approbation de ce PC</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/sbin/fullclear-vpn</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">approbation</annotate>
+  </action>
+</policyconfig>
