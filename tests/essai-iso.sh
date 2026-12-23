@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Essai de outils/preparer-iso.sh.
 #  1. Toujours : refus sans TANG_THP ; refus d'un miroir dont SHA256SUMS n'est pas signé par Ubuntu.
+#  1b. Toujours, en quelques secondes : outils/controler-autoinstall.py sur les listes de paquets de l'ISO Xubuntu 26.04.1
+#     (tests/iso-xubuntu-26.04.1, noms seulement) : rien dans autoinstall.yaml n'a besoin du réseau, et les fautes connues
+#     sont refusées (section ssh du 23/12/2026, packages, snaps, apt dans une commande...).
 #  2. ISO_REEL=1 : fabrique les deux vraies ISO (Ubuntu et Xubuntu 26.04) et contrôle leur contenu.
 #     CACHE_ISO=<dossier> évite de retélécharger les ISO officielles (environ 10,5 Go).
 #  3. COMMIT_REEL=1 (avec CACHE_ISO) : fichier COMMIT de l'ISO Xubuntu selon le clone (propre et publié, modifié,
@@ -49,6 +52,27 @@ printf '# Aucune clé (essai)\n' > "$travail/copie/cles/signataires-autorises"
 if SORTIE_ISO="$travail/s3" TANG_THP="$THP_ESSAI" SAVEURS=ubuntu MIROIR_UBUNTU="http://127.0.0.1:$port" \
    bash "$travail/copie/outils/preparer-iso.sh" >"$travail/r4.txt" 2>&1; then ko "refus sans clé de signature"; else
   grep -q "aucune clé publique" "$travail/r4.txt" && ok "refus sans clé de signature autorisée" || { ko "message sans clé de signature"; tail -3 "$travail/r4.txt"; }; fi
+
+echo "1b. autoinstall.yaml : tout paquet demandé est dans l'ISO Xubuntu"
+reference=tests/iso-xubuntu-26.04.1
+controler() { python3 -I outils/controler-autoinstall.py "$1" "$reference" > "$travail/controle.txt" 2>&1; }
+controler autoinstall.yaml && ok "$(cat "$travail/controle.txt")" || { ko "autoinstall.yaml du dépôt"; cat "$travail/controle.txt"; }
+refuse() {  # nom, texte attendu, sections YAML ajoutées (une section déjà là est remplacée)
+  python3 -I - autoinstall.yaml "$3" > "$travail/faute.yaml" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+d["autoinstall"].update(yaml.safe_load(sys.argv[2]))
+print(yaml.safe_dump(d))
+PY
+  if controler "$travail/faute.yaml"; then ko "accepté : $1"
+  else grep -q -- "$2" "$travail/controle.txt" && ok "refusé : $1" || { ko "message : $1"; cat "$travail/controle.txt"; }; fi
+}
+refuse "section ssh du 23/12/2026 (openssh-server)" "openssh-server demandé" "ssh: {install-server: true, allow-pw: false}"
+refuse "packages: curl" "curl demandé" "packages: [curl]"
+refuse "noyau absent de l'ISO" "linux-generic-hwe-24.04 demandé" "kernel: {package: linux-generic-hwe-24.04}"
+refuse "snaps" "section snaps" "snaps: [{name: hello}]"
+refuse "apt sans repli hors ligne" "fallback" "apt: {geoip: false}"
+refuse "apt-get dans une commande de fin" "late-commands : « apt-get »" "late-commands: ['curtin in-target -- apt-get install -y curl']"
 
 if [ "${ISO_REEL:-0}" = 1 ]; then
   echo "2. Fabrication des deux ISO réelles"

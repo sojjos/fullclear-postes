@@ -11,19 +11,28 @@ Sans route réseau, l'installateur (subiquity) ne teste pas le miroir. Il ne gar
 ces dernières lignes. Il installait ensuite la section `packages` d'`autoinstall.yaml` : `ansible-core` et `curl` ne
 sont **pas** dans l'ISO officielle (vérifié sur la liste des fichiers de `ubuntu-26.04-desktop-amd64.iso`). Le
 téléchargement échouait trois fois, puis la fin de l'installation échouait aussi, sans message clair. `openssh-server`
-est bien dans l'ISO. Les mises à jour (`updates`) et les codecs sont déjà sautés sans réseau.
+est dans l'ISO Ubuntu mais **pas dans l'ISO Xubuntu** : la section `ssh` d'`autoinstall.yaml` arrêtait l'installation sans
+réseau, disque déjà effacé (vu en machine virtuelle le 23/12/2026). Les mises à jour (`updates`) et les codecs sont déjà sautés sans réseau.
 
 Corrections dans `autoinstall.yaml`, avec ou sans le mode hors ligne :
 
 - `apt: geoip: false` : pas de recherche du pays par internet (jusqu'à 10 s d'attente) ;
 - `apt: fallback: offline-install` : sans miroir, l'installation se fait depuis l'ISO seule, jamais un arrêt ;
+- plus de section `ssh` : `openssh-server` vient du pool local, posé par `hors-ligne/preparer-cible.sh` (clé seulement,
+  mot de passe refusé) ;
 - plus de section `packages` : ce qui manque vient du pool local (mode hors ligne), sinon d'apt au premier démarrage ;
 - installation rapide (demande de Joska du 20/12/2026, après le Surface) : `updates: security` (le reste ensuite par
   unattended-upgrades), `drivers` et `codecs` à false (postes Intel, rien à télécharger).
 
+Contrôle automatique : `outils/controler-autoinstall.py` compare `autoinstall.yaml` aux listes de paquets de l'ISO
+officielle. `outils/preparer-iso.sh` l'appelle pour chaque ISO et **refuse de la fabriquer** si l'installateur devait
+télécharger quelque chose. `tests/essai-iso.sh` fait le même contrôle en quelques secondes, sans l'ISO, sur les noms
+relevés dans l'ISO Xubuntu 26.04.1 (`tests/iso-xubuntu-26.04.1`). Ce contrôle lit des listes : il ne remplace pas une
+installation complète, sans réseau, en machine virtuelle.
+
 ## Fabriquer l'ISO
 
-En root, dans un conteneur `ubuntu:26.04` (paquets : `curl ca-certificates gnupg xorriso rsync git openssl`, plus
+En root, dans un conteneur `ubuntu:26.04` (paquets : `curl ca-certificates gnupg xorriso rsync git openssl python3-yaml`, plus
 `apt-utils`, installé tout seul s'il manque) :
 
 ```
@@ -61,7 +70,9 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
 
 ## Installer un PC sans câble
 
-1. Démarrer sur la clé, confirmer l'installation et l'effacement. Tout le reste est automatique.
+1. Ne brancher aucun autre disque ni clé USB. Démarrer sur la clé. Sous Xubuntu, un bureau en anglais s'affiche :
+   double-cliquer sur « Install Xubuntu ». Une page montre la configuration ; le bouton « Install » **efface le disque**.
+   Tout le reste est automatique. Si l'écran devient noir pendant la copie, toucher une touche : ne pas éteindre.
 2. Rien à taper au démarrage : le disque n'est plus chiffré (décision de Joska du 20/12/2026).
 3. **Premier démarrage, sans réseau** (écran texte, avant l'écran de connexion) : le rôle base complet s'applique
    depuis le pool de la clé (`installer-poste.sh --paquets-locaux`, apt limité au pool, Chrome, RustDesk et ArtCraft

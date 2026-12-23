@@ -80,6 +80,9 @@ base_nav_types_bureautique:
 
 # Bureautique en français : LibreOffice (Writer, Calc, Impress), dictionnaires, polices compatibles Microsoft, langue.
 base_logiciels_bureautique: true
+# LibreOffice : enregistrer en docx, xlsx et pptx sans question sur le format, sans bienvenue ni astuce du jour
+# (libreoffice/fullclear.xcd). Valeurs par défaut du poste : chacun peut les changer. false : réglages d'origine.
+base_libreoffice_formats_office: true
 base_chrome_cle_url_internet: "https://dl.google.com/linux/linux_signing_key.pub"
 base_chrome_cle_url: >-
   {{ ('file://' ~ base_paquets_locaux ~ '/cles/google-chrome.asc') if base_paquets_locaux | length > 0

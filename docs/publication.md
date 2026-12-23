@@ -1,7 +1,7 @@
 # Publication de fullclear-postes : procédure (rien n'est poussé sans le feu vert)
 
 Source : branche `claude/postes-hors-ligne` de sojjos/app-fullclear, dossier `postes/poste`.
-Dernière version publiée sur fullclear-postes : c5e784f3 (= e477cc49, plus la nouvelle clé de signature).
+Le message de chaque commit publié donne la version d'app-fullclear dont il vient.
 
 Chemin habituel, le script `postes/publication/publier-postes.sh` (dépôt app-fullclear), lancé sur le Mac par la personne
 qui publie. Il fait les étapes 1 et 2 ci-dessous et refuse tout contenu autre que celui relu par la sécurité. Voir
@@ -23,7 +23,7 @@ qui publie. Il fait les étapes 1 et 2 ci-dessous et refuse tout contenu autre q
 
 ```bash
 cd fullclear-postes && git checkout main && git pull --ff-only
-git merge --ff-only origin/publication-3                # branche préparée et relue (postes/publication/LISEZMOI.md)
+git merge --ff-only COMMIT                 # commit préparé et relu (postes/publication/LISEZMOI.md)
 git commit --allow-empty -S -m "Publication" -m "Branche: main"   # seul le commit de TÊTE doit être signé
 ```
 
@@ -57,7 +57,7 @@ fichier COMMIT (les postes installés avec elle afficheront « commit installé 
 - « clone modifié (git status) » : fichiers changés dans le clone, repartir d'un clone propre ;
 - « HEAD (...) n'est pas publié sur origin/main » : commit local non poussé, ou branche différente ; pousser d'abord,
   ou fabriquer depuis `origin/main` (`BRANCHE_ISO` si les postes suivent une autre branche).
-Paquets : git curl ca-certificates gnupg xorriso rsync. Sorties : fullclear-ubuntu-26.04-AAAAMM.iso,
+Paquets : git curl ca-certificates gnupg xorriso rsync python3-yaml. Sorties : fullclear-ubuntu-26.04-AAAAMM.iso,
 fullclear-xubuntu-26.04-AAAAMM.iso, SHA256SUMS.
 
 ## 4. Après publication (ThinkPad)

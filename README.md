@@ -69,6 +69,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `hors-ligne/`, `outils/preparer-paquets.sh` | ISO qui s'installe sans réseau (`HORS_LIGNE=oui`) : pool local de paquets, premier démarrage sans réseau, Wi-Fi depuis l'écran de connexion, finalisation au premier réseau (voir `docs/installation-hors-ligne.md`) |
 | `sssd/sssd.conf.j2` | modèle SSSD : connexion LDAPS à l'annuaire (authentik ou LLDAP), cache des identifiants, hors ligne 30 jours, accès aux groupes `employes` et `administrateurs` |
 | `dconf/` | GNOME (Ubuntu) : réglages verrouillés du bureau et de l'écran de connexion GDM |
+| `libreoffice/` | valeurs par défaut de LibreOffice : docx, xlsx et pptx, sans question, bienvenue ni astuce du jour |
 | `xfce/`, `lightdm/` | XFCE (Xubuntu) : fond par défaut, script d'ouverture de session, kiosque ; écran de connexion LightDM |
 | `unattended-upgrades/` | mises à jour automatiques : correctifs de sécurité, et Google Chrome |
 | `raccourcis/` | raccourcis Odoo, Google Drive et Assistant IA Full Clear |
@@ -97,7 +98,7 @@ Fabriquées chaque mois sur le serveur (hébergement protégé par authentik, c�
 SORTIE_ISO=<dossier vide> TANG_THP=<empreinte de tang.fullclear.be> bash outils/preparer-iso.sh
 ```
 
-Paquets du conteneur : `curl ca-certificates gnupg xorriso rsync` (et `git` pour cloner le dépôt).
+Paquets du conteneur : `curl ca-certificates gnupg xorriso rsync python3-yaml` (et `git` pour cloner le dépôt).
 Sortie : `fullclear-ubuntu-26.04-AAAAMM.iso`, `fullclear-xubuntu-26.04-AAAAMM.iso` et `SHA256SUMS`.
 
 Le script prend la dernière ISO officielle 26.04.x (Ubuntu Desktop, Xubuntu Desktop), vérifie la signature GPG de
@@ -441,6 +442,11 @@ Chrome) est aussi refusée si le fichier contient plus d'une clé principale.
 l'installateur pour les essais) : Ubuntu Desktop 26.04 n'installe plus LibreOffice, alors que les favoris le
 montrent. LibreOffice Writer, Calc et Impress en français (aide comprise), dictionnaire, coupure de mots et
 synonymes français, polices Carlito et Caladea (documents Microsoft : Calibri et Cambria), paquets de langue.
+**Une seule version** : l'ISO Xubuntu contient déjà un LibreOffice plus ancien ; si les versions sont mélangées, tous
+ses paquets passent à la plus récente (du pool sans réseau, d'Ubuntu sinon).
+**Formats Office par défaut** (`base_libreoffice_formats_office`, vrai par défaut) : un nouveau document s'enregistre en
+docx, xlsx ou pptx, sans question sur le format, sans fenêtre de bienvenue ni astuce du jour
+(`libreoffice/fullclear.xcd`). Rien n'est verrouillé : chacun peut changer ces choix dans Outils > Options.
 
 **Inventaire** (installé par le rôle, en plus d'Ubuntu Desktop ou Xubuntu : impression, pilotes et codecs de
 l'installateur, lecteur PDF du bureau ; Firefox retiré par « Chrome seul ») :

@@ -4,7 +4,7 @@
 # fullclear-wifi (touche « w » du premier démarrage, console 6), Wi-Fi des administrateurs rendu disponible pour tous.
 # Avec HORS_LIGNE=oui seulement (outils/preparer-iso.sh) :
 #  1. copie le pool local de l'ISO (/cdrom/fullclear/paquets) dans /var/lib/fullclear/paquets et installe ce qui sert
-#     au premier démarrage (Ansible, curl, git, Clevis...), avec apt limité à ce seul pool (aucune attente réseau) ;
+#     au premier démarrage (Ansible, curl, git, serveur SSH, Clevis...), avec apt limité à ce seul pool (aucune attente réseau) ;
 #  2. pose la finalisation au premier réseau (fullclear-finalisation).
 # Variables pour les essais : FC_SOURCE (défaut /cdrom/fullclear), FC_CIBLE (défaut /target),
 # FC_EN_CIBLE (défaut « curtin in-target -- »).
@@ -25,7 +25,14 @@ install -D -m 0755 "$src/90-fullclear-wifi-systeme" "$CIBLE/etc/NetworkManager/d
 mkdir -p "$CIBLE/etc/systemd/system/multi-user.target.wants"
 ln -sf /etc/systemd/system/fullclear-wifi-console.service "$CIBLE/etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service"
 
+# Serveur SSH pour Ansible, par clé seulement : installé ici, pas par l'installateur (voir autoinstall.yaml).
+install -d -m 0755 "$CIBLE/etc/ssh/sshd_config.d"
+printf '# Écrit par hors-ligne/preparer-cible.sh : SSH par clé seulement, administrateurs du poste seulement.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowGroups sudo\n' \
+  > "$CIBLE/etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf"
+
 if [ "$HORS_LIGNE" != oui ]; then
+  $EN_CIBLE sh -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server" \
+    || echo "fullclear : pas de réseau, serveur SSH non installé (sudo apt install openssh-server plus tard)."
   echo "fullclear : ISO sans mode hors ligne (HORS_LIGNE=$HORS_LIGNE), rien d'autre à faire."
   exit 0
 fi

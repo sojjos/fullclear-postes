@@ -88,7 +88,7 @@ duree=$(( $(date +%s) - debut ))
 if grep -q "Logiciels installés." "$travail/pd.txt"; then ok "rôle complet appliqué sans réseau en $duree s"
 else ko "rôle hors ligne ($duree s)"; tail -8 "$travail/pd.txt"; dans grep -E "fatal|ARRÊT|FAILED" /var/log/fullclear-installation.log | head -8; fi
 dans grep -q "Bureau : $bureau (détecté)" /var/log/fullclear-installation.log && ok "bureau $bureau détecté" || ko "bureau $bureau non détecté"
-for p in google-chrome-stable libreoffice-writer libreoffice-l10n-fr rustdesk pdfcraft wordcraft imagemagick dconf-cli unattended-upgrades; do
+for p in google-chrome-stable libreoffice-writer libreoffice-l10n-fr rustdesk pdfcraft wordcraft imagemagick unattended-upgrades $([ "$bureau" = xfce ] || echo dconf-cli); do
   dans dpkg -s "$p" >/dev/null 2>&1 || ko "$p non installé"
 done
 ok "Chrome, LibreOffice FR, RustDesk, ArtCraft, réglages : installés sur le système de l'ISO, sans réseau"

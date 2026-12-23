@@ -40,6 +40,7 @@ a = yaml.safe_load(open(sys.argv[1]))["autoinstall"]
 assert a["apt"]["geoip"] is False, "geoip"
 assert a["apt"]["fallback"] == "offline-install", "fallback"
 assert "packages" not in a, "packages"
+assert not a.get("ssh", {}).get("install-server"), "ssh : openssh-server n'est pas dans l'ISO Xubuntu, l'installateur s'arrête sans réseau"
 assert a["updates"] == "security", "updates"
 assert a["drivers"]["install"] is False and a["codecs"]["install"] is False, "drivers/codecs"
 assert any("hors-ligne/preparer-cible.sh" in c for c in a["late-commands"]), "late-command"
@@ -119,7 +120,7 @@ sed 's/^HORS_LIGNE=.*/HORS_LIGNE="non"/' "$travail/cdrom/fullclear/poste/premier
 dans bash -c 'mkdir -p /root/cdrom-non/fullclear && cp -r /cdrom/fullclear/poste /root/cdrom-non/fullclear/ && mkdir -p /root/cible-non'
 docker cp "$travail/tang-non.conf" poste-hl:/root/cdrom-non/fullclear/poste/premier-demarrage/tang.conf
 dans env FC_SOURCE=/root/cdrom-non/fullclear FC_CIBLE=/root/cible-non FC_EN_CIBLE=env sh /root/cdrom-non/fullclear/poste/hors-ligne/preparer-cible.sh > "$travail/non.txt" 2>&1 \
-  && [ "$(dans sh -c 'cd /root/cible-non && find . -type f -o -type l | sort | tr "\n" " "')" = "./etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme ./etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules ./etc/systemd/system/fullclear-wifi-console.service ./etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service ./usr/local/sbin/fullclear-wifi " ] \
+  && [ "$(dans sh -c 'cd /root/cible-non && find . -type f -o -type l | sort | tr "\n" " "')" = "./etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme ./etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules ./etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf ./etc/systemd/system/fullclear-wifi-console.service ./etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service ./usr/local/sbin/fullclear-wifi " ] \
   && ok "ISO sans HORS_LIGNE : seulement le Wi-Fi (menu, règle, connexion système), pas de pool ni de finalisation" || { ko "ISO sans HORS_LIGNE"; cat "$travail/non.txt"; dans find /root/cible-non -type f -o -type l; }
 # Comme autoinstall.yaml : dossier copié, service du premier démarrage installé et activé, puis preparer-cible.sh.
 dans bash -c 'mkdir -p /usr/share/fullclear /etc/fullclear && cp -r /cdrom/fullclear/poste /usr/share/fullclear/poste && chmod 700 /etc/fullclear
@@ -133,10 +134,11 @@ grep -q "fullclear : copie des logiciels de la clé sur le disque, [0-9]* Mo" "$
   && ok "avancement de la copie affiché ($(grep -cE "Mo sur" "$travail/cible.txt") lignes)" || ko "avancement de la copie"
 if dans env FC_CIBLE=/root/cible-petite FC_EN_CIBLE=true FC_MARGE_MO=99999999 sh -c 'mkdir -p /root/cible-petite; sh /cdrom/fullclear/poste/hors-ligne/preparer-cible.sh' > "$travail/petit.txt" 2>&1; then ko "disque trop petit accepté"
 else grep -q "disque trop petit" "$travail/petit.txt" && ok "disque trop petit : arrêt avec un message clair" || ko "message du disque trop petit"; fi
-for p in ansible-core curl git clevis clevis-luks clevis-dracut jose cryptsetup; do
+for p in ansible-core curl git openssh-server clevis clevis-luks clevis-dracut jose cryptsetup; do
   dans dpkg -s "$p" >/dev/null 2>&1 || ko "$p non installé depuis le pool"
 done
-ok "Ansible, curl, git, Clevis, jose, cryptsetup installés depuis le pool seul"
+ok "Ansible, curl, git, serveur SSH, Clevis, jose, cryptsetup installés depuis le pool seul"
+[ "$(dans bash -c 'mkdir -p /run/sshd; sshd -T' | grep -cx -e "passwordauthentication no" -e "kbdinteractiveauthentication no" -e "allowgroups sudo")" = 3 ] && ok "SSH : par clé seulement, mot de passe refusé, groupe sudo seulement, avant même le rôle" || ko "réglage SSH avant le rôle"
 dans test ! -e /var/cache/fullclear-paquets && ok "copie du pool retirée du système" || ko "copie du pool restée"
 dans grep -rqs fullclear-paquets /etc/apt/sources.list /etc/apt/sources.list.d && ko "pool laissé dans les sources apt" || ok "aucune source apt « trusted » laissée sur le poste"
 for f in /etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules /usr/local/sbin/fullclear-wifi /usr/local/sbin/fullclear-finalisation \

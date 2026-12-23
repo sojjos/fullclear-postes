@@ -229,6 +229,10 @@ if grep -qx "base_logiciels_bureautique: true" /etc/fullclear/poste.yml 2>/dev/n
   for p in libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-l10n-fr hunspell-fr fonts-crosextra-carlito language-pack-fr; do
     test_ "$p installé" sh -c "dpkg-query -W -f='\${Status}' $p | grep -q 'install ok installed'"
   done
+  test_ "LibreOffice : tous les paquets à la même version" sh -c '[ "$(dpkg-query -W -f="\${db:Status-Status} \${source:Package} \${source:Version}\n" | grep "^installed libreoffice " | sort -u | wc -l)" = 1 ]'
+  if grep -qx "base_libreoffice_formats_office: true" /etc/fullclear/poste.yml; then
+    test_ "LibreOffice : docx, xlsx et pptx par défaut, sans question, bienvenue ni astuce" python3 -I -c 'import sys, xml.dom.minidom as x; t = x.parse(sys.argv[1]).toxml(); sys.exit(not all(v in t for v in ("MS Word 2007 XML", "Calc MS Excel 2007 XML", "Impress MS PowerPoint 2007 XML", "WarnAlienFormat", "ShowTipOfTheDay", "FirstRun")))' /usr/lib/libreoffice/share/registry/fullclear.xcd
+  fi
 else echo "  INFO  bureautique non demandée sur ce poste (base_logiciels_bureautique)"; fi
 
 echo "Navigateur, PDF et raccourcis web"

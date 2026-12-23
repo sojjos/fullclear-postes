@@ -101,13 +101,27 @@ attendre 60 dans sh -c 'journalctl -u fullclear-vpn-inscription --no-pager -o ca
 dans bash -c 'mount --bind /opt/faux/tailscale /usr/bin/tailscale; date > /var/lib/fullclear/vpn-inscrit; systemctl daemon-reload'
 
 # Session ouverte par LightDM : clavier, captures, commandes avec l'environnement de la session.
-ecran_connexion() { dans systemctl restart lightdm; attendre 30 dans pgrep -f sbin/lightdm-gtk-greeter; sleep 5; }
+ecran_connexion() { dans bash -c "systemctl reset-failed lightdm; systemctl restart lightdm"; attendre 30 dans pgrep -f sbin/lightdm-gtk-greeter; sleep 5; }
 taper() { dans $X xdotool type --delay 40 "$1"; }
 touche() { dans $X xdotool key "$1"; }
 connexion() { taper "$1"; touche Tab; sleep 3; taper "$2"; touche Return; }
 ouverte() { attendre 40 dans pgrep -u "$1" -x xfdesktop && attendre 20 dans pgrep -u "$1" -f polkit-mate-authentication-agent-1; }
 ses() { local u="$1"; shift; dans bash -c 'u="$1"; shift; p=$(pgrep -u "$u" -x xfce4-session | head -1); [ -n "$p" ] || exit 9; mapfile -d "" -t e < <(grep -zE "^(DISPLAY|XAUTHORITY|DBUS|XDG|LANG|HOME|PATH|USER|LOGNAME)" /proc/$p/environ)
   cd /; exec runuser -u "$u" -- env -i "${e[@]}" "$@"' _ "$u" "$@"; }
+dans_la_barre() {  # compte, icône : la barre elle-même gère les icônes (pas ayatana-indicator-application) et montre celle-ci
+  ses "$1" bash -c 'p=$(busctl --user call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s org.kde.StatusNotifierWatcher | cut -d" " -f2)
+    grep -qa libsystray.so "/proc/$p/cmdline" && xfconf-query -c xfce4-panel -lv | sed -n -E "s#^(/plugins/plugin-[0-9]*/known(-legacy)?-items) .*#\1#p" | while read -r g; do xfconf-query -c xfce4-panel -p "$g"; done | grep -qiE "$1"' _ "$2"
+}
+# La barre garde la liste des icônes déjà vues : on l'efface avant une connexion, pour ne compter que celles de cette session.
+oublier_icones() { dans python3 -I - "$1/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" <<'PY'
+import os, re, sys
+f = sys.argv[1]
+if os.path.exists(f):
+    s = open(f, encoding="utf-8").read()
+    n = re.sub(r'\s*<property name="known(-legacy)?-items" type="array">.*?</property>', "", s, flags=re.S)
+    with open(f, "w", encoding="utf-8") as g: g.write(n)
+PY
+}
 deconnexion() { ses "$1" xfce4-session-logout --logout --fast || true; attendre 40 dans sh -c "! pgrep -u $1 -x xfce4-session"; dans loginctl terminate-user "$1" 2>/dev/null || true; sleep 2; }
 fenetre() { dans $X xdotool search --onlyvisible --name "$1"; }
 capture() { dans $X xwd -root -silent | dans convert xwd:- png:- > "$captures/$1.png"; }
@@ -119,6 +133,7 @@ ecran_connexion; capture connexion
 connexion install "$ADMIN_MDP"; ouverte install && ok "connexion au clavier dans LightDM (identifiant tapé), session XFCE ouverte" || ko "connexion de install"
 [ "$(ses install printenv XDG_SESSION_TYPE)" = x11 ] && ok "session en X11" || ko "type de session"
 sleep 6; capture bureau
+attendre 20 dans_la_barre install "^(nm-applet|réseau|network)$" && ok "icône Réseau (Wi-Fi) dans la barre" || ko "icône Réseau, compte install"
 # Même zone (logo) sur l'écran de connexion et sur le bureau : le même fond doit y être.
 ecart="$(docker cp -q "$captures/connexion.png" poste-xub:/root/a.png; docker cp -q "$captures/bureau.png" poste-xub:/root/b.png; dans bash -c 'cd /root; for i in a b; do convert $i.png -crop 420x280+1080+280 +repage $i.c.png; done; compare -metric RMSE a.c.png b.c.png null: 2>&1' | sed -n 's/.*(\([0-9.e-]*\)).*/\1/p' || true)"
 awk -v e="${ecart:-1}" 'BEGIN { exit !(e < 0.05) }' && ok "bureau : fond Full Clear réellement affiché" || ko "bureau : fond affiché différent du fond Full Clear (écart ${ecart:-?})"
@@ -145,10 +160,6 @@ dans runuser -u "$A" -- cat /usr/share/applications/fullclear-vpn.desktop >/dev/
 verrouille() { ses "$A" busctl --user --timeout=10 get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>&1; }
 [ "$(verrouille)" = "b false" ] && ok "trousseau créé et ouvert par LightDM" || ko "trousseau ($(verrouille))"
 attendre 60 dans grep -q "^https://$NOM/login/v2/flow/" /home/alice/navigateur.txt && ok "dossiers partagés : lancés seuls, le navigateur s'ouvre sur la page de connexion" || ko "lanceur Nextcloud"
-dans_la_barre() {  # le client est inscrit auprès de la zone de notification de la barre XFCE
-  ses "$A" bash -c 'for s in $(busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems | grep -oE "\"[^\"/@]+" | tr -d "\""); do
-    p=$(busctl --user call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "$s" | cut -d" " -f2); [ "$(cat /proc/$p/comm)" = nextcloud ] && exit 0; done; exit 1'
-}
 ses "$A" bash -c 'echo ancien > ~/Documents/ancien.txt'
 jeton="$(MDP=Essai-alice-Factice-9 occ user:auth-tokens:add --password-from-env alice | tail -1)"
 cat > "$travail/accorder.py" <<'PY'
@@ -162,7 +173,8 @@ PY
 dans python3 -I - "$jeton" < "$travail/accorder.py" || ko "accord joué"
 attendre 90 dans grep -q 'targetPath=/Bureau' /home/alice/.config/Nextcloud/nextcloud.cfg && attendre 90 docker exec nc-xub test -s /var/www/html/data/alice/files/Documents/ancien.txt \
   && dans test -d "/home/alice/Commun Full Clear" && ok "Documents, Bureau et « Commun Full Clear » reliés, fichier envoyé" || { ko "dossiers reliés"; capture echec-nextcloud; }
-attendre 30 dans_la_barre && ok "icône Nextcloud dans la barre XFCE" || ko "icône Nextcloud"
+attendre 30 dans_la_barre "$A" Nextcloud && ok "icône Nextcloud dans la barre XFCE" || ko "icône Nextcloud"
+attendre 10 dans_la_barre "$A" "^(nm-applet|réseau|network)$" && ok "icône Réseau (Wi-Fi) dans la barre XFCE" || ko "icône Réseau"
 sleep 3; capture nextcloud; deconnexion "$A"
 
 echo "4. Hors ligne"
@@ -201,6 +213,24 @@ sleep 1; rd xdotool type --delay 80 bonjour; rd xdotool key Return; attendre 10 
 deconnexion "$A"; attendre 60 dans pgrep -u lightdm -f "rustdesk --server" || true; attendre 30 dans sh -c 'ss -ltn | grep -q :21118' || true
 voir; rd bash -c 'xwd -root -silent | convert xwd:- png:-' > "$captures/rustdesk-connexion.png"
 vu="$(part '#970B13')"; [ "${vu:-0}" -ge 3 ] && ok "écran de connexion LightDM vu à distance (rouge Full Clear)" || ko "RustDesk sur l'écran de connexion (${vu:-0} pour mille)"
+
+echo "6. Icônes de la barre, connexions de suite"
+N=carole.dupont@fullclear.be; dans systemctl start slapd; rang=0
+# compte:maison:mot de passe:réseau ; carole n'a encore jamais ouvert de session sur ce poste.
+for c in "$N:carole:Essai-Carole-1:oui" "$A:alice:$ALICE_MDP:oui" "install:install:$ADMIN_MDP:oui" "$A:alice:$ALICE_MDP:non" "$A:alice:$ALICE_MDP:oui" \
+         "install:install:$ADMIN_MDP:oui" "$N:carole:Essai-Carole-1:oui" "$A:alice:$ALICE_MDP:non" "install:install:$ADMIN_MDP:oui" "$A:alice:$ALICE_MDP:oui"; do
+  IFS=: read -r compte maison mdp reseau <<< "$c"; rang=$((rang + 1)); neuf=""; dans test -d "/home/$maison" || neuf=" (première fois)"
+  if [ "$reseau" = non ]; then docker stop -t 2 nc-xub >/dev/null; dans systemctl stop slapd; else docker start nc-xub >/dev/null; dans systemctl start slapd; fi 2>/dev/null
+  dans bash -c "systemctl reset-failed sssd lightdm; systemctl restart sssd" 2>/dev/null || ko "SSSD ne redémarre pas"; oublier_icones "/home/$maison"; ecran_connexion 2>/dev/null; connexion "$compte" "$mdp"; manque=""
+  ouverte "$compte" || manque=" session"
+  attendre 30 dans_la_barre "$compte" "^(nm-applet|réseau|network)$" || manque="$manque réseau"
+  attendre 20 dans_la_barre "$compte" rustdesk || manque="$manque RustDesk"
+  [ "$compte" = install ] || attendre 60 dans_la_barre "$compte" "^nextcloud$" || manque="$manque Nextcloud"
+  sleep 1; capture "barre-$rang"
+  [ -z "$manque" ] && ok "connexion $rang, $maison$neuf, $([ "$reseau" = oui ] && echo "en ligne" || echo "hors ligne") : toutes les icônes" || ko "connexion $rang, $maison$neuf : manque$manque"
+  deconnexion "$compte"
+done
+
 dans sh -c 'journalctl --no-pager -o cat | grep -E "(vpn|tang|fichiers)\.fullclear\.be" | grep -vq "ansible"' && ko "un vrai serveur Full Clear a été visé" || ok "aucun vrai serveur Full Clear visé"
 
 echo

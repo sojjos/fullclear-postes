@@ -4,7 +4,7 @@
 # Usage (à la racine du dépôt, conteneur ubuntu:26.04 non privilégié, sans montage) :
 #   SORTIE_ISO=<dossier vide> TANG_THP=<empreinte Tang> bash outils/preparer-iso.sh
 # Sortie : fullclear-ubuntu-26.04-AAAAMM.iso, fullclear-xubuntu-26.04-AAAAMM.iso et SHA256SUMS dans SORTIE_ISO.
-# Outils : curl, gnupg (gpgv), xorriso, rsync, coreutils.
+# Outils : curl, gnupg (gpgv), xorriso, rsync, coreutils, python3-yaml (posé par preparer-paquets.sh si HORS_LIGNE=oui).
 #
 # Variables :
 #   SORTIE_ISO   dossier de sortie (obligatoire)
@@ -52,6 +52,7 @@ if [ -n "$FC_RUSTDESK_SERVEUR$FC_RUSTDESK_CLE_PUBLIQUE" ]; then
     && [ "$(printf '%s' "$FC_RUSTDESK_CLE_PUBLIQUE" | base64 -d 2>/dev/null | wc -c)" = 32 ] \
     || arreter "FC_RUSTDESK_CLE_PUBLIQUE invalide : base64 d'une clé ed25519 attendu (44 caractères, id_ed25519.pub du serveur)"
 fi
+[ "$HORS_LIGNE" = oui ] || python3 -I -c 'import yaml' 2>/dev/null || arreter "paquet python3-yaml manquant (contrôle d'autoinstall.yaml)"
 mkdir -p "$SORTIE_ISO"
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
@@ -150,6 +151,18 @@ for saveur in $SAVEURS; do
   [ "$(sha256sum "$cache/$iso" | cut -d' ' -f1)" = "$attendu" ] || arreter "$saveur : SHA256 de $iso incorrect"
   echo "   $iso : signature et SHA256 vérifiés"
 
+  # Tout paquet que l'installateur demandera doit être dans l'ISO officielle : sinon, sans réseau, il s'arrête après avoir
+  # effacé le disque.
+  listes="$travail/listes-$saveur"; mkdir -p "$listes"
+  extraire=(-extract /dists "$listes/dists")
+  while IFS= read -r f; do extraire+=(-extract "$f" "$listes$f"); done < <(xorriso -indev "$cache/$iso" \
+    -find /casper -maxdepth 1 \( -name '*.manifest' -o -name install-sources.yaml \) 2>/dev/null | tr -d "'")
+  xorriso -osirrox on -indev "$cache/$iso" "${extraire[@]}" >"$travail/listes-$saveur.log" 2>&1 \
+    || arreter "$saveur : listes de paquets illisibles dans l'ISO officielle"
+  controle="$(python3 -I "$racine/outils/controler-autoinstall.py" "$autoinstall_iso" "$listes" 2>&1)" \
+    || { printf '%s\n' "$controle" >&2; arreter "$saveur : autoinstall.yaml a besoin du réseau"; }
+  echo "   $controle"
+
   sortie="$SORTIE_ISO/fullclear-$saveur-$SERIE-$MOIS.iso"
   echo_ "$saveur : fabrication de $(basename "$sortie")"
   rm -f "$sortie"
@@ -162,3 +175,8 @@ done
 
 echo_ "SHA256SUMS"
 (cd "$SORTIE_ISO" && sha256sum fullclear-*-"$SERIE"-"$MOIS".iso > SHA256SUMS && cat SHA256SUMS)
+# Rappel, en dernier pour être lu : sans cela, une publication suivante pourrait être refusée par les PC de cette ISO.
+if [ -s "$contenu/poste/COMMIT" ]; then
+  echo_ "À FAIRE avant de servir cette ISO : dans postes/publication/publier-postes.sh (dépôt app-fullclear), écrire"
+  echo "   DERNIERE_ISO=\"$(cat "$contenu/poste/COMMIT")\""
+fi

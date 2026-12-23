@@ -22,3 +22,42 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+# L'ISO Xubuntu contient déjà LibreOffice, plus ancien que l'archive (et que le pool hors ligne) : l'installation
+# ci-dessus n'ajoute que ce qui manque, et le poste garderait un mélange de deux versions. Dans ce cas seulement, tous
+# les paquets LibreOffice installés passent à la même version (celle du pool sans réseau, de l'archive sinon).
+- name: Lire les versions des paquets LibreOffice installés
+  ansible.builtin.command: "dpkg-query -W -f='${db:Status-Status} ${source:Package} ${source:Version} ${binary:Package}\\n'"
+  register: base_libreoffice_paquets
+  changed_when: false
+
+- name: Mettre tous les paquets LibreOffice à la même version
+  ansible.builtin.apt:
+    name: "{{ base_libreoffice_lignes | map('split', ' ') | map(attribute=3) | list }}"
+    state: latest
+    only_upgrade: true
+  vars:
+    base_libreoffice_lignes: "{{ base_libreoffice_paquets.stdout_lines | select('match', '^installed libreoffice ') | list }}"
+  when: base_libreoffice_lignes | map('split', ' ') | map(attribute=2) | unique | length > 1
+
+- name: Repérer les réglages communs de LibreOffice
+  ansible.builtin.stat:
+    path: /usr/lib/libreoffice/share/registry
+  register: base_libreoffice_registre
+
+- name: Formats Office par défaut, sans bienvenue ni astuce du jour
+  ansible.builtin.copy:
+    src: "{{ base_racine }}/libreoffice/fullclear.xcd"
+    dest: /usr/lib/libreoffice/share/registry/fullclear.xcd
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - base_libreoffice_formats_office | bool
+    - base_libreoffice_registre.stat.exists
+
+- name: Réglages d'origine de LibreOffice (interrupteur coupé)
+  ansible.builtin.file:
+    path: /usr/lib/libreoffice/share/registry/fullclear.xcd
+    state: absent
+  when: not (base_libreoffice_formats_office | bool)

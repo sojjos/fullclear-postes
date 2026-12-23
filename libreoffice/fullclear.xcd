@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Full Clear : valeurs par défaut de LibreOffice pour tout le poste (rôle base, tasks/bureautique.yml).
+     Enregistrer en docx, xlsx et pptx sans question sur le format ; ni bienvenue, ni nouveautés, ni astuce du jour.
+     Rien n'est verrouillé (pas de oor:finalized) : chacun peut changer ces choix dans Outils > Options. -->
+<oor:data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <!-- Lu après les fichiers de Writer, Calc et Impress, qui fixent odt, ods et odp ; optional : LibreOffice démarre
+       aussi si l'un d'eux n'est pas installé. -->
+  <dependency file="main"/>
+  <dependency file="writer" optional="true"/>
+  <dependency file="calc" optional="true"/>
+  <dependency file="impress" optional="true"/>
+  <oor:component-data oor:name="Setup" oor:package="org.openoffice">
+    <node oor:name="Product">
+      <prop oor:name="WhatsNew"><value>false</value></prop>
+      <prop oor:name="WhatsNewDialog"><value>false</value></prop>
+    </node>
+    <node oor:name="Office">
+      <node oor:name="Factories">
+        <node oor:name="com.sun.star.text.TextDocument">
+          <prop oor:name="ooSetupFactoryDefaultFilter"><value>MS Word 2007 XML</value></prop>
+        </node>
+        <node oor:name="com.sun.star.sheet.SpreadsheetDocument">
+          <prop oor:name="ooSetupFactoryDefaultFilter"><value>Calc MS Excel 2007 XML</value></prop>
+        </node>
+        <node oor:name="com.sun.star.presentation.PresentationDocument">
+          <prop oor:name="ooSetupFactoryDefaultFilter"><value>Impress MS PowerPoint 2007 XML</value></prop>
+        </node>
+      </node>
+    </node>
+  </oor:component-data>
+  <oor:component-data oor:name="Common" oor:package="org.openoffice.Office">
+    <node oor:name="Save">
+      <node oor:name="Document">
+        <prop oor:name="WarnAlienFormat"><value>false</value></prop>
+      </node>
+    </node>
+    <node oor:name="Misc">
+      <prop oor:name="ShowTipOfTheDay"><value>false</value></prop>
+      <prop oor:name="FirstRun"><value>false</value></prop>
+    </node>
+  </oor:component-data>
+</oor:data>

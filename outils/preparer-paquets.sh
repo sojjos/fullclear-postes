@@ -23,15 +23,18 @@ racine="$(cd "$(dirname "$0")/.." && pwd)"
 SERIE_CODE="${SERIE_CODE:-resolute}"
 POOL_COMPLET="${POOL_COMPLET:-oui}"
 # Installés pendant l'installation (hors-ligne/preparer-cible.sh) : ce qui sert au premier démarrage.
-LISTE=(ansible-core curl git openssh-client python3-apt ca-certificates
+LISTE=(ansible-core curl git openssh-client openssh-server python3-apt ca-certificates
        cryptsetup systemd-cryptsetup clevis clevis-luks clevis-dracut clevis-systemd jose)
 # Tout ce que le rôle base installe par apt (tasks/*.yml), pour l'appliquer sans réseau au premier démarrage.
-ROLE=(openssh-server gpg dconf-cli imagemagick fonts-montserrat unattended-upgrades plymouth plymouth-theme-spinner
+ROLE=(gpg dconf-cli imagemagick fonts-montserrat unattended-upgrades plymouth plymouth-theme-spinner
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-fr libreoffice-help-fr
       hunspell-fr hyphen-fr mythes-fr fonts-crosextra-carlito fonts-crosextra-caladea language-pack-fr language-pack-gnome-fr
       ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils
       systemd-zram-generator yaru-theme-gtk yaru-theme-icon fonts-ubuntu xfce4-docklike-plugin xfce4-whiskermenu-plugin
       nextcloud-desktop gnome-keyring libpam-gnome-keyring libsecret-tools libnotify-bin xdg-user-dirs)
+# LibreOffice déjà sur l'ISO Xubuntu et que le rôle n'installe pas : dans le pool, pour que TOUT LibreOffice passe à la
+# même version sans réseau (tasks/bureautique.yml). essai-libreoffice.sh vérifie qu'il n'en manque aucun.
+ROLE+=(libreoffice-gnome libreoffice-style-elementary libreoffice-style-yaru fonts-opensymbol)
 # Sans leurs dépendances, déjà sur l'ISO Ubuntu Desktop (Nautilus tirerait tout GNOME, 250 Mo, inutile sous Xubuntu).
 # Nautilus lui-même : le module exige exactement la même version.
 SANS_DEPENDANCES=(nautilus-nextcloud python3-nautilus gir1.2-nautilus-4.1 nautilus nautilus-data libnautilus-extension4)

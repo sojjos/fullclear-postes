@@ -21,6 +21,7 @@
           'base_chrome': base_chrome | bool,
           'base_logiciels_artcraft': base_logiciels_artcraft | bool,
           'base_logiciels_bureautique': base_logiciels_bureautique | bool,
+          'base_libreoffice_formats_office': base_libreoffice_formats_office | bool,
           'base_vpn_actif': base_vpn_actif | bool,
           'base_claude_bureau': base_claude_bureau | bool,
           'base_artcraft_par_defaut': base_artcraft_par_defaut | bool,

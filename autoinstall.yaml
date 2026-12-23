@@ -23,10 +23,9 @@ autoinstall:
     layout: be
   timezone: Europe/Brussels
 
-  # Accès SSH pour Ansible, par clé seulement (la clé est installée au premier démarrage).
-  ssh:
-    install-server: true
-    allow-pw: false
+  # Pas de section « ssh » : l'installateur voudrait télécharger openssh-server, absent de l'ISO Xubuntu ; sans réseau, il
+  # s'arrêtait en erreur, disque déjà effacé (vu en machine virtuelle le 23/12/2026). hors-ligne/preparer-cible.sh pose le
+  # serveur SSH depuis le pool de la clé, avec la même règle : clé seulement, pas de mot de passe.
 
   # Disque entier, LVM, SANS chiffrement (décision de Joska du 20/12/2026). L'ancien chiffrement (LUKS, phrase
   # temporaire publique, puis Tang) reste possible côté rôle derrière base_chiffrement_disque, mais plus ici.
@@ -64,7 +63,7 @@ autoinstall:
     install: false
 
   # Pas de section « packages » : ansible-core et curl ne sont pas dans l'ISO officielle, et sans réseau leur
-  # téléchargement bloquait l'installation. openssh-server (section ssh) est dans l'ISO. Ansible, curl, git et Clevis
+  # téléchargement bloquait l'installation. Ansible, curl, git, openssh-server et Clevis
   # viennent du pool local de l'ISO hors ligne (hors-ligne/preparer-cible.sh), sinon d'apt au premier démarrage.
 
   late-commands:
