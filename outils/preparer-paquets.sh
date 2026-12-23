@@ -9,6 +9,8 @@
 #   *.deb, Packages, LISTE   dépôt apt local : tout ce que le rôle base installe par apt, AVEC toutes les dépendances
 #                            (calculées comme si rien n'était installé), et Google Chrome ; LISTE = paquets installés
 #                            pendant l'installation (Ansible, curl, git, Clevis...)
+#   LISTE-COMPLETE           tous les paquets, triés : nom, version, architecture, SHA256. Son empreinte est affichée à la
+#                            fin : deux ISO avec la même empreinte contiennent exactement les mêmes paquets
 #   logiciels/               RustDesk et ArtCraft, aux versions et SHA256 épinglés dans le rôle (defaults/main.yml),
 #                            rangés comme sur GitHub (le rôle les lit par file:// au lieu de https://)
 #   cles/google-chrome.asc   clé du dépôt Google, empreinte principale vérifiée (base_chrome_cle_empreinte)
@@ -30,7 +32,7 @@ ROLE=(gpg dconf-cli imagemagick fonts-montserrat unattended-upgrades plymouth pl
       libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-fr libreoffice-help-fr
       hunspell-fr hyphen-fr mythes-fr fonts-crosextra-carlito fonts-crosextra-caladea language-pack-fr language-pack-gnome-fr
       ldap-utils openssl sssd-ldap sssd-tools libnss-sss libpam-sss systemd-resolved xdg-utils
-      systemd-zram-generator yaru-theme-gtk yaru-theme-icon fonts-ubuntu xfce4-docklike-plugin xfce4-whiskermenu-plugin
+      systemd-zram-generator yaru-theme-gtk yaru-theme-icon fonts-ubuntu xfce4-docklike-plugin xfce4-whiskermenu-plugin xsecurelock xss-lock x11-utils python3-gi
       nextcloud-desktop gnome-keyring libpam-gnome-keyring libsecret-tools libnotify-bin xdg-user-dirs)
 # LibreOffice déjà sur l'ISO Xubuntu et que le rôle n'installe pas : dans le pool, pour que TOUT LibreOffice passe à la
 # même version sans réseau (tasks/bureautique.yml). essai-libreoffice.sh vérifie qu'il n'en manque aucun.
@@ -49,7 +51,8 @@ mkdir -p "$sortie"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq apt-utils curl gpg python3-yaml ca-certificates >/dev/null
+# squashfs-tools : pour outils/preparer-iso.sh (INSTALLATEUR_AUTO).
+apt-get install -y -qq apt-utils curl gpg python3-yaml ca-certificates squashfs-tools >/dev/null
 
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 chmod 0755 "$travail"   # apt télécharge sous l'utilisateur _apt
@@ -152,4 +155,9 @@ printf '%s\n' "${LISTE[@]}" > "$sortie/LISTE"
 for p in "${paquets[@]}"; do
   grep -qx "Package: $p" "$sortie/Packages" || arreter "$p absent du pool"
 done
+awk '/^Package: / { p = $2 } /^Version: / { v = $2 } /^Architecture: / { a = $2 } /^SHA256: / { s = $2 }
+     /^$/ { if (p) print p, v, a, s; p = "" } END { if (p) print p, v, a, s }' "$sortie/Packages" | LC_ALL=C sort > "$sortie/LISTE-COMPLETE"
+nombre="$(find "$sortie" -name '*.deb' | wc -l)"
+[ "$(grep -cE '^[^ ]+ [^ ]+ [^ ]+ [0-9a-f]{64}$' "$sortie/LISTE-COMPLETE")" = "$nombre" ] || arreter "liste complète des paquets incohérente avec le pool"
+echo "Empreinte du pool (SHA256 de LISTE-COMPLETE) : $(sha256sum < "$sortie/LISTE-COMPLETE" | cut -d' ' -f1)"
 echo "Pool hors ligne : $(find "$sortie" -name '*.deb' | wc -l) paquets, $(du -sh "$sortie" | cut -f1)"

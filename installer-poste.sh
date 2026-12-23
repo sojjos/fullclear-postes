@@ -218,7 +218,10 @@ if [ -n "$archive_url" ] || [ -z "$source_locale" ]; then
   fi
   [ -n "$archive_sha" ] || arreter "--archive demande aussi --sha256"
   info "Téléchargement : $archive_url"
-  /usr/bin/curl -fsSL -o "$travail/config.tar.gz" "$archive_url" </dev/null
+  # Réseau lent ou coupé un instant : nouveaux essais ; transfert figé pendant 60 s : abandonné, puis repris.
+  /usr/bin/curl -fsSL --connect-timeout 30 --speed-limit 1000 --speed-time 60 --max-time 600 \
+    --retry 4 --retry-delay 10 --retry-all-errors -o "$travail/config.tar.gz" "$archive_url" </dev/null \
+    || arreter "téléchargement de la configuration impossible après 5 essais : vérifier le réseau, puis relancer"
   echo "$archive_sha  $travail/config.tar.gz" | sha256sum -c --quiet - \
     || arreter "empreinte SHA256 de l'archive incorrecte : rien n'est appliqué"
   info "Empreinte SHA256 vérifiée."

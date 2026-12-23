@@ -1,0 +1,10 @@
+# Full Clear (XFCE) : surveillance du verrouillage de l'écran (fullclear-verrou). Lancée ici, et pas par /etc/xdg/autostart :
+# une copie du lanceur avec « Hidden=true » dans le profil de l'employé l'aurait coupée.
+# Lu par /etc/X11/Xsession après 95dbus_update-activation-env, avant 99x11-common_start (startxfce4).
+if [ -x /usr/local/bin/fullclear-verrou ] && [ "${XDG_SESSION_TYPE:-x11}" != wayland ]; then
+  case ":${XDG_CURRENT_DESKTOP:-}:${STARTUP:-}:" in
+    *:XFCE:*|*xfce4*) /usr/local/bin/fullclear-verrou surveiller </dev/null >/dev/null 2>&1 &
+      # Mémoire pleine : tout le reste de la session est supprimé avant le verrou, qui garde la note d'origine.
+      echo 200 > "/proc/$$/oom_score_adj" 2>/dev/null || true ;;
+  esac
+fi

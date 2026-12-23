@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+"""Full Clear (XFCE) : le gestionnaire de fenêtres répond-il vraiment ? Appelé par fullclear-demarrer-xfwm4.
+
+Demande la taille des cadres d'une fenêtre jamais affichée (_NET_REQUEST_FRAME_EXTENTS, norme EWMH) et attend la réponse
+(_NET_FRAME_EXTENTS). xfwm4 ne répond qu'une fois en marche ; sa fenêtre témoin (_NET_SUPPORTING_WM_CHECK), elle, existe déjà
+pendant qu'il examine les fenêtres ouvertes, le moment où il mourait.
+Une seule question, et une fenêtre gardée par le serveur X si la réponse n'est pas venue : xfwm4 n'a jamais à répondre à une
+fenêtre disparue, ce qui pourrait l'arrêter. À lancer quand la fenêtre témoin existe (avant, la question serait perdue).
+Usage : fullclear-sonde-xfwm4 <secondes>. Sortie 0 : il répond ; 1 : pas de réponse ; 2 : question impossible.
+"""
+import ctypes
+import sys
+import time
+
+
+class Message(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int), ("display", ctypes.c_void_p),
+                ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong), ("format", ctypes.c_int), ("data", ctypes.c_long * 5)]
+
+
+class Evenement(ctypes.Union):
+    _fields_ = [("message", Message), ("place", ctypes.c_long * 24)]
+
+
+try:
+    x = ctypes.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    ecran = x.XOpenDisplay(None)
+    if not ecran:
+        sys.exit(2)
+    d = ctypes.c_void_p(ecran)
+    x.XInternAtom.restype = x.XDefaultRootWindow.restype = x.XCreateSimpleWindow.restype = ctypes.c_ulong
+    racine = x.XDefaultRootWindow(d)
+    fenetre = x.XCreateSimpleWindow(d, ctypes.c_ulong(racine), 0, 0, 1, 1, 0, ctypes.c_ulong(0), ctypes.c_ulong(0))
+    question = x.XInternAtom(d, b"_NET_REQUEST_FRAME_EXTENTS", 0)
+    reponse = x.XInternAtom(d, b"_NET_FRAME_EXTENTS", 0)
+    e = Evenement()
+    e.message.type, e.message.window, e.message.message_type, e.message.format = 33, fenetre, question, 32  # ClientMessage
+    fin = time.monotonic() + float(sys.argv[1])
+    x.XSetCloseDownMode(d, 1)  # RetainPermanent, jusqu'à la réponse
+    x.XSendEvent(d, ctypes.c_ulong(racine), 0, ctypes.c_long((1 << 19) | (1 << 20)), ctypes.byref(e))
+    x.XListProperties.restype = ctypes.POINTER(ctypes.c_ulong)
+    while time.monotonic() < fin:
+        x.XSync(d, 0)
+        n = ctypes.c_int()
+        liste = x.XListProperties(d, ctypes.c_ulong(fenetre), ctypes.byref(n))
+        if reponse in [liste[i] for i in range(n.value)]:
+            x.XSetCloseDownMode(d, 0)
+            sys.exit(0)
+        time.sleep(0.05)
+    sys.exit(1)
+except (OSError, AttributeError, ValueError, IndexError):
+    sys.exit(2)

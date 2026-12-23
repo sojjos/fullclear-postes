@@ -48,6 +48,8 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
   - RustDesk et les 18 applications ArtCraft (dont PdfCraft), refusés si leur SHA256 diffère de celui épinglé dans le
     rôle (`defaults/main.yml`) ;
   - la clé du dépôt Google (empreinte vérifiée).
+  Le journal de fabrication donne l'**empreinte du pool** : deux ISO avec la même empreinte contiennent exactement les
+  mêmes paquets. Le détail (nom, version, SHA256) est sur l'ISO, `/fullclear/paquets/LISTE-COMPLETE`.
   `hors-ligne/preparer-cible.sh` copie ce pool sur le poste pendant l'installation. `HORS_LIGNE=non` (défaut) : l'ISO
   d'avant, sauf les corrections ci-dessus. `POOL_COMPLET=non` : le petit pool d'avant (Ansible, Clevis seulement).
 - `FC_RUSTDESK_SERVEUR` et `FC_RUSTDESK_CLE_PUBLIQUE` : serveur RustDesk de Full Clear (`rustdesk.fullclear.be`,
@@ -70,9 +72,8 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
 
 ## Installer un PC sans câble
 
-1. Ne brancher aucun autre disque ni clé USB. Démarrer sur la clé. Sous Xubuntu, un bureau en anglais s'affiche :
-   double-cliquer sur « Install Xubuntu ». Une page montre la configuration ; le bouton « Install » **efface le disque**.
-   Tout le reste est automatique. Si l'écran devient noir pendant la copie, toucher une touche : ne pas éteindre.
+1. Démarrer sur la clé, ouvrir l'installateur et confirmer l'effacement (détail ci-dessous). Tout le reste est
+   automatique.
 2. Rien à taper au démarrage : le disque n'est plus chiffré (décision de Joska du 20/12/2026).
 3. **Premier démarrage, sans réseau** (écran texte, avant l'écran de connexion) : le rôle base complet s'applique
    depuis le pool de la clé (`installer-poste.sh --paquets-locaux`, apt limité au pool, Chrome, RustDesk et ArtCraft
@@ -98,6 +99,36 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    RustDesk (facultatif, Entrée pour passer). Échec : « r » réessayer, « p » passer ; 2 minutes sans réponse : on
    passe. Pas de clé SSH ni de compte `fcadmin` demandés :
    `install` est l'administrateur. Puis l'écran de connexion arrive, sans redémarrage.
+
+### Démarrer la clé Xubuntu et lancer l'installation
+
+1. **Avant** : ne laisser branchés que la clé d'installation, le chargeur et, s'il y en a un, l'adaptateur réseau.
+   **Aucun autre disque ni clé USB** : l'installation efface le plus grand SSD branché (sinon le plus grand disque),
+   et un disque externe plus grand que celui du PC serait effacé à sa place.
+2. Au menu de la clé, laisser **« Try or Install Xubuntu »** (il démarre seul après 30 secondes).
+   Si le bureau n'arrive jamais (écran noir, figé ou illisible) : éteindre, redémarrer sur la clé et choisir
+   **« Xubuntu (safe graphics) »** (affichage simplifié, pour l'installation seulement).
+3. Le bureau Xubuntu s'affiche, puis **l'installateur s'ouvre tout seul** : il met un moment, attendre sans rien toucher.
+   S'il ne s'ouvre pas après 2 minutes (ou avec une clé plus ancienne) : **double-cliquer l'icône « Install Xubuntu
+   26.04.1 LTS »** sur le bureau. S'ouvrir n'efface rien : seul le bouton de l'étape 4 efface.
+4. Une page **en anglais** résume l'installation : c'est normal, le poste installé sera en français. Vérifier le disque
+   indiqué, puis cliquer **« Install »**. **Ce bouton efface tout le disque, sans autre question.** En cas de doute sur le
+   disque, fermer la fenêtre et éteindre : rien n'est encore effacé.
+5. **Pendant la copie, ne pas éteindre.** Si l'écran devient noir, c'est la veille : toucher une touche ou la souris.
+6. Le PC redémarre à la fin. Retirer la clé.
+7. **Une erreur s'affiche à la fin de l'installation** (même si le PC redémarre et semble marcher) : **réinstaller depuis
+   la clé, depuis le début. Ne jamais remettre ce PC à un employé** : des réglages de sécurité peuvent manquer sans que
+   cela se voie. Si l'erreur revient, garder une photo de l'écran et ne pas utiliser le PC.
+
+8. **Premier démarrage** : l'écran texte installe les logiciels (5 à 10 minutes, jusqu'à 3 heures sur un PC lent).
+   Attendre « Logiciels installés » et ne pas éteindre. Si l'écran de connexion arrive **sans** ce message, ou s'il
+   affiche **« Installation pas terminée »** : redémarrer le PC et le laisser branché, l'installation reprend.
+9. **Avant de remettre le PC à un employé** : une fois le réseau branché et la première mise à jour signée passée, lancer
+   `sudo BUREAU=xfce bash /var/lib/fullclear/depot/tests/verifier-poste.sh` (`BUREAU=gnome` sous Ubuntu).
+   **Aucune remise tant qu'une ligne « ÉCHEC » reste.**
+10. **À la connexion**, un PC lent peut garder un écran noir, ou le fond sans barre, jusqu'à 3 minutes, surtout la première
+    fois : **attendre 3 minutes avant d'éteindre**. Toujours pas de barre ensuite : Ctrl+Alt+Suppr, « Déconnexion », puis se
+    reconnecter.
 
 ## La finalisation (`fullclear-finalisation`)
 

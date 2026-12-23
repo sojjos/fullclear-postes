@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Full Clear : un écran branché n'est jamais activé tout seul (réserve de sécurité : la session apparaissait un instant sur
+     la zone neuve, écran verrouillé). L'employé l'active avec Super+P. Seuls ces deux choix sont verrouillés. -->
+<channel name="displays" version="1.0">
+  <property name="Notify" type="int" value="0" locked="*" unlocked="root"/>
+  <property name="AutoEnableProfiles" type="int" value="0" locked="*" unlocked="root"/>
+</channel>

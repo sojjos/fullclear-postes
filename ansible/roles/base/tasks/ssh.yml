@@ -6,16 +6,45 @@
     path: /usr/sbin/sshd
   register: base_sshd
 
+# sshd garde la PREMIÈRE valeur lue, dans l'ordre des noms : le fichier s'appelle 00-fullclear.conf pour passer avant
+# 50-cloud-init.conf, qui peut autoriser le mot de passe.
+# Mot de passe SSH : refusé seulement si le poste l'était déjà (installé par la clé : preparer-cible.sh, ancien ou nouveau
+# nom de fichier). Un poste préparé sans l'ISO garde son réglage : le rôle ne coupe jamais le seul accès d'un poste.
+- name: Lire si SSH est déjà par clé seulement
+  ansible.builtin.command:
+    cmd: >-
+      grep -qsx "PasswordAuthentication no"
+      /etc/ssh/sshd_config.d/00-fullclear.conf /etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf
+  register: base_ssh_cle_seulement
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: base_sshd.stat.exists
+
 - name: Réserver SSH au groupe {{ base_groupe_admin }}
   ansible.builtin.copy:
-    dest: /etc/ssh/sshd_config.d/90-fullclear.conf
+    dest: /etc/ssh/sshd_config.d/00-fullclear.conf
     content: |
       # Écrit par Ansible (rôle base, ssh.yml) : SSH réservé aux administrateurs du poste.
       AllowGroups {{ base_groupe_admin }}
+      {% if base_ssh_cle_seulement.rc == 0 %}
+      # Poste installé par la clé Full Clear : SSH par clé seulement.
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      {% endif %}
     owner: root
     group: root
     mode: "0644"
   register: base_ssh_reglage
+  when: base_sshd.stat.exists
+
+- name: Retirer les anciens noms du réglage SSH
+  ansible.builtin.file:
+    path: "/etc/ssh/sshd_config.d/{{ item }}"
+    state: absent
+  loop:
+    - 90-fullclear.conf
+    - 50-fullclear-cle-seulement.conf
   when: base_sshd.stat.exists
 
 # Seulement si le service tourne (avec ssh.socket, chaque connexion relit déjà la configuration).

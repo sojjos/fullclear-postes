@@ -1,0 +1,242 @@
+#!/bin/bash
+# Full Clear (XFCE) : verrouillage de l'écran par xsecurelock, un seul verrou pour tous les cas.
+# Pourquoi pas xfce4-screensaver : quand xfwm4 meurt écran verrouillé, les fenêtres apparaissaient par-dessus lui. xsecurelock
+# se place dans la couche de X prévue au-dessus de toutes les fenêtres (mesures : tests/mesures/).
+#   surveiller   lancé avec la session (/etc/X11/Xsession.d/98fullclear-verrou, hors de portée du lancement automatique de
+#                l'employé), et relancé s'il est tué (« veiller » est la partie qui travaille) : garde xss-lock en marche (10 minutes sans activité, veille),
+#                remet le délai s'il a été changé (« xset s off »), remet le verrou s'il a été tué ;
+#   verrouiller  menu, Ctrl+Alt+L, capot, veille demandée (LockCommand de xfce4-session) : rend la main écran verrouillé ;
+#   ecran        le verrou lui-même (lancé par les deux autres et par xss-lock) : relance xsecurelock tant que le mot de passe
+#                n'a pas été accepté ;
+#   etat         écrit « ouvert », « verrouille » ou « inconnu » (lu par fullclear-garde-xfwm4).
+# Clavier ou souris déjà tenus (menu, plein écran, capture d'écran par sélection) : repris à la fenêtre qui les tient, sinon
+# rendus par le serveur X. En dernier recours, après 60 s (45 s si le PC va se mettre en veille) et seulement pour un verrouillage automatique (inactivité, veille,
+# capot), la session est fermée si /etc/xdg/xdg-fullclear/verrou.conf dit FERMER_SESSION=oui (non par défaut).
+# Traces : journalctl -t fullclear-verrou. Le délai de 10 minutes est écrit ici, pas dans un réglage de l'employé.
+DELAI=600
+ici=/usr/local/bin/fullclear-verrou
+d="${XDG_RUNTIME_DIR:-$HOME/.cache}/fullclear-verrou${DISPLAY%.*}"
+note() { logger -t fullclear-verrou -- "$1"; }
+en_marche() { pgrep -u "$(id -u)" -x xsecurelock >/dev/null; }
+libre() { ! [ -e "$d/$1" ] || flock -n "$d/$1" true; }   # personne ne tient ce fichier
+mkdir -p -m 0700 "$d" 2>/dev/null
+
+# Options « grab: » du clavier : elles permettraient d'arrêter le verrou au clavier (Ctrl+Alt+*). Retirées avant de verrouiller.
+options() { setxkbmap -query 2>/dev/null | sed -n 's/^options: *//p'; }
+sans_grab() {  # réessayé jusqu'à ce que ce soit vérifié, 10 fois au plus
+  local o o2; o="$(options | tr ',' '\n' | grep -v '^grab:' | paste -sd, -)"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    timeout 5 setxkbmap -option "" ${o:+-option "$o"} 2>/dev/null
+    if o2="$(timeout 5 setxkbmap -query 2>/dev/null)" && [[ "$o2" != *grab:* ]]; then return 0; fi
+    sleep 0.2
+  done
+  return 1
+}
+# Veille : retenue par fullclear-veille, et par lui seul. Ici, seulement le refus des demandes de veille après un essai raté.
+# « tail --pid » : si le lanceur est tué, le refus finit avec lui (sinon le PC ne dormirait plus). $$ est toujours le lanceur.
+refuser_veille() {
+  systemd-inhibit --what=sleep --mode=block --who="Full Clear" --why="Écran pas encore verrouillé" tail --pid=$$ -f /dev/null 8>&- >/dev/null 2>&1 &
+  retient="$retient $!"
+}
+relacher() {
+  local x
+  for x in $retient; do pkill -KILL -P "$x"; kill -KILL "$x"; done 2>/dev/null
+  retient=""
+}
+tenu() {  # clavier ou souris déjà pris par un programme ?
+  /usr/bin/python3 -I - <<'P' 2>/dev/null
+import ctypes, sys
+x = ctypes.CDLL("libX11.so.6"); x.XOpenDisplay.restype = ctypes.c_void_p; d = ctypes.c_void_p(x.XOpenDisplay(None))
+x.XDefaultRootWindow.restype = ctypes.c_ulong; r = ctypes.c_ulong(x.XDefaultRootWindow(d)); z = ctypes.c_ulong(0)
+k = x.XGrabKeyboard(d, r, 0, 1, 1, z); p = x.XGrabPointer(d, r, 0, 0, 1, 1, z, z, z)
+x.XUngrabPointer(d, z); x.XUngrabKeyboard(d, z); x.XSync(d, 0); sys.exit(0 if k == 1 or p == 1 else 3)
+P
+}
+liberer() {  # le serveur X retire clavier et souris à qui les tient (action XF86Ungrab : Ctrl+Alt+/), sans rien fermer
+  setxkbmap -option grab:break_actions 2>/dev/null || return
+  /usr/bin/python3 -I - <<'P' 2>/dev/null
+import ctypes, time
+x = ctypes.CDLL("libX11.so.6"); t = ctypes.CDLL("libXtst.so.6"); x.XOpenDisplay.restype = ctypes.c_void_p
+d = ctypes.c_void_p(x.XOpenDisplay(None)); touches = [x.XKeysymToKeycode(d, ctypes.c_ulong(k)) for k in (0xFFE3, 0xFFE9, 0xFFAF)]
+for appui, suite in ((1, touches), (0, touches[::-1])):
+    for k in suite: t.XTestFakeKeyEvent(d, k, appui, ctypes.c_ulong(0))
+x.XSync(d, 0); time.sleep(0.1)
+P
+  sans_grab
+}
+
+# Programmes laissés par un xsecurelock tué : ceux qui ne descendent pas de xsecurelock $1. Noms coupés à 15 caractères.
+restes() {
+  local x pp
+  for x in $(pgrep -u "$(id -u)" -x 'saver_multiplex|saver_blank|auth_x11|authproto_pam|pgrp_placeholde'); do
+    pp="$x"
+    while [ -n "$pp" ] && [ "$pp" -gt 1 ] && [ "$pp" != "$1" ]; do pp="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$pp/status" 2>/dev/null)"; done
+    [ -n "$pp" ] && [ "$pp" = "$1" ] && continue
+    # Avec son groupe (saver_blank est un « sleep » dont le nom ne dit rien), jamais le nôtre.
+    pp="$(ps -o pgid= -p "$x" | tr -d ' ')"
+    if [ -n "$pp" ] && [ "$pp" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]; then kill -KILL -- "-$pp"; else kill -KILL "$x"; fi 2>/dev/null
+  done
+}
+
+dernier_recours() {  # secondes : écran impossible à verrouiller et personne ne l'a demandé à la main
+  if grep -qx "FERMER_SESSION=oui" /etc/xdg/xdg-fullclear/verrou.conf 2>/dev/null; then
+    note "écran impossible à verrouiller depuis $1 s : session fermée"
+    timeout 15 xfce4-session-logout --logout --fast 8>&- >/dev/null 2>&1; sleep 3 8>&-
+    pkill -u "$(id -u)" -x xfce4-session
+  else note "écran impossible à verrouiller depuis $1 s (fermeture de la session non activée)"; fi
+}
+
+ecran() {  # « auto » : inactivité, capot ; « veille » : annoncée par logind, qui n'attend que 120 s (zz-fullclear-verrou-veille.conf)
+  local mode="${1:-}" retient=""
+  # Lancé par un programme de la session, il en aurait la note : supprimé avant les autres si la mémoire est pleine.
+  echo 0 > /proc/self/oom_score_adj 2>/dev/null
+  local limite=60
+  [ "$mode" != veille ] || { limite=45; mode=auto; }
+  exec 8>"$d/verrou"
+  # Déjà demandé : attendre que l'écran soit vraiment couvert (« verrouiller » et fullclear-veille le vérifient aussi).
+  local attendu=""
+  # Un verrou demandé à la main essaie peut-être encore : il doit savoir que la demande est maintenant automatique.
+  [ "$mode" != auto ] || flock -n 8 || echo "$limite" > "$d/auto"
+  while ! flock -n 8; do [ ! -e "$d/actif" ] || exit 0; attendu=1; sleep 0.1; done
+  [ -z "$attendu" ] || [ -e "$d/demande" ] || exit 0   # couvert, puis ouvert par le mot de passe, pendant l'attente
+  # « loginctl unlock-session », fin de xss-lock : le verrou reste. Seul le mot de passe ouvre.
+  trap '' TERM INT HUP QUIT USR1 USR2
+  touch "$d/demande"; rm -f "$d/auto"
+  # Un xsecurelock dont le lanceur a été tué couvre encore l'écran : attendu, puis remplacé (il a pu être tué, lui aussi).
+  while en_marche; do sleep 0.2 8>&-; done
+  rm -f "$d/actif" "$d"/actif.*
+  while IFS= read -r v; do unset "$v"; done < <(compgen -e XSECURELOCK_)
+  export XSECURELOCK_SAVER=saver_blank XSECURELOCK_BLANK_TIMEOUT=60 XSECURELOCK_AUTH_TIMEOUT=60 XSECURELOCK_PASSWORD_PROMPT=cursor \
+    XSECURELOCK_BACKGROUND_COLOR='#012C62' XSECURELOCK_AUTH_BACKGROUND_COLOR='#012C62' XSECURELOCK_AUTH_FOREGROUND_COLOR='#FFFFFF' \
+    XSECURELOCK_AUTH_WARNING_COLOR='#FFB3B8' XSECURELOCK_FONT='Ubuntu:size=20' XSECURELOCK_SHOW_USERNAME=0 XSECURELOCK_SHOW_HOSTNAME=1 \
+    XSECURELOCK_SHOW_KEYBOARD_LAYOUT=0 XSECURELOCK_SHOW_DATETIME=1 XSECURELOCK_DATETIME_FORMAT='%A %d %B, %H:%M' XSECURELOCK_FORCE_GRAB=1
+  local essais=0 dit=0 bloque="" n=0 muet=0 p r debut=$SECONDS
+  ! options | grep -q "grab:" || sans_grab || note "option « grab: » du clavier non retirée : nouvel essai écran couvert"
+  restes 0
+  # Avant le premier essai : xsecurelock insiste longtemps quand le clavier est pris (près d'une minute sur une machine très
+  # lente), et une veille demandée n'attend pas plus que le délai de logind.
+  if tenu; then note "clavier ou souris tenus par un programme : repris"; liberer || note "options du clavier non remises"; fi
+  while :; do
+    n=$((n + 1))
+    # 8>&- : ses programmes enfants lui survivent s'il est tué, et tiendraient le fichier du verrou à sa place.
+    xsecurelock -- /usr/bin/touch "$d/actif.$n" 8>&- >/dev/null 2>&1 &
+    p=$!
+    # Tué sans mot de passe : relancé ci-dessus d'abord, le reste ensuite (l'écran est découvert pendant ce temps).
+    if [ -e "$d/actif" ]; then rm -f "$d/actif"; note "verrou arrêté sans mot de passe (code $r) : remis"; restes "$p" & fi
+    while [ ! -e "$d/actif.$n" ] && kill -0 "$p" 2>/dev/null; do sleep 0.05 8>&-; done
+    if [ -e "$d/actif.$n" ]; then   # écran couvert : la mise en veille peut continuer (fullclear-veille vérifie ce numéro)
+      echo "$p" > "$d/actif.$n"; mv "$d/actif.$n" "$d/actif"; essais=0; dit=0
+      relacher; bloque=""
+      rm -f "$d/auto"
+      # En arrière-plan : la mort de xsecurelock doit être vue aussitôt.
+      { ! options | grep -q "grab:" || sans_grab || note "option « grab: » du clavier toujours là : Ctrl+Alt+* peut arrêter le verrou (il est remis)"; } 8>&- &
+      wait "$p"; r=$?
+      [ "$r" != 0 ] || break
+      debut=$SECONDS; limite=60; continue
+    fi
+    wait "$p"; r=$?
+    # Plus de serveur X (session finie, écran arrêté) : rien à verrouiller, et la veille ne doit pas rester retenue. « demande »
+    # reste : si la session vit encore, le surveillant relance le verrou.
+    if timeout 5 xset q >/dev/null 2>&1; then muet=0
+    else
+      muet=$((muet + 1))
+      if [ "$muet" -ge 3 ]; then relacher; note "le serveur X ne répond plus : fin des essais"; exit 1; fi
+      sleep 1 8>&-; continue
+    fi
+    essais=$((essais + 1))
+    [ "$essais" -lt 2 ] || export XSECURELOCK_FORCE_GRAB=2
+    # Pas de nouvelle demande de veille écran ouvert, même faite ailleurs (systemctl suspend).
+    [ -n "$bloque" ] || { refuser_veille; bloque=1; }
+    if [ -s "$d/auto" ]; then   # veille ou inactivité arrivée pendant les essais
+      limite="$(cat "$d/auto")"; rm -f "$d/auto"; debut=$SECONDS; [ "$mode" = dit ] || mode=auto
+    fi
+    [ "$essais" -gt 3 ] || note "clavier ou souris tenus par un programme : repris (essai $essais)"
+    liberer || note "options du clavier non remises"
+    if [ "$dit" = 0 ] && [ "$essais" -ge 2 ]; then
+      dit=1; note "écran PAS verrouillé après $essais essais"
+      timeout 5 gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.Notify "Full Clear" 0 dialog-warning "Écran pas encore verrouillé" \
+        "Fermer le menu ouvert ou la fenêtre plein écran : le verrouillage reprend tout seul." "[]" "{}" 15000 >/dev/null 2>&1
+    fi
+    if [ $((SECONDS - debut)) -ge "$limite" ] && [ "$mode" = auto ]; then dernier_recours $((SECONDS - debut)); mode=dit; fi
+    sleep 0.3 8>&-
+  done
+  rm -f "$d/demande" "$d/actif"
+}
+
+verrouiller() {  # 0 : écran verrouillé ; 1 : pas après 10 s (les essais continuent)
+  local mode=""
+  # Capot ou veille : la demande vient du gestionnaire d'énergie, personne n'est forcément devant l'écran.
+  case "$(cat "/proc/$PPID/comm" 2>/dev/null)" in xfce4-power-man*) mode=auto ;; esac
+  if libre verrou; then
+    # Lancé de préférence par le surveillant : hors du programme qui demande, et supprimé après lui si la mémoire est pleine.
+    echo "$mode" > "$d/mode"
+    libre surveillant || ! kill -USR1 "$(cat "$d/veiller.pid" 2>/dev/null)" 2>/dev/null \
+      || for _ in 1 2 3 4 5 6 7 8 9 10; do ! libre verrou || sleep 0.05; done
+    ! libre verrou || setsid "$ici" ecran $mode </dev/null >/dev/null 2>&1 &
+  elif [ "$mode" = auto ] && [ ! -e "$d/actif" ]; then echo 60 > "$d/auto"
+  fi
+  for _ in $(seq 100); do [ ! -e "$d/actif" ] || return 0; sleep 0.1; done
+  return 1
+}
+
+la_session() {  # numéro du xfce4-session de cet écran
+  local s
+  for s in $(pgrep -u "$(id -u)" -x xfce4-session); do
+    tr '\0' '\n' < "/proc/$s/environ" 2>/dev/null | grep -qE "^DISPLAY=${DISPLAY%.*}(\.[0-9]+)?$" && { echo "$s"; return 0; }
+  done
+  return 1
+}
+ouverte() { [ "$(cat "/proc/$1/comm" 2>/dev/null)" = xfce4-session ]; }
+
+surveiller() {
+  local session="" n=0
+  exec 7>"$d/gardien"; flock -w 30 7 || exit 0
+  rm -f "$d/demande" "$d/actif"
+  veille_en_marche 7>&-   # avant le bureau, sans l'attendre
+  # Lancé avant xfce4-session : attendu 10 minutes au plus (PC très lent).
+  until session="$(la_session)"; do n=$((n + 1)); [ "$n" -lt 600 ] || exit 0; sleep 1 7>&-; done
+  n=0
+  while ouverte "$session"; do
+    [ "$n" = 0 ] || note "surveillant arrêté : relancé"
+    "$ici" veiller "$session" 7>&-; n=1; sleep 0.5 7>&-
+  done
+}
+
+# Un seul : le fichier est pris ici, avant de démarrer Python (long sur une machine lente), et gardé jusqu'à sa mort.
+veille_en_marche() { ! libre veille || { exec 6>"$d/veille"; flock -w 5 6 || exit 0; exec setsid /usr/local/bin/fullclear-veille "$d"; } </dev/null >/dev/null 2>&1 & }
+
+veiller() {
+  local session="$1" p
+  exec 9>"$d/surveillant"; flock -w 10 9 || exit 0
+  trap 'setsid "$ici" ecran $(cat "$d/mode") 9>&- </dev/null >/dev/null 2>&1 &' USR1   # demande de « verrouiller »
+  echo $$ > "$d/veiller.pid"
+  while ouverte "$session"; do
+    veille_en_marche 9>&-
+    p="$(pgrep -u "$(id -u)" -x xss-lock | while read -r x; do tr '\0' '\n' < "/proc/$x/environ" 2>/dev/null | grep -qE "^DISPLAY=${DISPLAY%.*}(\.[0-9]+)?$" && echo "$x"; done | head -1)"
+    if [ -z "$p" ]; then
+      note "xss-lock lancé"   # inactivité seulement : la veille est à fullclear-veille
+      xss-lock --ignore-sleep -- "$ici" ecran auto 9>&- >/dev/null 2>&1 &
+    fi
+    xset q 2>/dev/null | grep -qE "timeout: +$DELAI " || xset s $DELAI $DELAI 2>/dev/null
+    # Verrou demandé, plus personne ne le tient, mot de passe jamais donné : remis. « demande » relue à la fin : elle est
+    # retirée juste avant de rendre le verrou, et le mot de passe a pu être accepté entre les deux questions.
+    if [ -e "$d/demande" ] && libre verrou && [ -e "$d/demande" ]; then note "verrou disparu : remis"; setsid "$ici" ecran auto 9>&- </dev/null >/dev/null 2>&1 & fi
+    sleep 1 9>&- & wait $! 2>/dev/null   # interrompu par USR1
+  done
+  pkill -u "$(id -u)" -x xss-lock
+}
+
+case "${1:-}" in
+  ecran) ecran "${2:-}" ;;
+  verrouiller) verrouiller ;;
+  surveiller) surveiller ;;
+  veiller) veiller "${2:?}" ;;
+  etat)
+    # « demande » seule ne prouve rien : si le surveillant est mort aussi, personne ne remettra le verrou.
+    if ! libre verrou || en_marche; then echo verrouille
+    elif libre surveillant; then echo inconnu
+    elif [ -e "$d/demande" ]; then echo verrouille
+    else echo ouvert; fi ;;
+  *) echo "usage : fullclear-verrou surveiller|verrouiller|ecran|etat" >&2; exit 2 ;;
+esac

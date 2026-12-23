@@ -97,6 +97,26 @@ tests/essai-regle-cle-secours.sh
 etape "12c. PAM : une panne de SSSD ne bloque pas l'écran de connexion (utilisateur dynamique, compte local)"
 tests/essai-pam-sss.sh
 
+etape "12d. SSH : administrateurs seulement, mot de passe refusé sur les postes installés par la clé, jamais coupé ailleurs"
+tests/essai-ssh.sh
+
+etape "12e. Installation pas terminée : limite de 3 heures, message sur l'écran texte, GDM et LightDM"
+tests/essai-installation-inachevee.sh
+
+etape "12f. Téléchargements du rôle : une lenteur ou une erreur passagère n'arrête plus tout"
+tests/essai-telechargements.sh
+
+etape "17s. xfwm4 lancé et prêt avant le reste de la session XFCE : mort au démarrage reproduite, puis évitée"
+tests/essai-demarrage-xfwm4.sh
+
+etape "12g. Gestionnaire de fenêtres XFCE mort : relancé, 5 fois au plus"
+tests/essai-garde-xfwm4.sh
+
+etape "12i. Verrou de l'écran XFCE : un seul verrou, clavier pris, programmes tués, xfwm4 tué"
+tests/essai-verrou.sh
+tests/essai-veille.sh
+tests/essai-verrou-pam.sh
+
 etape "13. Chiffrement : clé de secours, Clevis + Tang, suppression de la phrase d'installation"
 tests/essai-chiffrement.sh
 

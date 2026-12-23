@@ -1,0 +1,6 @@
+#!/bin/sh
+# Full Clear (XFCE) : « xfwm4 » d'une session enregistrée (voir 97fullclear-xfwm4). Un gestionnaire de fenêtres répond déjà :
+# rien à lancer. Sinon, le vrai xfwm4 (le gardien passe aussi par ici).
+temoin="$(timeout 10 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | sed -n 's/.*# \(0x[0-9a-f]*\).*/\1/p')"
+if [ -n "$temoin" ] && timeout 10 xprop -id "$temoin" _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "$temoin"; then exit 0; fi
+exec /usr/bin/xfwm4 "$@"

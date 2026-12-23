@@ -23,6 +23,8 @@ if SORTIE_ISO="$travail/s0" bash outils/preparer-iso.sh >"$travail/r0.txt" 2>&1;
   grep -q "TANG_THP manquant" "$travail/r0.txt" && ok "refus sans TANG_THP" || ko "message sans TANG_THP"; fi
 if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" HORS_LIGNE=peut-etre bash outils/preparer-iso.sh >"$travail/r0b.txt" 2>&1; then ko "refus d'un HORS_LIGNE invalide"; else
   grep -q "HORS_LIGNE vaut oui ou non" "$travail/r0b.txt" && ok "refus d'un HORS_LIGNE invalide" || ko "message HORS_LIGNE"; fi
+if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" INSTALLATEUR_AUTO=peut-etre bash outils/preparer-iso.sh >"$travail/r0e.txt" 2>&1; then ko "refus d'un INSTALLATEUR_AUTO invalide"; else
+  grep -q "INSTALLATEUR_AUTO vaut oui ou non" "$travail/r0e.txt" && ok "refus d'un INSTALLATEUR_AUTO invalide" || ko "message INSTALLATEUR_AUTO"; fi
 if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" FC_RUSTDESK_SERVEUR=rustdesk.fullclear.be FC_RUSTDESK_CLE_PUBLIQUE=pasunecle bash outils/preparer-iso.sh >"$travail/r0c.txt" 2>&1; then ko "refus d'une clé RustDesk mal formée"; else
   grep -q "FC_RUSTDESK_CLE_PUBLIQUE invalide" "$travail/r0c.txt" && ok "refus d'une clé publique RustDesk mal formée" || ko "message clé RustDesk"; fi
 if SORTIE_ISO="$travail/s0" TANG_THP="$THP_ESSAI" FC_RUSTDESK_CLE_PUBLIQUE="$(head -c 32 /dev/urandom | base64)" bash outils/preparer-iso.sh >"$travail/r0d.txt" 2>&1; then ko "refus d'une clé RustDesk sans serveur"; else
@@ -102,6 +104,7 @@ if [ "${ISO_REEL:-0}" = 1 ]; then
       ko "$s : secret trouvé dans l'ISO"
     else ok "$s : aucun secret (clé privée, hachage de mot de passe, clé SSH réelle) dans l'ISO"; fi
     xorriso -indev "$iso" -report_el_torito plain 2>/dev/null | grep -qiE "El Torito boot img|Boot record" && ok "$s : démarrage El Torito conservé" || ko "$s : démarrage"
+    if [ "$s" = xubuntu ]; then bash tests/controler-installateur-auto.sh "$iso" || ko "xubuntu : ouverture de l'installateur"; fi
   done
   (cd "$sortie" && sha256sum -c --quiet SHA256SUMS) && ok "SHA256SUMS des deux ISO vérifié" || ko "SHA256SUMS"
 fi

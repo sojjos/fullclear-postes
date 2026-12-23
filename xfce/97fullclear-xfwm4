@@ -1,0 +1,14 @@
+# Full Clear (XFCE) : gestionnaire de fenêtres lancé et prêt avant le reste de la session (fullclear-demarrer-xfwm4).
+# Lu par /etc/X11/Xsession après 95dbus_update-activation-env (xfconf reçoit d'abord les réglages Full Clear) et avant
+# 99x11-common_start (startxfce4).
+if [ -x /usr/local/bin/fullclear-demarrer-xfwm4 ] && [ "${XDG_SESSION_TYPE:-x11}" != wayland ]; then
+  case ":${XDG_CURRENT_DESKTOP:-}:${STARTUP:-}:" in
+    *:XFCE:*|*xfce4*)
+      /usr/local/bin/fullclear-demarrer-xfwm4 || true
+      # Session enregistrée par un administrateur : elle contient son propre « xfwm4 », qui prendrait la place du nôtre
+      # pendant que le reste démarre. Pour cette session, « xfwm4 » ne fait rien si un gestionnaire répond déjà.
+      if grep -qs "xfwm4" "${XDG_CACHE_HOME:-$HOME/.cache}"/sessions/xfce4-session-*; then
+        PATH="/usr/local/lib/fullclear/xfwm4-seul:$PATH"; export PATH
+      fi ;;
+  esac
+fi

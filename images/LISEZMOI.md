@@ -28,3 +28,6 @@ référence et rapportées à la hauteur de l'écran : fond bleu nuit presque no
 `#8B93A5`, et un trait rouge court. Marge : le logo est à 0,24 hauteur d'écran du bord droit et à 0,29 du haut, bien
 plus que la hauteur du F demandée par le set graphique. Écart voulu avec la référence : blanc officiel `#FFFFFF` au lieu
 du blanc cassé `#EEF1F6` de l'image de référence. Aperçu réduit : `docs/apercu-fond-ecran.png`.
+
+`installation-inachevee.png` : fond de l'écran de connexion LightDM quand le premier démarrage n'a pas fini
+(`premier-demarrage/installation-inachevee.sh`). Texte en police Inter, couleurs Full Clear.

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Économiseur XFCE (remplacé par fullclear-verrou)
+Comment=Un seul verrou d'écran : xsecurelock. Ce fichier passe avant celui de /etc/xdg/autostart.
+Exec=/bin/true
+Hidden=true

@@ -1,0 +1,61 @@
+#!/bin/sh
+# Full Clear (XFCE) : lance le gestionnaire de fenêtres (xfwm4) AVANT la session et attend qu'il soit prêt.
+# Pourquoi : xfce4-session n'attend xfwm4 que 8 secondes (délai fixe dans son code), puis lance la barre et le bureau. Sur
+# un PC lent, xfwm4 examine alors des fenêtres qui s'ouvrent et se ferment en même temps, et meurt (BadWindow) : ni barre
+# ni dock (vu le 23/12/2026 aux premières connexions). Seul au départ, il ne trouve aucune fenêtre à examiner.
+# Lancé par /etc/X11/Xsession.d/97fullclear-xfwm4 ; xfce4-session.xml retire xfwm4 des programmes de la session, pour ne pas
+# en lancer un second. Ensuite, fullclear-garde-xfwm4 le relance s'il meurt (jamais écran verrouillé).
+#  - prêt quand il RÉPOND (fullclear-sonde-xfwm4) : sa fenêtre témoin (_NET_SUPPORTING_WM_CHECK) existe trop tôt, pendant
+#    l'examen des fenêtres. Environ 0,1 s sur un PC rapide, que xfce4-session aurait attendu aussi ;
+#  - mort, ou figé 40 s (aucun temps de processeur consommé, toujours pas prêt) : relancé, 3 lancements au plus ;
+#  - 3 minutes au plus en tout : la session continue quand même. Traces : journalctl -t fullclear-xfwm4.
+# Variables pour les essais : FC_LIMITE_XFWM4, FC_FIGE_XFWM4 (secondes).
+LIMITE="${FC_LIMITE_XFWM4:-180}"; FIGE="${FC_FIGE_XFWM4:-40}"
+note() { logger -t fullclear-xfwm4 -- "$1"; }
+maintenant() { cut -d. -f1 /proc/uptime; }
+temoin() {
+  temoin="$(timeout 10 xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | sed -n 's/.*# \(0x[0-9a-f]*\).*/\1/p')"
+  [ -n "$temoin" ] && timeout 10 xprop -id "$temoin" _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "$temoin"
+}
+# Temps de processeur consommé (champs 14 et 15 de stat, après le nom entre parenthèses) ; vide : processus mort.
+processeur() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '$1 != "Z" { print $12 + $13 }'; }
+
+arreter_sonde() { [ -z "$sonde" ] || kill "$sonde" 2>/dev/null; sonde=""; }
+
+command -v xfwm4 >/dev/null || exit 0
+# xprop (paquet x11-utils, posé par le rôle) absent : impossible de savoir s'il est prêt, mais la session n'aurait sinon aucun
+# gestionnaire de fenêtres. On le lance donc quand même, avec une courte avance (il refuse seul la place d'un autre).
+command -v xprop >/dev/null || { note "xprop absent (paquet x11-utils) : xfwm4 lancé sans contrôle"; xfwm4 & sleep 5; exit 0; }
+temoin && exit 0
+debut="$(maintenant)"; lancement=0; sonde=""
+while [ "$lancement" -lt 3 ]; do
+  lancement=$((lancement + 1)); depart="$(maintenant)"
+  xfwm4 &
+  p=$!; vu=""; vu_a="$depart"
+  while :; do
+    t="$(maintenant)"
+    if [ -z "$sonde" ]; then
+      if temoin; then fullclear-sonde-xfwm4 $((LIMITE - t + debut + 5)) & sonde=$!; fi
+    elif ! kill -0 "$sonde" 2>/dev/null; then
+      wait "$sonde"; r=$?; sonde=""
+      [ "$r" -le 1 ] || sleep 2   # question impossible : on se contente de la fenêtre témoin
+      if [ "$r" != 1 ]; then
+        t="$(maintenant)"
+        [ $((t - debut)) -lt 8 ] && [ "$lancement" = 1 ] || note "xfwm4 prêt en $((t - debut)) s (lancement $lancement)"
+        exit 0
+      fi
+    fi
+    c="$(processeur "$p")"
+    [ -n "$c" ] || { note "xfwm4 mort avant d'être prêt, après $((t - depart)) s (lancement $lancement)"; arreter_sonde; break; }
+    [ "$c" = "$vu" ] || { vu="$c"; vu_a="$t"; }
+    if [ $((t - debut)) -ge "$LIMITE" ]; then
+      note "xfwm4 pas prêt après $LIMITE s : la session continue sans l'attendre"; exit 0
+    fi
+    if [ $((t - vu_a)) -ge "$FIGE" ]; then
+      note "xfwm4 figé depuis $FIGE s sans être prêt (lancement $lancement) : arrêté"; arreter_sonde; kill -KILL "$p"; wait "$p" 2>/dev/null; break
+    fi
+    if [ $((t - depart)) -lt 3 ]; then sleep 0.05; else sleep 1; fi
+  done
+done
+note "xfwm4 absent après 3 lancements : la session continue"
+exit 0

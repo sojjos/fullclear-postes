@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Installateur Full Clear
+Comment=Ouvre l'installateur au démarrage de la clé (il demande toujours une confirmation avant d'effacer le disque)
+Exec=/snap/bin/ubuntu-desktop-bootstrap --try-or-install
+OnlyShowIn=XFCE;
+Terminal=false

@@ -3,19 +3,21 @@
 # d'écran chaque minute. Sert à vérifier que l'ISO démarre et que l'installateur prend bien autoinstall.yaml.
 # Sans KVM (émulation pure), le démarrage d'Ubuntu Desktop prend de longues minutes.
 # Usage : tests/essai-iso-qemu.sh <iso> <dossier-captures> [minutes, défaut 40]
+# CPU : Nehalem par défaut (« max » fait planter l'affichage de l'installateur sans KVM). SANS_RESEAU=1 : aucune carte réseau.
 set -euo pipefail
 iso="${1:?iso}"; captures="${2:?dossier}"; minutes="${3:-40}"
 mkdir -p "$captures"
 t="$(mktemp -d)"; trap 'kill "$qemu" 2>/dev/null || true; rm -rf "$t"' EXIT
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$t/vars.fd"
 qemu-img create -f qcow2 "$t/disque.qcow2" 40G >/dev/null
+reseau=(-netdev user,id=n0 -device virtio-net-pci,netdev=n0); [ "${SANS_RESEAU:-0}" = 0 ] || reseau=(-nic none)
 acc=tcg; [ -e /dev/kvm ] && acc=kvm
-qemu-system-x86_64 -machine q35,accel=$acc -cpu max -smp 4 -m 6144 \
+qemu-system-x86_64 -machine q35,accel=$acc -cpu "${CPU:-Nehalem}" -smp 4 -m 6144 \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
   -drive if=pflash,format=raw,file="$t/vars.fd" \
   -drive file="$t/disque.qcow2",if=virtio,format=qcow2 \
   -cdrom "$iso" -boot d -vga virtio -display none \
-  -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+  "${reseau[@]}" \
   -monitor unix:"$t/moniteur",server,nowait -serial file:"$captures/console.log" &
 qemu=$!
 sleep 5

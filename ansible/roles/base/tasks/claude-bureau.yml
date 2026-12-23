@@ -21,6 +21,11 @@
         url: "{{ base_claude_cle_url }}"
         dest: /run/fullclear-claude-cle.asc
         mode: "0644"
+        timeout: 60
+      register: base_claude_telechargement
+      until: base_claude_telechargement is succeeded
+      retries: 4
+      delay: 15
       changed_when: false
 
     - name: Vérifier l'empreinte de la clé Claude

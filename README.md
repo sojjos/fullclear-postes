@@ -138,7 +138,10 @@ Sans câble réseau (Surface Laptop Go, Wi-Fi seulement) : utiliser l'ISO fabriq
 Avec l'ISO habituelle :
 
 1. **Réseau branché** (mises à jour, annuaire, logiciels).
-2. Démarrer sur la clé, confirmer l'installation automatique et l'effacement.
+2. Démarrer sur la clé, **sans aucun autre disque branché**, et confirmer l'effacement. Clé Xubuntu :
+   l'installateur s'ouvre seul avec le bureau (`INSTALLATEUR_AUTO=non` à la fabrication pour s'en passer ; sinon icône
+   « Install Xubuntu 26.04.1 LTS »), puis « Install » sur la page en anglais (ce bouton efface le disque) ;
+   « safe graphics » au menu de la clé si l'écran reste noir. Détail : `docs/installation-hors-ligne.md`.
 3. L'installateur demande le compte d'administration : taper `fcadmin` et son mot de passe.
    Le reste est automatique (langue, clavier, disque, correctifs de sécurité). Le PC redémarre ; rien à taper au
    démarrage (disque non chiffré).
@@ -204,7 +207,15 @@ non épinglée ignorée, montée de version par épinglage, `.deb` modifié refu
 l'éditeur, épinglage invalide refusé, `.deb` introuvable, pas de timer, retrait complet ; `ARTCRAFT_REEL=1`
 installe les vraies versions épinglées), `essai-pull.sh` (mise à jour automatique : timer, aucune clé = refus, commit non signé ou signé par une
 autre clé = refus sans rien appliquer, commit signé appliqué, retour en arrière refusé, batterie faible, verrou), `essai-iso.sh` (refus sans empreinte Tang, sans signature Ubuntu, avec une clé privée ; `ISO_REEL=1`
-fabrique les deux vraies ISO et contrôle leur contenu), `essai-premier-demarrage.sh` (poste « sorti de la clé » :
+fabrique les deux vraies ISO et contrôle leur contenu ; `controler-installateur-auto.sh <ISO>` contrôle l'ouverture
+automatique de l'installateur Xubuntu sur une ISO déjà fabriquée), `essai-ssh.sh` (vraies
+connexions SSH : clé, mot de passe, employé refusé, anciens fichiers retirés), `essai-installation-inachevee.sh`
+(limite du premier démarrage, message « Installation pas terminée »), `essai-telechargements.sh` (serveur lent, puis en
+erreur, puis bon : le rôle continue), `essai-demarrage-xfwm4.sh` (xfwm4 prêt avant le reste de la session, mort reproduite
+sans cela), `essai-garde-xfwm4.sh`
+(gestionnaire de fenêtres XFCE mort au démarrage ou en session : relancé, 5 fois au plus), `essai-verrou.sh` (verrou de l'écran XFCE),
+`essai-verrou-pam.sh` (son mot de passe : annuaire, hors ligne, clavier belge),
+`essai-premier-demarrage.sh` (poste « sorti de la clé » :
 disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
 valables, aucun secret écrit), `essai-hors-ligne.sh` (installation sans réseau : pool local installé dans un conteneur
 coupé du réseau, premier démarrage hors ligne, finalisation au retour du réseau, polkit Wi-Fi, menu Wi-Fi ; voir
@@ -252,8 +263,17 @@ main : `sudo systemctl start fullclear-ansible-pull`.
 reçoit **aucune** mise à jour signée (le passage est sauté, état `saute`). Les correctifs de sécurité d'Ubuntu
 (unattended-upgrades) continuent, eux. Faire le premier démarrage avec le réseau dès que possible.
 
-**SSH** : réservé au groupe `sudo` (`AllowGroups sudo`, `/etc/ssh/sshd_config.d/90-fullclear.conf`) : `fcadmin` et
-`install` seulement, jamais un employé de l'annuaire.
+**SSH** : réservé au groupe `sudo` (`AllowGroups sudo`, `/etc/ssh/sshd_config.d/00-fullclear.conf`) : `fcadmin` et
+`install` seulement, jamais un employé de l'annuaire. Le fichier commence par `00-` parce que `sshd` garde la première
+valeur lue : il passe avant `50-cloud-init.conf`. Les anciens noms (`90-fullclear.conf`,
+`50-fullclear-cle-seulement.conf`) sont retirés à la mise à jour.
+
+- Poste installé par la clé Full Clear : par clé SSH seulement, mot de passe refusé.
+- Poste préparé **sans** la clé (comme le ThinkPad) : le rôle ne touche pas au mot de passe SSH, pour ne pas couper le
+  seul accès. Pour le refuser : vérifier d'abord, depuis un autre PC, que `ssh -o PasswordAuthentication=no <compte>@<poste>`
+  ouvre bien une session, puis, sur le poste,
+  `echo "PasswordAuthentication no" | sudo tee -a /etc/ssh/sshd_config.d/00-fullclear.conf` et
+  `sudo systemctl reload ssh`. Le rôle garde ce choix.
 
 **Branche d'essai** (pour plus tard) : `base_pull_branche` existe, mais faire suivre une branche `essai` à 1 ou 2 postes
 n'est pas encore simple. Un poste refuse tout commit qui ne descend pas du dernier commit appliqué : en revenant sur
@@ -812,9 +832,40 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   programme » (Alt+F2, xfce4-appfinder) reste disponible : réserver le Terminal est donc un frein, pas une barrière. Il ne
   donne pas plus de droits que le compte de l'employé. Verrouillage de l'écran imposé : 10 minutes, mise en veille, capot
   fermé (veille sur batterie, écran verrouillé sur secteur), pas de mode présentation. Un employé averti peut encore arrêter
-  l'économiseur de sa propre session ; il est relancé à la session suivante.
+  le verrou de sa propre session, pas celui d'un écran déjà verrouillé.
+- **Verrou de l'écran sous XFCE** (`xfce/fullclear-verrou`, capture `docs/apercu-verrou-xfce.png`) : un seul verrou,
+  xsecurelock, pour le menu, Ctrl+Alt+L, les 10 minutes, le capot et la veille. xfce4-screensaver laissait voir les
+  fenêtres quand `xfwm4` mourait écran verrouillé (`tests/mesures/`). Une session déjà ouverte pendant la mise à jour
+  garde l'ancien verrou jusqu'à la déconnexion. « Password: » reste en anglais (xsecurelock ne lit pas les traductions).
+  L'identifiant n'est pas affiché. Si un programme tient le clavier (menu, capture d'écran par sélection), le verrou le
+  reprend. `xfce/fullclear-veille` retient la mise en veille en permanence, écran ouvert ou couvert : à chaque demande,
+  il pose le verrou et ne laisse le PC s'endormir qu'une fois l'écran couvert, **120 secondes au plus, puis la veille
+  part quand même**. Si ce programme est tué, il est relancé en 1 à 2 secondes ; tué pendant une mise en veille en
+  cours, le PC peut s'endormir écran ouvert, et le verrou est remis au réveil. Si le verrou ne peut pas se poser,
+  l'écran reste ouvert ; en cas de veille, le PC s'endort au bout de 120 s, écran non couvert. Après la mise à jour qui
+  apporte ce verrou, **redémarrer le PC**, puis vérifier que `busctl get-property org.freedesktop.login1
+  /org/freedesktop/login1 org.freedesktop.login1.Manager InhibitDelayMaxUSec` répond `t 120000000`. Cette limite vaut
+  aussi pour un arrêt du PC retenu par un programme. Dernier recours pour un verrouillage automatique impossible pendant
+  60 s (45 s avant une veille) : fermer la session, coupé par défaut (`base_verrou_fermer_session`). xsecurelock tué :
+  remis aussitôt, écran découvert moins de 50 ms en conteneur, plusieurs secondes sur une machine très lente. **Hors
+  réseau, après 5 erreurs, même le bon mot de passe est refusé pendant 5 minutes** (SSSD), sans explication à l'écran.
+  **Pour couper l'accès d'un employé, ne pas compter sur la seule expiration du compte** : xsecurelock n'en tient pas
+  compte. **Départ d'un employé : reprendre le PC le jour même**, désactiver le compte dans authentik et couper les
+  autres accès (Google, Odoo, Nextcloud, VPN). Sans réseau, son mot de passe ouvre encore ce PC jusqu'à 30 jours. Traces
+  : `journalctl -t fullclear-verrou`.
+- **Second écran sous XFCE** (`xfce/displays.xml`) : un écran branché reste éteint jusqu'à ce que l'employé fasse Super+P et
+  choisisse la disposition. Sinon la session l'allumait elle-même, même écran verrouillé, et s'y montrait un instant.
+- **Failles de xsecurelock et xss-lock** : paquets du dépôt universe (1.9.0-3 et 0.4.0-1 au 23/12/2026), sans correctif de
+  sécurité garanti par Canonical hors Ubuntu Pro. À surveiller : https://ubuntu.com/security/cves?package=xsecurelock
 - **Bureau XFCE à l'allure d'Ubuntu** (`xfce/`, captures `docs/apercu-xubuntu-*.png`) : barre en haut, dock à gauche (module
   Docklike), thème et icônes Yaru. Posé une fois par employé, qui peut ensuite tout changer.
+- **XFCE sans barre ni dock** : `xfce4-session` n'attend le gestionnaire de fenêtres (`xfwm4`) que 8 secondes, puis lance la
+  barre et le bureau. Sur un PC lent, `xfwm4` pouvait mourir en examinant leurs fenêtres (« BadWindow », pas corrigé dans la
+  version 4.20.0 d'Ubuntu 26.04). `fullclear-demarrer-xfwm4` le lance donc seul, avant la session, et attend qu'il réponde
+  (3 minutes au plus, 3 lancements au plus s'il meurt ou se fige). Ensuite, `fullclear-garde-xfwm4` le relance s'il meurt,
+  5 fois au plus par session, jamais écran verrouillé. **À la connexion, un PC lent peut garder un écran noir, ou le fond sans
+  barre, jusqu'à 3 minutes : attendre 3 minutes avant d'éteindre.** Traces : `journalctl -t fullclear-xfwm4`. Sans barre, pour fermer la
+  session : Ctrl+Alt+Suppr, puis « Déconnexion ».
 - **zram** : sur un PC de 6 Go de mémoire ou moins, la moitié sert d'échange compressé (`base_zram`).
 - **Droits SSSD** : sur Ubuntu 26.04, SSSD tourne sous l'utilisateur `sssd` ; ses fichiers sont donc `root:sssd 0640`
   (le service les remet ainsi à chaque démarrage). Sur 24.04, SSSD tourne en root et exige `root:root 0600`.

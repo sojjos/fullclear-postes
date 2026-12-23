@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Full Clear : cadres de fenêtres Yaru, boutons à droite comme Ubuntu (valeurs par défaut). -->
+<!-- Full Clear : cadres de fenêtres Yaru, boutons à droite comme Ubuntu (valeurs par défaut).
+     Affichage composé coupé et verrouillé (« locked » l'emporte aussi sur un profil déjà créé) : si xfwm4 meurt écran
+     verrouillé, xfce4-session le relance, et l'affichage composé laissait le bureau visible par-dessus
+     le verrou. Il reste un éclair dû au serveur X lui-même (tests/mesures/). La mort de xfwm4 à la première connexion
+     (BadWindow) n'est pas réglée par ce choix : voir fullclear-garde-xfwm4. -->
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
+    <property name="use_compositing" type="bool" value="false" locked="*" unlocked="root"/>
     <property name="theme" type="string" value="Yaru-dark"/>
     <property name="title_font" type="string" value="Ubuntu Bold 11"/>
     <property name="button_layout" type="string" value="|HMC"/>

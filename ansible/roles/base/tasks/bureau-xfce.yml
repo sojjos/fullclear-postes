@@ -2,9 +2,12 @@
 # Bureau XFCE (Xubuntu) : fond et raccourcis par réglages système xfconf + script d'ouverture de session,
 # écran de connexion LightDM avec saisie manuelle de l'identifiant (indispensable pour l'annuaire).
 # Allure d'Ubuntu : thème, icônes et police Yaru/Ubuntu ; dock = module Docklike du panneau XFCE (120 Ko).
-- name: Installer le thème, la police et les modules du panneau
+# x11-utils : xprop, pour savoir si le gestionnaire de fenêtres répond (fullclear-demarrer-xfwm4, fullclear-garde-xfwm4).
+# python3-gi (déjà sur l'ISO) : fullclear-veille écoute les annonces de veille de logind.
+- name: Installer le thème, la police, les modules du panneau et le verrou de l'écran
   ansible.builtin.apt:
-    name: [yaru-theme-gtk, yaru-theme-icon, fonts-ubuntu, xfce4-docklike-plugin, xfce4-whiskermenu-plugin]
+    name: [yaru-theme-gtk, yaru-theme-icon, fonts-ubuntu, xfce4-docklike-plugin, xfce4-whiskermenu-plugin, x11-utils,
+           xsecurelock, xss-lock, python3-gi]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -23,9 +26,11 @@
     - /etc/xdg/xdg-fullclear/xfce4/whiskermenu
     - /etc/xdg/xfce4/kiosk
     - /etc/X11/Xsession.d
+    - /usr/local/lib/fullclear/xfwm4-seul
     - /etc/xdg/autostart
     - /etc/lightdm/lightdm.conf.d
     - /usr/share/lightdm/lightdm-gtk-greeter.conf.d
+    - /etc/systemd/logind.conf.d
 
 - name: Installer les réglages XFCE et LightDM
   ansible.builtin.copy:
@@ -40,6 +45,7 @@
     - { src: xfce/xfce4-screensaver.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml }
     - { src: xfce/xfce4-power-manager.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml }
     - { src: xfce/xfwm4.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml }
+    - { src: xfce/displays.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/displays.xml }
     - { src: xfce/panneau/default.xml, dest: /etc/xdg/xdg-fullclear/xfce4/panel/default.xml }
     - { src: xfce/panneau/docklike.rc, dest: /etc/xdg/xdg-fullclear/xfce4/panel/docklike.rc }
     - { src: xfce/panneau/whiskermenu.rc, dest: /etc/xdg/xdg-fullclear/xfce4/whiskermenu/defaults.rc }
@@ -49,11 +55,34 @@
     - { src: xfce/61fullclear-xdg, dest: /etc/X11/Xsession.d/61fullclear-xdg }
     - { src: xfce/kioskrc, dest: /etc/xdg/xfce4/kiosk/kioskrc }
     - { src: xfce/fullclear-session-xfce, dest: /usr/local/bin/fullclear-session-xfce, mode: "0755" }
+    - { src: xfce/fullclear-verrou, dest: /usr/local/bin/fullclear-verrou, mode: "0755" }
+    - { src: xfce/fullclear-veille, dest: /usr/local/bin/fullclear-veille, mode: "0755" }
+    - { src: xfce/98fullclear-verrou, dest: /etc/X11/Xsession.d/98fullclear-verrou }
+    - { src: xfce/zz-fullclear-verrou-veille.conf, dest: /etc/systemd/logind.conf.d/zz-fullclear-verrou-veille.conf }
+    - { src: xfce/xfce4-screensaver.desktop, dest: /etc/xdg/xdg-fullclear/autostart/xfce4-screensaver.desktop }
+    - { src: xfce/fullclear-garde-xfwm4, dest: /usr/local/bin/fullclear-garde-xfwm4, mode: "0755" }
+    # Dans cet ordre : xfce4-session.xml, qui retire xfwm4 de la session, seulement quand le lancement d'avance est en place.
+    - { src: xfce/fullclear-demarrer-xfwm4, dest: /usr/local/bin/fullclear-demarrer-xfwm4, mode: "0755" }
+    - { src: xfce/fullclear-sonde-xfwm4, dest: /usr/local/bin/fullclear-sonde-xfwm4, mode: "0755" }
+    - { src: xfce/xfwm4-seul/xfwm4, dest: /usr/local/lib/fullclear/xfwm4-seul/xfwm4, mode: "0755" }
+    - { src: xfce/97fullclear-xfwm4, dest: /etc/X11/Xsession.d/97fullclear-xfwm4 }
+    - { src: xfce/xfce4-session.xml, dest: /etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml }
     - { src: xfce/fullclear-session-xfce.desktop, dest: /etc/xdg/autostart/fullclear-session-xfce.desktop }
     - { src: lightdm/50-fullclear.conf, dest: /etc/lightdm/lightdm.conf.d/50-fullclear.conf }
     - { src: lightdm/90-fullclear-greeter.conf, dest: /usr/share/lightdm/lightdm-gtk-greeter.conf.d/90-fullclear.conf }
   loop_control:
     label: "{{ item.dest }}"
+
+- name: Écrire le réglage du verrou de l'écran
+  ansible.builtin.copy:
+    dest: /etc/xdg/xdg-fullclear/verrou.conf
+    content: |
+      # Écrit par Ansible (rôle base, base_verrou_fermer_session). Lu par fullclear-verrou.
+      # Verrouillage automatique impossible pendant 60 s : fermer la session (le travail non enregistré est perdu).
+      FERMER_SESSION={{ base_verrou_fermer_session | bool | ternary('oui', 'non') }}
+    owner: root
+    group: root
+    mode: "0644"
 
 # Fond d'écran : depuis xfdesktop 4.20 (26.04), « monitor0/image-path » n'est plus lu. Chaque écran a sa clé, à son vrai
 # nom (eDP-1, HDMI-1...) ; sans elle, c'est l'image par défaut, codée dans xfdesktop. On la remplace donc par la nôtre

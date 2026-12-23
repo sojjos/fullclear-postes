@@ -2,6 +2,8 @@
 # Vérifie, à l'intérieur du conteneur d'essai, ce que le rôle « base » a posé.
 # Lancé par lancer-essais.sh. Sort en erreur au premier contrôle raté.
 set -uo pipefail
+# Textes des commandes en anglais, comme les contrôles les cherchent : un vrai poste est en français (faux échecs sinon).
+export LC_ALL=C
 # BUREAU=gnome (défaut) ou xfce : contrôles du bureau correspondants.
 BUREAU="${BUREAU:-gnome}"
 echecs=0
@@ -9,7 +11,11 @@ ok()   { echo "  OK    $1"; }
 ko()   { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 test_() { local nom="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$nom"; else ko "$nom"; fi; }
 
-id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur
+# Compte sans droits pour les contrôles « employé », retiré à la fin s'il a été créé ici (vrai PC compris).
+if ! id testeur >/dev/null 2>&1; then
+  useradd -m -s /bin/bash testeur
+  trap 'pkill -KILL -u testeur 2>/dev/null; userdel -r testeur >/dev/null 2>&1' EXIT
+fi
 if [ "${SANS_SSSD:-0}" = 1 ]; then echo "SSSD : sauté (mode sans serveur)"
   # Pas de liaison : SSSD volontairement désactivé, jamais en échec au démarrage.
   if [ ! -e /etc/sssd/conf.d/90-liaison.conf ]; then
@@ -56,6 +62,7 @@ fi
 test_ "verrous Full Clear inaccessibles aux employés (/run/fullclear 0700 root, verrous 0600)" sh -c '[ ! -e /run/fullclear ] || { [ "$(stat -c %U:%a /run/fullclear)" = root:700 ] && for f in /run/fullclear/*.lock; do [ -e "$f" ] || continue; [ "$(stat -c %U:%a "$f")" = root:600 ] || exit 1; done; }; ! ls /run/fullclear-*.lock >/dev/null 2>&1'
 test_ "aucun service Full Clear en échec (hors refus de la mise à jour signée)" sh -c '! systemctl --failed --no-legend --plain 2>/dev/null | grep "fullclear" | grep -vq "fullclear-ansible-pull"'
 test_ "premier démarrage : jamais d'attente sans fin avant l'écran de connexion" sh -c 'f=/etc/systemd/system/fullclear-premier-demarrage.service; [ ! -e "$f" ] || { t="$(systemctl show -p TimeoutStartUSec --value fullclear-premier-demarrage)"; [ -n "$t" ] && [ "$t" != infinity ]; }'
+test_ "installation terminée (pas de message « Installation pas terminée »)" sh -c '[ ! -e /var/lib/fullclear/installation-inachevee ] && { [ ! -s /var/lib/fullclear/paquets/Packages ] || [ -e /var/lib/fullclear/finalisation/installation.ok ]; }'
 if [ -e /etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg ]; then
   echo "  INFO  plymouth a planté un jour : démarrage sans écran graphique ($(sed -n 2p /etc/default/grub.d/91-fullclear-sans-ecran-demarrage.cfg))"
 fi
@@ -110,6 +117,12 @@ else
   test_ "raccourci Google Drive posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-google-drive.desktop
   test_ "raccourci Assistant IA posé sur le bureau de l'employé, exécutable" sur_bureau fullclear-assistant-ia.desktop
   test_ "lancement automatique réservé à XFCE" grep -qx "OnlyShowIn=XFCE;" /etc/xdg/autostart/fullclear-session-xfce.desktop
+  # Valeur appliquée dans une session, même si l'employé essaie de la changer.
+  test_ "XFCE : affichage composé coupé et verrouillé (sinon le bureau peut se voir par-dessus le verrou)" sh -c '[ "$(runuser -u testeur -- env HOME=/home/testeur XDG_CONFIG_DIRS="$1" dbus-run-session -- sh -c "xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s true >/dev/null 2>&1; xfconf-query -c xfwm4 -p /general/use_compositing" 2>/dev/null)" = false ]' _ "$xdg"
+  test_ "xprop présent (paquet x11-utils)" sh -c 'command -v xprop >/dev/null && dpkg -s x11-utils | grep -q "^Status: install ok installed"'
+  test_ "xfwm4 : lancement avant la session installé" sh -c 'for f in /usr/local/bin/fullclear-demarrer-xfwm4 /usr/local/bin/fullclear-sonde-xfwm4 /usr/local/lib/fullclear/xfwm4-seul/xfwm4; do [ -x "$f" ] && [ "$(stat -c %U:%G:%a "$f")" = root:root:755 ] || exit 1; done; grep -q "/usr/local/bin/fullclear-demarrer-xfwm4" /etc/X11/Xsession.d/97fullclear-xfwm4'
+  test_ "xfce4-session ne lance pas un second xfwm4 (réglage lu par un compte neuf)" sh -c 'r="$(runuser -u testeur -- env HOME=/home/testeur XDG_CONFIG_DIRS="$1" dbus-run-session -- sh -c "for i in 0 1 2 3; do xfconf-query -c xfce4-session -p /sessions/Failsafe/Client\${i}_Command; done; xfconf-query -c xfce4-session -p /sessions/Failsafe/Count" 2>/dev/null)"; echo "$r" | grep -q xfce4-panel && echo "$r" | grep -q xfdesktop && ! echo "$r" | grep -q xfwm4 && [ "$(echo "$r" | tail -1)" = 4 ]' _ "$(XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg; . /etc/X11/Xsession.d/61fullclear-xdg; echo "$XDG_CONFIG_DIRS")"
+  test_ "gardien de xfwm4 installé et lancé avec la session" sh -c 'test -x /usr/local/bin/fullclear-garde-xfwm4 && grep -q "/usr/local/bin/fullclear-garde-xfwm4 " /usr/local/bin/fullclear-session-xfce'
   test_ "kiosque : enregistrement de session réservé à sudo" grep -qx "SaveSession=%sudo" /etc/xdg/xfce4/kiosk/kioskrc
   test_ "pas de dconf GNOME posé sous XFCE" test ! -e /etc/dconf/db/local.d/00-fullclear
 fi
@@ -193,6 +206,16 @@ else
     v xfce4-power-manager /xfce4-power-manager/presentation-mode bool true
     v xfce4-power-manager /xfce4-power-manager/lid-action-on-battery uint 4; v xfce4-power-manager /xfce4-power-manager/lid-action-on-ac uint 4' > /tmp/verrou.txt 2>/dev/null
   test_ "XFCE : verrouillage de l'écran imposé (10 min, veille), l'employé ne peut pas le couper" sh -c '[ "$(grep -c " true$" /tmp/verrou.txt)" = 6 ] && grep -qx "/saver/idle-activation/delay 10" /tmp/verrou.txt && grep -qx "/lock/saver-activation/delay 0" /tmp/verrou.txt'
+  test_ "XFCE : verrou de l'écran (xsecurelock, xss-lock) installé, fichiers à root, 10 minutes" sh -c 'command -v xsecurelock xss-lock && [ "$(stat -c %U:%G:%a /usr/local/bin/fullclear-verrou)" = root:root:755 ] && grep -qx "DELAI=600" /usr/local/bin/fullclear-verrou && grep -q "/usr/local/bin/fullclear-verrou surveiller " /etc/X11/Xsession.d/98fullclear-verrou'
+  test_ "XFCE : programme qui retient la veille jusqu'à l'écran couvert, à root, et le verrou ne lui fait pas concurrence" sh -c '[ "$(stat -c %U:%G:%a /usr/local/bin/fullclear-veille)" = root:root:755 ] && /usr/bin/python3 -I -c "from gi.repository import Gio, GLib" && grep -q "xss-lock --ignore-sleep" /usr/local/bin/fullclear-verrou && ! grep -qE "transfer-sleep-lock|mode=delay" /usr/local/bin/fullclear-verrou'
+  test_ "XFCE : un écran branché n'est jamais activé tout seul, réglage verrouillé" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/displays.xml; for p in Notify AutoEnableProfiles; do grep -q "name=\"$p\" type=\"int\" value=\"0\" locked=\"\*\"" $f || exit 1; done'
+  # Valeur retenue par systemd, tous fichiers lus dans l'ordre (un autre paquet en fixe une aussi), puis celle en service.
+  test_ "XFCE : la mise en veille attend le verrou, 120 secondes au plus" sh -c '[ "$(systemd-analyze cat-config systemd/logind.conf | sed -n "s/^InhibitDelayMaxSec=//p" | tail -1)" = 120 ]'
+  veille="$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager InhibitDelayMaxUSec 2>/dev/null | cut -d" " -f2)"
+  [ -z "$veille" ] || [ "$veille" = 120000000 ] || echo "  INFO  délai de veille en service : $((veille / 1000000)) s ; redémarrer le PC pour appliquer les 120 s"
+  test_ "XFCE : menu, raccourci, capot et veille passent par ce verrou, l'employé ne peut pas le changer" sh -c '[ "$(runuser -u testeur -- env HOME=/home/testeur XDG_CONFIG_DIRS="$1" dbus-run-session -- sh -c "xfconf-query -c xfce4-session -p /general/LockCommand -n -t string -s /bin/true >/dev/null 2>&1; xfconf-query -c xfce4-session -p /general/LockCommand" 2>/dev/null)" = "/usr/local/bin/fullclear-verrou verrouiller" ]' _ "$xdg"
+  test_ "XFCE : un seul verrou (xfce4-screensaver ne démarre plus avec la session)" grep -qx "Hidden=true" /etc/xdg/xdg-fullclear/autostart/xfce4-screensaver.desktop
+  test_ "XFCE : verrou sans longueur du mot de passe, sans identifiant de l'employé, sans changement d'utilisateur" sh -c 'grep -q "XSECURELOCK_SHOW_USERNAME=0" /usr/local/bin/fullclear-verrou && grep -q "XSECURELOCK_PASSWORD_PROMPT=cursor" /usr/local/bin/fullclear-verrou && ! grep -q "SWITCH_USER_COMMAND" /usr/local/bin/fullclear-verrou'
   test_ "XFCE : pas de mode présentation, capot fermé = veille (batterie) ou écran verrouillé (secteur), imposés" sh -c 'p=/xfce4-power-manager; grep -qx "$p/presentation-mode false" /tmp/verrou.txt && grep -qx "$p/lid-action-on-battery 1" /tmp/verrou.txt && grep -qx "$p/lid-action-on-ac 3" /tmp/verrou.txt'
   test_ "XFCE : thème, icônes et police d'Ubuntu, installés" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml; grep -q "ThemeName.*Yaru-blue-dark" $f && grep -q "IconThemeName.*Yaru-blue-dark" $f && test -d /usr/share/themes/Yaru-blue-dark/gtk-3.0 && test -d /usr/share/icons/Yaru-blue-dark && test -d /usr/share/themes/Yaru-dark/xfwm4 && test -n "$(find /usr/share/fonts -name "Ubuntu*.ttf" -print -quit)"'
   test_ "XFCE : barre du haut et dock à gauche par défaut, module du dock installé" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/panel/default.xml; python3 -I -c "import sys, xml.etree.ElementTree as e; e.parse(sys.argv[1])" $f && grep -q "\"docklike\"" $f && ls /usr/lib/*/xfce4/panel/plugins/libdocklike.so'
@@ -456,7 +479,17 @@ fi
 
 echo "Sudoers"
 if [ -x /usr/sbin/sshd ]; then
-  test_ "SSH réservé au groupe sudo (AllowGroups)" grep -qx "AllowGroups sudo" /etc/ssh/sshd_config.d/90-fullclear.conf
+  # Réglage vraiment appliqué par sshd (sshd -T, en root), pas seulement ce qui est écrit dans un fichier.
+  mkdir -p /run/sshd 2>/dev/null || true
+  ssh_effectif="$(/usr/sbin/sshd -T 2>/dev/null || true)"
+  test_ "SSH réservé au groupe sudo (sshd -T)" grep -qx "allowgroups sudo" <<< "$ssh_effectif"
+  test_ "SSH : anciens fichiers de réglage retirés" sh -c '! ls /etc/ssh/sshd_config.d/90-fullclear.conf /etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf 2>/dev/null | grep -q .'
+  if [ -e /etc/fullclear/hors-ligne ] || grep -qsx "PasswordAuthentication no" /etc/ssh/sshd_config.d/00-fullclear.conf; then
+    test_ "SSH : mot de passe refusé (sshd -T)" grep -qx "passwordauthentication no" <<< "$ssh_effectif"
+    test_ "SSH : question au clavier refusée (sshd -T)" grep -qx "kbdinteractiveauthentication no" <<< "$ssh_effectif"
+  elif grep -qx "passwordauthentication yes" <<< "$ssh_effectif"; then
+    echo "  INFO  SSH accepte le mot de passe des administrateurs : poste préparé sans la clé Full Clear (voir README, SSH)"
+  fi
 fi
 test_ "règle %admin neutralisée (un groupe « admin » de l'annuaire ne donne pas root)" sh -c '! grep -Eq "^[[:space:]]*%admin[[:space:]]" /etc/sudoers'
 test_ "sudoers valide (visudo -c)" visudo -c

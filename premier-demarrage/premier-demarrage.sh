@@ -120,7 +120,7 @@ if [ "$HORS_LIGNE" = oui ]; then
   pool=/var/lib/fullclear/paquets
   if [ ! -e /var/lib/fullclear/finalisation/installation.ok ] && [ -s "$pool/Packages" ]; then
     titre
-    printf '\nInstallation des logiciels depuis la clé, sans réseau (5 à 10 minutes).\n'
+    printf '\nInstallation des logiciels depuis la clé, sans réseau : 5 à 10 minutes, jusqu'"'"'à 3 heures sur un PC lent.\n'
     printf 'Ne pas éteindre le poste. La ligne ci-dessous montre le temps écoulé et l'"'"'étape en cours.\n'
     printf 'Journal : /var/log/fullclear-installation.log\n\n'
     mkdir -p /etc/fullclear/finalisation /var/lib/fullclear/finalisation

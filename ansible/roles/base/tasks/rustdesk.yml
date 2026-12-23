@@ -42,6 +42,11 @@
         dest: "/var/cache/fullclear/rustdesk-{{ base_rustdesk_version }}.deb"
         checksum: "sha256:{{ base_rustdesk_sha256 }}"
         mode: "0644"
+        timeout: 60
+      register: base_rustdesk_telechargement
+      until: base_rustdesk_telechargement is succeeded
+      retries: 4
+      delay: 15
 
     - name: Installer le paquet RustDesk
       ansible.builtin.apt:

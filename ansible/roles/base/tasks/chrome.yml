@@ -25,6 +25,11 @@
         url: "{{ base_chrome_cle_url }}"
         dest: /run/fullclear-google.asc
         mode: "0644"
+        timeout: 60
+      register: base_chrome_telechargement
+      until: base_chrome_telechargement is succeeded
+      retries: 4
+      delay: 15
 
     - name: Lire l'empreinte de la clé téléchargée
       ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-google.asc

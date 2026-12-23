@@ -33,7 +33,9 @@ while read -r app version empreinte reste; do
     note "$app : à jour ($installee, version épinglée)"; continue
   fi
   url="$BASE/$app/releases/download/v$version/$deb"
-  if ! curl -fsSL --max-time 1800 -o "$travail/$deb" "$url"; then
+  # Réseau lent ou coupé un instant : 3 nouveaux essais ; transfert figé pendant 60 s : abandonné, puis repris.
+  if ! curl -fsSL --connect-timeout 30 --speed-limit 1000 --speed-time 60 --max-time 1800 \
+         --retry 3 --retry-delay 10 --retry-all-errors -o "$travail/$deb" "$url"; then
     note "$app : ÉCHEC, téléchargement de $url impossible : rien n'est changé"; continue
   fi
   if [ "$(sha256sum "$travail/$deb" | cut -d' ' -f1)" != "$empreinte" ]; then

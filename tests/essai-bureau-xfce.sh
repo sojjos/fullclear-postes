@@ -29,9 +29,10 @@ role > "$travail/r2.txt" 2>&1; grep -Eq 'changed=0 .*failed=0' "$travail/r2.txt"
 
 session() {  # LxH
   dans bash -c 'pkill -u employe; pkill -x Xvfb; sleep 1; rm -f /tmp/.X5-lock' >/dev/null 2>&1 || true
-  docker exec -d poste-xfce Xvfb :5 -screen 0 "${1}x24" -dpi 96; sleep 1
-  docker exec -d poste-xfce runuser -u employe -- env HOME=/home/employe USER=employe LANG=fr_BE.UTF-8 DISPLAY=:5 DESKTOP_SESSION=xubuntu XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR="/run/user/$(dans id -u employe)" \
-    bash -c 'cd; . /etc/X11/Xsession.d/60x11-common_xdg_path; . /etc/X11/Xsession.d/61fullclear-xdg; exec dbus-run-session -- bash -c "echo \$DBUS_SESSION_BUS_ADDRESS > ~/bus; exec startxfce4" > ~/session.log 2>&1'
+  docker exec -d poste-xfce Xvfb :5 -screen 0 "${1}x24" -dpi 96 -fbdir /dev/shm; sleep 1
+  docker exec -d poste-xfce runuser -u employe -- env HOME=/home/employe USER=employe LANG=fr_BE.UTF-8 DISPLAY=:5 DESKTOP_SESSION=xubuntu XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11 \
+    XDG_CONFIG_DIRS=/etc/xdg/xdg-xubuntu:/etc/xdg XDG_RUNTIME_DIR="/run/user/$(dans id -u employe)" \
+    bash -c 'cd; exec dbus-run-session -- bash -c "echo \$DBUS_SESSION_BUS_ADDRESS > ~/bus; exec /etc/X11/Xsession startxfce4" > ~/session.log 2>&1'
   for _ in $(seq 40); do dans pgrep -u employe -x xfdesktop >/dev/null && dans pgrep -u employe -f libdocklike >/dev/null && break; sleep 1; done; sleep 9
 }
 photo() { dans bash -c 'DISPLAY=:5 import -window root /root/ecran.png; cat /root/ecran.png' > "$travail/$1.png"; [ -z "${CAPTURES:-}" ] || cp "$travail/$1.png" "$CAPTURES/"; docker cp "$travail/$1.png" poste-xfce:/root/ecran.png >/dev/null; }
@@ -72,15 +73,9 @@ echo "Choix de l'employé"
 reglage -c xfce4-panel -p /panels/panel-2/size -s 40; reglage -c xsettings -p /Net/ThemeName -n -t string -s Yaru; sleep 3
 session 1536x1024
 [ "$(reglage -c xfce4-panel -p /panels/panel-2/size)" = 40 ] && [ "$(reglage -c xsettings -p /Net/ThemeName)" = Yaru ] && ok "taille du dock et thème choisis par l'employé gardés à la session suivante" || ko "choix de l'employé perdus"
-for r in /lock/enabled /lock/sleep-activation /lock/saver-activation/enabled /saver/enabled; do reglage -c xfce4-screensaver -p $r -n -t bool -s false >/dev/null 2>&1 || true; done
-en_session timeout 10 xfce4-screensaver-command --lock >/dev/null 2>&1 || true
-sleep 5; tient=1; for r in /lock/enabled /lock/sleep-activation /lock/saver-activation/enabled /saver/enabled; do [ "$(reglage -c xfce4-screensaver -p $r)" = true ] || tient=0; done
-[ "$tient" = 1 ] && en_session xfce4-screensaver-command --query 2>&1 | grep "is active" >/dev/null && ok "verrouillage de l'écran : l'employé ne peut pas le couper, l'écran se verrouille" || ko "verrouillage de l'écran (réglages tenus : $tient)"
-dans bash -c 'mkdir -p ~employe/.config/autostart; sed "s/^\(Hidden=\).*//" /etc/xdg/autostart/xfce4-screensaver.desktop > ~employe/.config/autostart/xfce4-screensaver.desktop; echo Hidden=true >> ~employe/.config/autostart/xfce4-screensaver.desktop; chown -R employe: ~employe/.config/autostart'
-session 1536x1024; avant="$(dans pgrep -u employe -x xfce4-screensav || true)"; sleep 14
-[ -z "$avant" ] && dans pgrep -u employe -x xfce4-screensav >/dev/null && ok "économiseur retiré du lancement automatique par l'employé : relancé quand même" || ko "relance de l'économiseur (avant : « $avant »)"
 dans bash -c 'test "$(readlink /usr/share/xfce4/backdrops/xubuntu-wallpaper.png)" = /usr/share/fullclear/images/fond-ecran.png && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --reinstall xubuntu-wallpapers >/dev/null 2>&1; test "$(readlink /usr/share/xfce4/backdrops/xubuntu-wallpaper.png)" = /usr/share/fullclear/images/fond-ecran.png' && ok "fond gardé après une mise à jour du paquet de Xubuntu" || ko "fond remplacé par la mise à jour du paquet"
 
+# Verrouillage de l'écran : tests/essai-verrou.sh.
 echo "verifier-poste (bureau xfce)"
 docker cp tests/verifier-poste.sh poste-xfce:/root/verifier-poste.sh >/dev/null
 dans bash -c 'id testeur >/dev/null 2>&1 || useradd -m testeur; BUREAU=xfce SANS_SSSD=1 bash /root/verifier-poste.sh' > "$travail/verif.txt" 2>&1 || true

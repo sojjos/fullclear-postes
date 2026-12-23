@@ -14,6 +14,8 @@
 #   CACHE_ISO    dossier où garder les ISO officielles entre deux fabrications (défaut : dossier temporaire)
 #   MOIS         défaut : mois courant (AAAAMM)
 #   MIROIR_UBUNTU, MIROIR_XUBUNTU  autre source des ISO officielles (la signature Ubuntu reste exigée)
+#   INSTALLATEUR_AUTO  oui (défaut) : sur la clé Xubuntu, l'installateur s'ouvre seul avec le bureau ; non : icône à
+#                double-cliquer. Demande mksquashfs (squashfs-tools, installé tout seul avec HORS_LIGNE=oui).
 #   HORS_LIGNE   oui : ISO qui s'installe SANS RÉSEAU (pool local de paquets fabriqué par outils/preparer-paquets.sh,
 #                en root, dans un conteneur ubuntu:26.04 ; premier démarrage sans réseau ; finalisation au premier
 #                réseau). non (défaut) : comportement d'avant (premier démarrage avec le câble réseau).
@@ -38,12 +40,14 @@ MOIS="${MOIS:-$(date +%Y%m)}"
 TANG_URL="${TANG_URL:-https://tang.fullclear.be}"
 TANG_THP="${TANG_THP:-}"
 HORS_LIGNE="${HORS_LIGNE:-non}"
+INSTALLATEUR_AUTO="${INSTALLATEUR_AUTO:-oui}"
 CLE_UBUNTU_EMPREINTE="843938DF228D22F7B3742BC0D94AA3F0EFE21092"   # Ubuntu CD Image Automatic Signing Key (2012)
 
 echo_() { printf '== %s\n' "$*"; }
 arreter() { printf 'ARRÊT : %s\n' "$*" >&2; exit 1; }
 printf '%s' "$TANG_THP" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || arreter "TANG_THP manquant ou invalide (empreinte du serveur Tang)"
 case "$HORS_LIGNE" in oui|non) ;; *) arreter "HORS_LIGNE vaut oui ou non" ;; esac
+case "$INSTALLATEUR_AUTO" in oui|non) ;; *) arreter "INSTALLATEUR_AUTO vaut oui ou non" ;; esac
 FC_RUSTDESK_SERVEUR="${FC_RUSTDESK_SERVEUR:-}"; FC_RUSTDESK_CLE_PUBLIQUE="${FC_RUSTDESK_CLE_PUBLIQUE:-}"
 if [ -n "$FC_RUSTDESK_SERVEUR$FC_RUSTDESK_CLE_PUBLIQUE" ]; then
   printf '%s' "$FC_RUSTDESK_SERVEUR" | grep -Eqx '[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?' \
@@ -53,6 +57,10 @@ if [ -n "$FC_RUSTDESK_SERVEUR$FC_RUSTDESK_CLE_PUBLIQUE" ]; then
     || arreter "FC_RUSTDESK_CLE_PUBLIQUE invalide : base64 d'une clé ed25519 attendu (44 caractères, id_ed25519.pub du serveur)"
 fi
 [ "$HORS_LIGNE" = oui ] || python3 -I -c 'import yaml' 2>/dev/null || arreter "paquet python3-yaml manquant (contrôle d'autoinstall.yaml)"
+if [ "$INSTALLATEUR_AUTO" = oui ] && [[ " $SAVEURS " == *" xubuntu "* ]] && [ "$HORS_LIGNE" != oui ] && ! command -v mksquashfs >/dev/null; then
+  echo_ "ATTENTION : paquet squashfs-tools absent : l'installateur Xubuntu ne s'ouvrira pas seul (icône du bureau)"
+  INSTALLATEUR_AUTO=non
+fi
 mkdir -p "$SORTIE_ISO"
 travail="$(mktemp -d)"; trap 'rm -rf "$travail"' EXIT
 cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
@@ -163,12 +171,35 @@ for saveur in $SAVEURS; do
     || { printf '%s\n' "$controle" >&2; arreter "$saveur : autoinstall.yaml a besoin du réseau"; }
   echo "   $controle"
 
+  # Xubuntu : son installateur ne s'ouvre pas seul (son service attend graphical-session.target, que XFCE n'active pas).
+  # Une petite couche (dossier live/) s'ajoute au système de la clé et l'ouvre avec le bureau. Elle n'est pas copiée sur
+  # le poste, et la confirmation avant d'effacer le disque reste demandée. Ubuntu : l'installateur s'ouvre déjà seul.
+  live=()
+  if [ "$saveur" = xubuntu ] && [ "$INSTALLATEUR_AUTO" = oui ]; then
+    couche=minimal.standard.live.fullclear.squashfs
+    xorriso -osirrox on -indev "$cache/$iso" -extract /boot/grub/grub.cfg "$travail/grub.cfg" \
+      -extract /md5sum.txt "$travail/md5sum.txt" >"$travail/live.log" 2>&1 || arreter "$saveur : menu de démarrage illisible"
+    chmod u+w "$travail/grub.cfg" "$travail/md5sum.txt"
+    grep -q '  \./casper/minimal\.standard\.live\.squashfs$' "$travail/md5sum.txt" || arreter "$saveur : couches de l'ISO officielle changées"
+    sed -i "s#^\([[:space:]]*linux[[:space:]][[:space:]]*/casper/vmlinuz\)#\1 layerfs-path=$couche#" "$travail/grub.cfg"
+    [ "$(grep -c "layerfs-path=$couche" "$travail/grub.cfg")" = "$(grep -cE '^[[:space:]]*linux[[:space:]]' "$travail/grub.cfg")" ] \
+      && grep -q "layerfs-path=$couche" "$travail/grub.cfg" || arreter "$saveur : menu de démarrage inattendu"
+    rm -f "$travail/$couche"
+    mksquashfs "$racine/live" "$travail/$couche" -all-root -noappend -quiet >"$travail/live.log" 2>&1 || arreter "$saveur : couche de la clé"
+    # La clé contrôle ses fichiers au démarrage (md5sum.txt) : le menu modifié et la couche y sont inscrits.
+    sed -i '\#  \./boot/grub/grub\.cfg$#d' "$travail/md5sum.txt"
+    printf '%s  ./boot/grub/grub.cfg\n%s  ./casper/%s\n' "$(md5sum < "$travail/grub.cfg" | cut -d' ' -f1)" \
+      "$(md5sum < "$travail/$couche" | cut -d' ' -f1)" "$couche" >> "$travail/md5sum.txt"
+    live=(-map "$travail/grub.cfg" /boot/grub/grub.cfg -map "$travail/$couche" "/casper/$couche" -map "$travail/md5sum.txt" /md5sum.txt)
+    echo "   installateur ouvert avec le bureau de la clé"
+  fi
+
   sortie="$SORTIE_ISO/fullclear-$saveur-$SERIE-$MOIS.iso"
   echo_ "$saveur : fabrication de $(basename "$sortie")"
   rm -f "$sortie"
   xorriso -indev "$cache/$iso" -outdev "$sortie" \
     -map "$autoinstall_iso" /autoinstall.yaml \
-    -map "$contenu" /fullclear \
+    -map "$contenu" /fullclear "${live[@]}" \
     -boot_image any replay >"$travail/xorriso-$saveur.log" 2>&1 \
     || { tail -20 "$travail/xorriso-$saveur.log" >&2; arreter "$saveur : xorriso a échoué"; }
 done

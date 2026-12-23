@@ -5,8 +5,9 @@
 # 2. Pose les raccourcis web (Odoo, Google, Assistant IA) sur le bureau de l'utilisateur, et les marque comme sûrs.
 xfconf-query -c xfce4-desktop -p /backdrop -r -R 2>/dev/null || true
 
-# Verrouillage de l'écran : l'économiseur est relancé s'il n'est pas là (lancement automatique coupé par l'employé).
-( sleep 15; pgrep -u "$(id -u)" -x xfce4-screensav >/dev/null || exec xfce4-screensaver ) >/dev/null 2>&1 &
+
+# Gestionnaire de fenêtres mort au démarrage : relancé, 5 fois au plus.
+[ ! -x /usr/local/bin/fullclear-garde-xfwm4 ] || /usr/local/bin/fullclear-garde-xfwm4 >/dev/null 2>&1 &
 
 bureau="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$bureau" ] && [ "$bureau" != "$HOME" ] || bureau="$HOME/Bureau"

@@ -66,7 +66,7 @@ docker exec poste-ordre bash -c 'systemctl show -p ExecMainExitTimestampMonotoni
 pd="$(sed -n 1p "$travail/t.txt")"; dm="$(sed -n 2p "$travail/t.txt")"
 [ "${pd:-0}" -gt 0 ] && [ "$pd" -le "$dm" ] && ok "premier démarrage avant l'écran de connexion" || ko "ordre premier démarrage / écran de connexion ($pd / $dm)"
 # Premier démarrage qui ne finit jamais (personne au clavier, script bloqué) : au bout de TimeoutStartSec (ici 5 s au
-# lieu de 60 min), systemd l'arrête et l'écran de connexion démarre quand même.
+# lieu de 3 h), systemd l'arrête et l'écran de connexion démarre quand même.
 docker exec poste-ordre bash -c 'printf "[Service]\nExecStart=\nExecStart=/bin/sleep infinity\nTimeoutStartSec=5s\n" > /etc/systemd/system/fullclear-premier-demarrage.service.d/zz-bloque.conf; systemctl daemon-reload'
 if demarrer; then ok "premier démarrage bloqué : arrêté au bout du délai, l'écran de connexion démarre quand même"; else ko "premier démarrage bloqué : écran de connexion jamais démarré"; fi
 docker exec poste-ordre bash -c 'rm -f /etc/systemd/system/fullclear-premier-demarrage.service.d/zz-bloque.conf; systemctl daemon-reload'

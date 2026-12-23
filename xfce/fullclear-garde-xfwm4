@@ -1,0 +1,125 @@
+#!/bin/sh
+# Full Clear (XFCE) : relance le gestionnaire de fenêtres (xfwm4) s'il est mort pendant la session.
+# Vu le 23/12/2026 à une première connexion : xfwm4 mort au démarrage (BadWindow), jamais relancé par xfce4-session ; fond
+# affiché, mais ni barre ni dock. Lancé en arrière-plan par fullclear-session-xfce, sous le compte de l'employé.
+#  - 5 relances au plus par session, attente de plus en plus longue entre deux ; traces : journalctl -t fullclear-xfwm4 ;
+#  - gestionnaire de fenêtres nouveau (relancé par ce gardien ou par xfce4-session) : la barre et le dock peuvent être restés
+#    cachés ; s'ils ne sont pas visibles 20 s après, « xfce4-panel -r », 5 fois au plus par session ;
+#  - xfwm4 vivant mais pas encore prêt : attendu, jamais tué ; noté dans le journal après 60 s ;
+#  - s'arrête avec la session (xfce4-session) ; ne fait rien hors d'une session XFCE sous X11 ;
+#  - ne gêne ni un xfwm4 vivant, ni un autre gestionnaire choisi exprès : absence confirmée deux fois, et xfwm4 lancé sans
+#    « --replace » (il refuse alors de prendre la place d'un autre) ;
+#  - jamais de relance écran verrouillé, ni quand l'état du verrou est illisible : une fenêtre pourrait passer par-dessus le
+#    verrou. Il attend le déverrouillage, sans compter d'essai.
+# Variables pour les essais : FC_PAS (secondes entre deux contrôles, défaut 5), FC_ATTENTE (première attente, défaut 5),
+# FC_ATTENTE_BARRE (défaut 20).
+case ":${XDG_CURRENT_DESKTOP:-}:" in *:XFCE:*) ;; *) exit 0 ;; esac
+[ -n "${DISPLAY:-}" ] && [ "${XDG_SESSION_TYPE:-x11}" != wayland ] || exit 0
+PAS="${FC_PAS:-5}"; ATTENTE="${FC_ATTENTE:-5}"; ATTENTE_BARRE="${FC_ATTENTE_BARRE:-20}"; MAX=5
+moi="$(id -u)"; ecran="${DISPLAY%.*}"
+note() { logger -t fullclear-xfwm4 -- "$1"; }
+
+# Processus de ce compte, sur cet écran (un processus mort non récolté n'a plus d'environnement : pas compté).
+sur_ecran() {
+  for p in $(pgrep -u "$moi" -x "$1"); do
+    tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qE "^DISPLAY=$ecran(\.[0-9]+)?$" && { echo "$p"; return 0; }
+  done
+  return 1
+}
+# Gestionnaire de fenêtres PRÊT, quel qu'il soit : écrit l'identifiant de sa fenêtre témoin, si elle existe encore.
+pret() {
+  temoin="$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | sed -n 's/.*# \(0x[0-9a-f]*\).*/\1/p')"
+  [ -n "$temoin" ] && xprop -id "$temoin" _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep "$temoin" >/dev/null && echo "$temoin"
+}
+# Répond vraiment (la fenêtre témoin existe avant que les fenêtres soient prises en charge). Question impossible : admis.
+repond() {
+  [ -x /usr/local/bin/fullclear-sonde-xfwm4 ] || return 0
+  /usr/local/bin/fullclear-sonde-xfwm4 60 9>&-; [ $? != 1 ]
+}
+# Présent : prêt, ou xfwm4 en train de démarrer.
+gestionnaire() { sur_ecran xfwm4 >/dev/null || pret >/dev/null; }
+# La barre ou le dock est à l'écran (une grande fenêtre de xfce4-panel affichée). Pas de xfce4-panel : rien à vérifier.
+barre_visible() {
+  sur_ecran xfce4-panel >/dev/null || return 0
+  for f in $(xwininfo -root -tree 2>/dev/null | sed -n 's/^ *\(0x[0-9a-f]*\) .*("xfce4-panel" "Xfce4-panel") *\([0-9]*\)x\([0-9]*\)+.*/\1 \2 \3/p' | awk '$2 > 100 || $3 > 100 { print $1 }'); do
+    xwininfo -id "$f" 2>/dev/null | grep "Map State: IsViewable" >/dev/null && return 0
+  done
+  return 1
+}
+
+# Vrai seulement si le verrou de cette session dit qu'il est ouvert. Session ouverte avant la mise à jour : xfce4-screensaver,
+# interrogé seulement s'il tourne (la question le lancerait).
+deverrouille() {
+  case "$(/usr/local/bin/fullclear-verrou etat 9>&- 2>/dev/null)" in
+    ouvert) sur_ecran xfce4-screensav >/dev/null || return 0 ;;   # les deux en marche : l'autre doit être ouvert aussi
+    verrouille) return 1 ;;
+    *) sur_ecran xfce4-screensav >/dev/null || return 1 ;;
+  esac
+  timeout 5 dbus-send --session --print-reply=literal --dest=org.xfce.ScreenSaver /org/xfce/ScreenSaver \
+    org.xfce.ScreenSaver.GetActive 2>/dev/null | grep -qx ' *boolean false'
+}
+
+# Un seul gardien par écran. Reconnexion rapide : le gardien de la session précédente a le temps de s'arrêter.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/fullclear-garde-xfwm4${ecran}" && flock -w 30 9 || exit 0
+session="$(sur_ecran xfce4-session)" || exit 0
+en_vie() { [ "$(cat "/proc/$session/comm" 2>/dev/null)" = xfce4-session ]; }
+
+# Après l'arrivée d'un nouveau gestionnaire : barre visible, sinon relancée (jamais écran verrouillé).
+barres=0
+verifier_barre() {  # 0 : fait ; 1 : à refaire (écran verrouillé, session finie ou gestionnaire reparti)
+  t=0
+  while ! barre_visible; do
+    [ "$t" -lt "$ATTENTE_BARRE" ] || break
+    sleep 2 9>&-; t=$((t + 2)); en_vie || return 1
+  done
+  [ "$t" -ge "$ATTENTE_BARRE" ] || return 0
+  barre_visible && return 0
+  [ "$barres" -lt "$MAX" ] || { note "barre et dock invisibles après $MAX relances de la barre : abandon"; return 0; }
+  pret >/dev/null && deverrouille || return 1
+  barres=$((barres + 1)); note "barre et dock invisibles : relance de la barre ($barres sur $MAX)"
+  timeout 30 xfce4-panel -r 9>&- >/dev/null 2>&1
+  return 1
+}
+
+essais=0; attend_verrou=0; connu=""; annonce=""; lent=""; relance=""
+while en_vie; do
+  sleep "$PAS" 9>&-
+  if actuel="$(pret)"; then
+    # Avec le numéro de processus : X redonne souvent le même identifiant de fenêtre au gestionnaire suivant (vu à l'essai).
+    actuel="$actuel $(sur_ecran xfwm4)"
+    [ "$lent" != noté ] || note "xfwm4 prêt après une longue attente"
+    lent=""
+    if [ "$actuel" != "$connu" ]; then
+      repond || continue
+      [ -z "$connu$relance" ] || [ "$actuel" = "$annonce" ] || note "gestionnaire de fenêtres revenu et prêt${relance:+ (relance $relance)}"
+      annonce="$actuel"
+      if verifier_barre; then connu="$actuel"; relance=""; fi
+    fi
+    continue
+  fi
+  if sur_ecran xfwm4 >/dev/null; then
+    [ -n "$lent" ] || lent="$(date +%s)"
+    if [ "$lent" != noté ] && [ $(($(date +%s) - lent)) -ge 60 ]; then
+      note "xfwm4 vivant mais pas prêt depuis 60 s : attendu, pas tué"; lent=noté
+    fi
+    continue
+  fi
+  lent=""; sleep 2 9>&-
+  en_vie || break
+  gestionnaire && continue
+  if [ "$essais" -ge "$MAX" ]; then
+    note "xfwm4 absent après $MAX relances : abandon pour cette session. Se déconnecter puis se reconnecter."
+    exit 1
+  fi
+  if ! deverrouille; then
+    [ "$attend_verrou" = 1 ] || note "xfwm4 absent, écran verrouillé (ou état du verrou illisible) : relance après le déverrouillage"
+    attend_verrou=1; continue
+  fi
+  attend_verrou=0
+  essais=$((essais + 1)); relance=$essais
+  note "xfwm4 absent : relance $essais sur $MAX"
+  # Sans SESSION_MANAGER : inscrit auprès de xfce4-session, il serait relancé par elle, même écran verrouillé.
+  setsid env -u SESSION_MANAGER xfwm4 9>&- >/dev/null 2>&1 &
+  sleep $((ATTENTE * essais)) 9>&-
+done
+exit 0

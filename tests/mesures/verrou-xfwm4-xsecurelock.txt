@@ -1,0 +1,56 @@
+Mesure du verrou (xsecurelock), 2026-12-23 ; xfwm4 4.20.0-1build1, affichage composé : "false"
+1 : rose=non bureau=non images=14427 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+2 : rose=non bureau=non images=15256 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+3 : rose=non bureau=non images=15451 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+4 : rose=non bureau=non images=13381 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+5 : rose=non bureau=non images=15379 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+6 : rose=non bureau=non images=15106 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+7 : rose=non bureau=non images=15466 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+8 : rose=non bureau=non images=13328 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+9 : rose=non bureau=non images=14183 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+10 : rose=non bureau=non images=13968 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+11 : rose=non bureau=non images=15167 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+12 : rose=non bureau=non images=14942 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+13 : rose=non bureau=non images=14534 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+14 : rose=non bureau=non images=14251 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+15 : rose=non bureau=non images=15665 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+16 : rose=non bureau=non images=15289 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+17 : rose=non bureau=non images=15377 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+18 : rose=non bureau=non images=15341 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+19 : rose=non bureau=non images=15642 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+20 : rose=non bureau=non images=15546 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+21 : rose=non bureau=non images=14796 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+22 : rose=non bureau=non images=15219 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+23 : rose=non bureau=non images=15564 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+24 : rose=non bureau=non images=15199 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+25 : rose=non bureau=non images=15430 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+26 : rose=non bureau=non images=15483 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+27 : rose=non bureau=non images=15501 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+28 : rose=non bureau=non images=15283 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+29 : rose=non bureau=non images=15615 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+30 : rose=non bureau=non images=15721 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+31 : rose=non bureau=non images=15202 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+32 : rose=non bureau=non images=15577 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+33 : rose=non bureau=non images=15840 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+34 : rose=non bureau=non images=14841 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+35 : rose=non bureau=non images=14961 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+36 : rose=non bureau=non images=15470 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+37 : rose=non bureau=non images=15327 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+38 : rose=non bureau=non images=15619 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+39 : rose=non bureau=non images=14095 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+40 : rose=non bureau=non images=15604 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+41 : rose=non bureau=non images=15620 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+42 : rose=non bureau=non images=15347 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+43 : rose=non bureau=non images=15590 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+44 : rose=non bureau=non images=15769 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+45 : rose=non bureau=non images=15722 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+46 : rose=non bureau=non images=15359 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+47 : rose=non bureau=non images=15617 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+48 : rose=non bureau=non images=15615 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+49 : rose=non bureau=non images=11855 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+50 : rose=non bureau=non images=15745 lignes_allumees=0->0 autre_que_verrou=0.0ms fin=non relance=xfce4-session
+
+Résumé : 50 morts de xfwm4 en 10 sessions
+  quelque chose d'autre que le verrou s'affiche : 0 fois sur 50 ; durée la plus longue 0.0 ms ; moyenne 0.0 ms
+  fenêtre témoin (rose) reconnue : 0 ; barre ou dock vus : 0 ; encore visible à la fin : 0
+  verrou toujours là après un mauvais mot de passe : 10 sessions sur 10

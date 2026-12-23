@@ -56,11 +56,17 @@ Puis **Exit > Restart now**.
    autre disque ni clé USB (voir « Ce qu'il faut »).
 2. Démarrer : avec USB Storage en premier, le Surface démarre sur la clé. Sinon, PC éteint : maintenir
    **Volume −** et appuyer puis relâcher le bouton d'alimentation, garder Volume − jusqu'à ce que les points tournent.
-3. L'installateur Full Clear démarre tout seul. Il demande seulement le nom du compte d'installation (écran
+3. **Clé Xubuntu** : l'installateur s'ouvre seul avec le bureau (sinon, après 2 minutes, double-cliquer l'icône
+   « Install Xubuntu 26.04.1 LTS »), puis cliquer « Install » sur la page en anglais ; ce bouton **efface le disque**. Écran noir ou figé : redémarrer sur « Xubuntu (safe graphics) ». Détail :
+   `docs/installation-hors-ligne.md`, « Démarrer la clé Xubuntu ». Clé Ubuntu : l'installateur s'ouvre tout seul.
+   Il demande seulement le nom du compte d'installation (écran
    « identité », ou rien avec une clé fabriquée avec `FC_INSTALL_MDP`). Tout le reste est automatique : disque entier
    (sans chiffrement), correctifs de sécurité. Le PC redémarre à la fin. Retirer la clé USB au redémarrage.
+   **Erreur affichée à la fin : réinstaller, ne jamais remettre ce PC à un employé.** Écran de connexion sans
+   « Logiciels installés », ou avec « Installation pas terminée » : redémarrer et laisser branché. Remise seulement après
+   `verifier-poste.sh` sans échec (`docs/installation-hors-ligne.md`).
 4. **Premier démarrage** : rien à taper pour le disque. Clé hors ligne : les logiciels s'installent depuis la clé
-   (3 à 5 minutes), puis l'écran de connexion arrive ; l'annuaire se configure au démarrage suivant avec le réseau
+   (5 à 10 minutes, jusqu'à 3 heures sur un PC lent), puis l'écran de connexion arrive ; l'annuaire se configure au démarrage suivant avec le réseau
    (mot de passe de liaison, RustDesk facultatif). Clé habituelle : mêmes questions tout de suite.
 5. Contrôle : se connecter avec son adresse mail `prenom.nom@fullclear.be` (le compte doit être dans le groupe
    `employes` ou `administrateurs` d'authentik). Depuis le compte d'administration :

@@ -1,0 +1,56 @@
+Mesure du verrou (xfce), 2026-12-23 ; xfwm4 4.20.0-1build1, affichage composé : "false"
+1 : rose=non bureau=non images=15189 lignes_allumees=0->19 autre_que_verrou=9.0ms fin=non relance=xfce4-session
+2 : rose=non bureau=non images=15667 lignes_allumees=0->19 autre_que_verrou=2.5ms fin=non relance=xfce4-session
+3 : rose=oui bureau=non images=14670 lignes_allumees=0->32 autre_que_verrou=9.6ms fin=non vu_a=12ms duree=1ms relance=xfce4-session
+4 : rose=oui bureau=non images=15027 lignes_allumees=0->19 autre_que_verrou=5.9ms fin=non vu_a=10ms duree=2ms relance=xfce4-session
+5 : rose=oui bureau=non images=14992 lignes_allumees=0->19 autre_que_verrou=7.3ms fin=non vu_a=9ms duree=4ms relance=xfce4-session
+6 : rose=oui bureau=non images=15288 lignes_allumees=0->32 autre_que_verrou=9.5ms fin=non vu_a=9ms duree=4ms relance=xfce4-session
+7 : rose=non bureau=non images=15463 lignes_allumees=0->19 autre_que_verrou=3.3ms fin=non relance=xfce4-session
+8 : rose=oui bureau=non images=15597 lignes_allumees=0->19 autre_que_verrou=3.1ms fin=non vu_a=6ms duree=1ms relance=xfce4-session
+9 : rose=oui bureau=non images=13682 lignes_allumees=0->32 autre_que_verrou=8.3ms fin=non vu_a=11ms duree=2ms relance=xfce4-session
+10 : rose=non bureau=non images=15593 lignes_allumees=0->19 autre_que_verrou=7.4ms fin=non relance=xfce4-session
+11 : rose=oui bureau=oui images=15932 lignes_allumees=0->32 autre_que_verrou=9.5ms fin=non vu_a=9ms duree=6ms relance=xfce4-session
+12 : rose=non bureau=oui images=15661 lignes_allumees=0->23 autre_que_verrou=1.9ms fin=non vu_a=8ms duree=3ms relance=xfce4-session
+13 : rose=oui bureau=oui images=15101 lignes_allumees=0->22 autre_que_verrou=6.6ms fin=non vu_a=7ms duree=3ms relance=xfce4-session
+14 : rose=oui bureau=oui images=15824 lignes_allumees=0->31 autre_que_verrou=8.2ms fin=non vu_a=9ms duree=4ms relance=xfce4-session
+15 : rose=oui bureau=oui images=15781 lignes_allumees=0->30 autre_que_verrou=9.0ms fin=non vu_a=9ms duree=4ms relance=xfce4-session
+16 : rose=oui bureau=non images=15762 lignes_allumees=0->32 autre_que_verrou=7.7ms fin=non vu_a=13ms duree=4ms relance=xfce4-session
+17 : rose=non bureau=non images=15723 lignes_allumees=0->19 autre_que_verrou=8.2ms fin=non relance=xfce4-session
+18 : rose=non bureau=non images=15435 lignes_allumees=0->19 autre_que_verrou=5.6ms fin=non relance=xfce4-session
+19 : rose=oui bureau=non images=11784 lignes_allumees=0->32 autre_que_verrou=8.0ms fin=non vu_a=12ms duree=2ms relance=xfce4-session
+20 : rose=oui bureau=non images=15854 lignes_allumees=0->19 autre_que_verrou=5.9ms fin=non vu_a=7ms duree=4ms relance=xfce4-session
+21 : rose=oui bureau=non images=15134 lignes_allumees=0->32 autre_que_verrou=9.4ms fin=non vu_a=5ms duree=6ms relance=xfce4-session
+22 : rose=non bureau=non images=12052 lignes_allumees=0->19 autre_que_verrou=3.7ms fin=non relance=xfce4-session
+23 : rose=oui bureau=non images=15369 lignes_allumees=0->19 autre_que_verrou=8.6ms fin=non vu_a=9ms duree=4ms relance=xfce4-session
+24 : rose=oui bureau=non images=13916 lignes_allumees=0->19 autre_que_verrou=6.5ms fin=non vu_a=8ms duree=6ms relance=xfce4-session
+25 : rose=oui bureau=non images=15186 lignes_allumees=0->19 autre_que_verrou=5.4ms fin=non vu_a=9ms duree=3ms relance=xfce4-session
+26 : rose=oui bureau=oui images=15956 lignes_allumees=0->32 autre_que_verrou=6.5ms fin=non vu_a=9ms duree=5ms relance=xfce4-session
+27 : rose=oui bureau=oui images=15797 lignes_allumees=0->32 autre_que_verrou=5.8ms fin=non vu_a=6ms duree=5ms relance=xfce4-session
+28 : rose=oui bureau=oui images=15820 lignes_allumees=0->31 autre_que_verrou=5.9ms fin=non vu_a=10ms duree=1ms relance=xfce4-session
+29 : rose=oui bureau=oui images=15944 lignes_allumees=0->32 autre_que_verrou=7.4ms fin=non vu_a=11ms duree=2ms relance=xfce4-session
+30 : rose=oui bureau=oui images=15797 lignes_allumees=0->30 autre_que_verrou=7.4ms fin=non vu_a=8ms duree=4ms relance=xfce4-session
+31 : rose=oui bureau=non images=15070 lignes_allumees=0->32 autre_que_verrou=12.6ms fin=non vu_a=11ms duree=6ms relance=xfce4-session
+32 : rose=non bureau=non images=14993 lignes_allumees=0->19 autre_que_verrou=4.1ms fin=non relance=xfce4-session
+33 : rose=oui bureau=non images=13523 lignes_allumees=0->32 autre_que_verrou=6.7ms fin=non vu_a=10ms duree=1ms relance=xfce4-session
+34 : rose=oui bureau=non images=15608 lignes_allumees=0->19 autre_que_verrou=6.0ms fin=non vu_a=6ms duree=5ms relance=xfce4-session
+35 : rose=oui bureau=non images=14182 lignes_allumees=0->19 autre_que_verrou=8.2ms fin=non vu_a=10ms duree=4ms relance=xfce4-session
+36 : rose=oui bureau=non images=15647 lignes_allumees=0->32 autre_que_verrou=8.2ms fin=non vu_a=10ms duree=5ms relance=xfce4-session
+37 : rose=oui bureau=non images=13892 lignes_allumees=0->19 autre_que_verrou=7.5ms fin=non vu_a=7ms duree=3ms relance=xfce4-session
+38 : rose=oui bureau=non images=13026 lignes_allumees=0->19 autre_que_verrou=5.7ms fin=non vu_a=5ms duree=4ms relance=xfce4-session
+39 : rose=oui bureau=non images=15356 lignes_allumees=0->19 autre_que_verrou=5.4ms fin=non vu_a=7ms duree=4ms relance=xfce4-session
+40 : rose=oui bureau=non images=15655 lignes_allumees=0->19 autre_que_verrou=5.3ms fin=non vu_a=7ms duree=4ms relance=xfce4-session
+41 : rose=oui bureau=non images=14929 lignes_allumees=0->32 autre_que_verrou=11.4ms fin=non vu_a=13ms duree=5ms relance=xfce4-session
+42 : rose=non bureau=non images=15261 lignes_allumees=0->19 autre_que_verrou=7.5ms fin=non relance=xfce4-session
+43 : rose=oui bureau=non images=14704 lignes_allumees=0->19 autre_que_verrou=5.9ms fin=non vu_a=7ms duree=3ms relance=xfce4-session
+44 : rose=oui bureau=non images=15567 lignes_allumees=0->19 autre_que_verrou=2.9ms fin=non vu_a=8ms duree=1ms relance=xfce4-session
+45 : rose=oui bureau=non images=14688 lignes_allumees=0->19 autre_que_verrou=7.8ms fin=non vu_a=8ms duree=6ms relance=xfce4-session
+46 : rose=oui bureau=non images=14859 lignes_allumees=0->32 autre_que_verrou=10.0ms fin=non vu_a=10ms duree=4ms relance=xfce4-session
+47 : rose=non bureau=non images=14466 lignes_allumees=0->19 autre_que_verrou=2.9ms fin=non relance=xfce4-session
+48 : rose=non bureau=non images=14115 lignes_allumees=0->19 autre_que_verrou=11.4ms fin=non relance=xfce4-session
+49 : rose=non bureau=non images=13122 lignes_allumees=0->19 autre_que_verrou=9.1ms fin=non relance=xfce4-session
+50 : rose=non bureau=non images=13974 lignes_allumees=0->19 autre_que_verrou=8.9ms fin=non relance=xfce4-session
+
+Résumé : 50 morts de xfwm4 en 10 sessions
+  quelque chose d'autre que le verrou s'affiche : 50 fois sur 50 ; durée la plus longue 12.6 ms ; moyenne 7.0 ms
+  fenêtre témoin (rose) reconnue : 36 ; barre ou dock vus : 10 ; encore visible à la fin : 0
+  verrou toujours là après un mauvais mot de passe : 10 sessions sur 10

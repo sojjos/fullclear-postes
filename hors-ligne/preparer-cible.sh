@@ -26,9 +26,10 @@ mkdir -p "$CIBLE/etc/systemd/system/multi-user.target.wants"
 ln -sf /etc/systemd/system/fullclear-wifi-console.service "$CIBLE/etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service"
 
 # Serveur SSH pour Ansible, par clé seulement : installé ici, pas par l'installateur (voir autoinstall.yaml).
+# 00- : lu avant 50-cloud-init.conf (sshd garde la première valeur). Le rôle (ssh.yml) reprend ce même fichier.
 install -d -m 0755 "$CIBLE/etc/ssh/sshd_config.d"
 printf '# Écrit par hors-ligne/preparer-cible.sh : SSH par clé seulement, administrateurs du poste seulement.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowGroups sudo\n' \
-  > "$CIBLE/etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf"
+  > "$CIBLE/etc/ssh/sshd_config.d/00-fullclear.conf"
 
 if [ "$HORS_LIGNE" != oui ]; then
   $EN_CIBLE sh -c "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server" \

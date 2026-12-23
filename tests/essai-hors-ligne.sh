@@ -92,6 +92,9 @@ docker run --rm -v "$racine:/depot:ro" -v "$travail/cdrom/fullclear:/sortie" ${C
   "$IMAGE_BASE" bash -c 'apt-get update -qq >/dev/null && apt-get install -y -qq ca-certificates >/dev/null 2>&1; update-ca-certificates >/dev/null 2>&1
     bash /depot/outils/preparer-paquets.sh /sortie/paquets' > "$travail/pool.txt" 2>&1 \
   && ok "$(tail -1 "$travail/pool.txt")" || { ko "pool"; tail -5 "$travail/pool.txt"; }
+empreinte="$(sed -n 's/^Empreinte du pool .* : //p' "$travail/pool.txt")"; complete="$travail/cdrom/fullclear/paquets/LISTE-COMPLETE"
+[ -n "$empreinte" ] && [ "$empreinte" = "$(sha256sum "$complete" | cut -d' ' -f1)" ] && grep -q "^openssh-server " "$complete" \
+  && ok "empreinte du pool affichée, égale à celle de LISTE-COMPLETE ($(wc -l < "$complete") paquets)" || ko "empreinte du pool ($empreinte)"
 rsync -a --exclude tests/ --exclude .git "$racine/" "$travail/cdrom/fullclear/poste/"
 docker exec tang-hl bash -c '
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tang jose nginx >/dev/null 2>&1; systemctl enable --now tangd.socket >/dev/null 2>&1
@@ -120,7 +123,7 @@ sed 's/^HORS_LIGNE=.*/HORS_LIGNE="non"/' "$travail/cdrom/fullclear/poste/premier
 dans bash -c 'mkdir -p /root/cdrom-non/fullclear && cp -r /cdrom/fullclear/poste /root/cdrom-non/fullclear/ && mkdir -p /root/cible-non'
 docker cp "$travail/tang-non.conf" poste-hl:/root/cdrom-non/fullclear/poste/premier-demarrage/tang.conf
 dans env FC_SOURCE=/root/cdrom-non/fullclear FC_CIBLE=/root/cible-non FC_EN_CIBLE=env sh /root/cdrom-non/fullclear/poste/hors-ligne/preparer-cible.sh > "$travail/non.txt" 2>&1 \
-  && [ "$(dans sh -c 'cd /root/cible-non && find . -type f -o -type l | sort | tr "\n" " "')" = "./etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme ./etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules ./etc/ssh/sshd_config.d/50-fullclear-cle-seulement.conf ./etc/systemd/system/fullclear-wifi-console.service ./etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service ./usr/local/sbin/fullclear-wifi " ] \
+  && [ "$(dans sh -c 'cd /root/cible-non && find . -type f -o -type l | sort | tr "\n" " "')" = "./etc/NetworkManager/dispatcher.d/90-fullclear-wifi-systeme ./etc/polkit-1/rules.d/50-fullclear-wifi-connexion.rules ./etc/ssh/sshd_config.d/00-fullclear.conf ./etc/systemd/system/fullclear-wifi-console.service ./etc/systemd/system/multi-user.target.wants/fullclear-wifi-console.service ./usr/local/sbin/fullclear-wifi " ] \
   && ok "ISO sans HORS_LIGNE : seulement le Wi-Fi (menu, règle, connexion système), pas de pool ni de finalisation" || { ko "ISO sans HORS_LIGNE"; cat "$travail/non.txt"; dans find /root/cible-non -type f -o -type l; }
 # Comme autoinstall.yaml : dossier copié, service du premier démarrage installé et activé, puis preparer-cible.sh.
 dans bash -c 'mkdir -p /usr/share/fullclear /etc/fullclear && cp -r /cdrom/fullclear/poste /usr/share/fullclear/poste && chmod 700 /etc/fullclear
@@ -149,7 +152,8 @@ dans systemctl is-enabled fullclear-wifi-console.service >/dev/null 2>&1 && ok "
 dans grep -q network-online /etc/systemd/system/fullclear-premier-demarrage.service && ko "premier démarrage attend encore le réseau" || ok "premier démarrage sans attente de network-online"
 for u in fullclear-finalisation.service fullclear-wifi-console.service; do
   dans systemd-analyze verify "/etc/systemd/system/$u" > "$travail/v.txt" 2>&1 || true
-  grep -v -e "not found" -e "plymouth" "$travail/v.txt" | grep -q . && ko "$u : $(head -2 "$travail/v.txt")" || ok "$u : unité valide"
+  # « Binding to IPv6 » : noyau de la machine d'essai sans IPv6 (ssh.socket d'Ubuntu, lu par verify), pas l'unité.
+  grep -v -e "not found" -e "plymouth" -e "Binding to IPv6 address not available since kernel does not support IPv6" "$travail/v.txt" | grep -q . && ko "$u : $(head -2 "$travail/v.txt")" || ok "$u : unité valide"
 done
 
 echo "3. Premier démarrage sans réseau : tous les logiciels depuis le pool, puis rien ne bloque"

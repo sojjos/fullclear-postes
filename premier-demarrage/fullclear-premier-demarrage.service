@@ -15,7 +15,10 @@ ExecStartPre=-/usr/bin/plymouth quit
 # Console 8, pas la 1 : les messages du système (cloud-init, noyau) restent sur la console 1 et ne se mélangent plus
 # à cet écran. L'écran de connexion reprend ensuite sa propre console (GDM : 1, LightDM : 7).
 ExecStartPre=-/usr/bin/chvt 8
+ExecStartPre=-/usr/share/fullclear/poste/premier-demarrage/installation-inachevee.sh retirer
 ExecStart=/usr/share/fullclear/poste/premier-demarrage/premier-demarrage.sh
+# Limite atteinte ou logiciels absents : message ici et sur l'écran de connexion.
+ExecStopPost=-/usr/share/fullclear/poste/premier-demarrage/installation-inachevee.sh controler
 StandardInput=tty-force
 StandardOutput=tty
 StandardError=tty
@@ -23,9 +26,10 @@ TTYPath=/dev/tty8
 TTYReset=yes
 TTYVHangup=yes
 # Jamais d'attente sans fin avant l'écran de connexion : chaque question passe seule après 2 minutes sans réponse
-# (premier-demarrage.sh, FC_INACTIVITE). Filet de sécurité en plus : au bout d'une heure (installation des logiciels
-# depuis la clé comprise), le service est arrêté et l'écran de connexion arrive quand même.
-TimeoutStartSec=60min
+# (premier-demarrage.sh, FC_INACTIVITE). Filet de sécurité en plus : au bout de 3 heures (installation des
+# logiciels depuis la clé comprise, longue sur un PC lent), le service est arrêté et l'écran de connexion arrive quand
+# même, avec le message « Installation pas terminée » (ExecStopPost).
+TimeoutStartSec=3h
 # Arrêt du poste pendant l'installation : ne pas couper dpkg (10 s par défaut ailleurs, system.conf.d).
 TimeoutStopSec=15min
 
