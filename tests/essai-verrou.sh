@@ -71,6 +71,13 @@ suivre() { FC_RACINE="/proc/$(docker inspect -f "{{.State.Pid}}" $C)/root" FC_UI
 valable() { awk -F'[= ]|ms' '{ for (i = 1; i < NF; i++) { if ($i == "images") n = $(i + 1); if ($i == "plus_long_trou") t = $(i + 1) } } END { exit !(n >= 4000 && t <= 20) }' <<< "$1"; }
 duree_vue() { sed -n 's/.*autre_que_verrou=\([0-9.]*\)ms.*/\1/p' <<< "$1"; }
 
+# Comme dans une session graphique locale (allow_active=yes) : sans elle, polkit refuse « block » à l'employé du conteneur.
+dans tee /etc/polkit-1/rules.d/00-essai.rules >/dev/null <<'P'
+polkit.addRule(function(action, subject) { if (action.id == "org.freedesktop.login1.inhibit-block-sleep" && subject.user == "employe") return polkit.Result.YES; });
+P
+dans chmod 644 /etc/polkit-1/rules.d/00-essai.rules; dans systemctl restart polkit; sleep 1
+dans runuser -u employe -- systemd-inhibit --what=sleep --mode=block true || ko "témoin : règle d'essai sans effet"
+
 echo "1. Session"
 # Profil d'avant la mise à jour : affichage composé choisi, xfce4-screensaver retiré du lancement automatique, et une copie de
 # notre lanceur de session coupée (réserve E1). Rien de tout cela ne doit couper le verrou.
@@ -204,6 +211,29 @@ ses xflock4; pire=0; vues=0; for i in 1 2 3; do r="$(suivre xsecurelock)"; echo 
 [ "$vues" = 3 ] && awk -v p="$pire" 'BEGIN { exit !(p <= 1000) }' && ok "processeur au quart, xsecurelock tué : découvert $pire ms au plus" || ko "processeur au quart : vu $vues fois, $pire ms"
 docker update --cpus "$(nproc)" $C >/dev/null; ouvrir || ko "déverrouillage"
 
+# Barre tuée écran verrouillé : xfce4-session la relance elle-même. Elle ne doit ni se voir, ni recevoir un clic ou une touche.
+session; rose
+menu_ouvert() { dans env DISPLAY=:5 bash -c 'for f in $(xwininfo -root -tree | grep -i "whiskermenu\|Whisker Menu" | grep -o "^ *0x[0-9a-f]*"); do xwininfo -id $f; done' 2>/dev/null | grep "Map State: IsViewable" >/dev/null; }
+cliquer() { dans env DISPLAY=:5 xdotool mousemove 20 10 click 1; }
+barre_pid() { dans pgrep -u employe -ox xfce4-panel || true; }
+cliquer; sleep 2; menu_ouvert && ok "témoin : écran ouvert, un clic sur la barre ouvre le menu" || ko "témoin : le clic n'ouvre pas le menu"; touche Escape; sleep 1; ! menu_ouvert || ko "menu resté ouvert"
+bons=0; relancees=0; clics=0
+for i in $(seq 10); do
+  case $i in 5 | 9) session; rose ;; esac   # xfce4-session ne relance un même programme que 5 fois par session
+  ses xflock4; sleep 1; avant="$(barre_pid)"
+  if [ $((i % 2)) = 0 ]; then touche shift; sleep 2.5; docker exec -d $C env DISPLAY=:5 xdotool type --delay 400 "essai de saisie pendant dix secondes"; fi
+  FC_DUREE=12 suivre xfce4-panel > "$travail/barre.txt" & s=$!
+  sleep 6; apres="$(barre_pid)"; [ -z "$apres" ] || [ "$apres" = "$avant" ] || relancees=$((relancees + 1))
+  for _ in 1 2 3; do cliquer; sleep 0.7; ! menu_ouvert || clics=$((clics + 1)); done
+  wait $s; r="$(cat "$travail/barre.txt")"
+  if grep "^tues=1 .*autre_que_verrou=0.0ms" <<< "$r" >/dev/null && valable "$r" && couvert; then bons=$((bons + 1)); else echo "        $i : $r"; fi
+  dans pkill -x xdotool || true; touche Escape; sleep 1; ouvrir || ko "déverrouillage"; sleep 3; ! menu_ouvert || clics=$((clics + 1))
+done
+[ "$relancees" = 10 ] && ok "témoin : barre bien relancée écran verrouillé, 10 fois sur 10" || ko "témoin : barre relancée $relancees fois sur 10 seulement"
+[ "$bons" = 10 ] && ok "barre tuée puis relancée sous le verrou, 10 fois 12 s, une sur deux pendant la saisie : rien ne se voit" || ko "barre sous le verrou : $bons bons sur 10"
+[ "$clics" = 0 ] && ok "aucun clic n'atteint la barre écran verrouillé" || ko "clic reçu par la barre : $clics fois"
+voir | grep "rose=oui bureau=oui" >/dev/null && ok "ensuite : barre, dock et fenêtre visibles" || ko "bureau ensuite : $(voir)"
+
 echo "6. Employé"
 ses xset s off; sleep 3; ses xset q | grep -E "timeout: +600 " >/dev/null && ok "« xset s off » : délai de 10 minutes remis" || ko "délai coupé"
 
@@ -221,10 +251,14 @@ ses xflock4; sleep 1; bons=0
 for i in $(seq "${ESSAIS_VERROU:-10}"); do
   dans pgrep -u employe -x xfwm4 >/dev/null || { fond env -u SESSION_MANAGER xfwm4; attendre 20 dans pgrep -u employe -x xfwm4; sleep 4; }
   if [ $((i % 2)) = 0 ]; then touche shift; sleep 2.5; else touche Escape; sleep 1; fi   # une fois sur deux, pendant la saisie
+  # Chaque relance de xfwm4 descend la fenêtre témoin de 36 pixels : remise en place, et vérifiée, sinon elle sort de l'écran.
+  dans env DISPLAY=:5 xdotool search --name '^Temoin$' windowmove 200 200 >/dev/null 2>&1 || true; sleep 0.3
+  y="$(dans env DISPLAY=:5 xwininfo -name Temoin | sed -n 's/.*Absolute upper-left Y: *//p')"; [ "$y" -ge 0 ] && [ "$y" -lt 400 ] && enplace=$((${enplace:-0} + 1)) || echo "        $i : fenêtre à y=$y"
   r="$(suivre xfwm4)"; pire="$(sed -n 's/.*plus_long_trou=\([0-9.]*\)ms.*/\1/p' <<< "$r")"; trou="$(awk -v a="${trou:-0}" -v b="$pire" 'BEGIN { print (a > b ? a : b) }')"
   if grep "^tues=1 .*autre_que_verrou=0.0ms" <<< "$r" >/dev/null && valable "$r"; then bons=$((bons + 1)); else echo "        $i : $r"; fi
 done
 [ "$bons" = "${ESSAIS_VERROU:-10}" ] && couvert && ok "$bons morts sur $bons, une sur deux pendant la saisie : rien ne se voit (jamais plus de $trou ms sans regarder)" || ko "xfwm4 tué : $bons bons sur ${ESSAIS_VERROU:-10}"
+[ "${enplace:-0}" = "${ESSAIS_VERROU:-10}" ] && ok "fenêtre témoin à sa place avant chaque mort" || ko "fenêtre témoin à sa place ${enplace:-0} fois seulement"
 ! dans pgrep -u employe -x xfwm4 >/dev/null && ok "xfwm4 pas relancé écran verrouillé" || ko "xfwm4 relancé"
 ouvrir && attendre 40 dans pgrep -u employe -x xfwm4 && sleep 25 && voir | grep "rose=oui bureau=oui" >/dev/null && ok "après le mot de passe : xfwm4 relancé, barre, dock et fenêtre visibles" || ko "bureau après le verrou : $(voir) ; $(dans journalctl -t fullclear-xfwm4 --no-pager -o cat | tail -3)"
 photo bureau-apres

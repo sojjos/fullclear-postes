@@ -6,6 +6,11 @@
 # trousseau (gnome-keyring, pour garder la connexion) et bubblewrap (bac à sable). Pas de lancement à l'ouverture de
 # session. Aucun compte ni clé : chaque personne se connecte avec le sien.
 # Notre source déclarée, le paquet n'ajoute ni la sienne ni sa règle de mises à jour (postinst : dépôt déjà déclaré).
+# Panne de son dépôt : voir depots-tiers.yml (le rôle continue, Claude est repris au passage suivant).
+- name: Regarder si les dépôts tiers répondent
+  ansible.builtin.include_tasks: depots-tiers.yml
+  when: base_depots_muets is not defined
+
 - name: Installer Claude Desktop
   when: base_claude_bureau | bool
   block:
@@ -16,37 +21,11 @@
         update_cache: true
         cache_valid_time: 3600
 
-    - name: Télécharger la clé du dépôt Claude
-      ansible.builtin.get_url:
-        url: "{{ base_claude_cle_url }}"
-        dest: /run/fullclear-claude-cle.asc
-        mode: "0644"
-        timeout: 60
-      register: base_claude_telechargement
-      until: base_claude_telechargement is succeeded
-      retries: 4
-      delay: 15
-      changed_when: false
-
-    - name: Vérifier l'empreinte de la clé Claude
-      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-claude-cle.asc
-      register: base_claude_cle
-      changed_when: false
-      failed_when: >-
-        ('fpr:::::::::' ~ base_claude_cle_empreinte ~ ':') not in base_claude_cle.stdout
-        or (base_claude_cle.stdout_lines | select('match', '^pub:') | list | length) != 1
-
-    - name: Installer la clé du dépôt Claude (format apt)
-      ansible.builtin.shell: |
-        set -o pipefail
-        gpg --dearmor < /run/fullclear-claude-cle.asc > /run/fullclear-claude-cle.gpg
-        if cmp -s /run/fullclear-claude-cle.gpg /usr/share/keyrings/fullclear-claude-desktop.gpg; then echo INCHANGE
-        else install -m 0644 -o root -g root /run/fullclear-claude-cle.gpg /usr/share/keyrings/fullclear-claude-desktop.gpg; echo MODIFIE; fi
-        rm -f /run/fullclear-claude-cle.gpg /run/fullclear-claude-cle.asc
-      args:
-        executable: /bin/bash
-      register: base_claude_cle_installee
-      changed_when: "'MODIFIE' in base_claude_cle_installee.stdout"
+    - name: Prendre la clé du dépôt Claude (empreinte vérifiée)
+      ansible.builtin.include_tasks: cle-depot.yml
+      vars:
+        depot_nom: claude
+      when: "'claude' not in base_cles_pretes"
 
     - name: Ne pas laisser le paquet déclarer son propre dépôt (le nôtre suffit)
       ansible.builtin.copy:
@@ -64,6 +43,7 @@
         dest: /etc/apt/sources.list.d/fullclear-claude-desktop.sources
         content: |
           # Écrit par Ansible (rôle base, claude-bureau.yml) : dépôt officiel de Claude Desktop, clé vérifiée par son empreinte.
+          Enabled: {{ 'no' if 'claude' in base_depots_muets else 'yes' }}
           Types: deb
           URIs: {{ base_claude_depot }}
           Suites: stable
@@ -73,6 +53,7 @@
         owner: root
         group: root
         mode: "0644"
+      when: "'claude' in base_cles_pretes"
 
     - name: Limiter ce dépôt au seul paquet claude-desktop (épinglage apt)
       ansible.builtin.copy:
@@ -89,13 +70,30 @@
         owner: root
         group: root
         mode: "0644"
+      when: "'claude' in base_cles_pretes"
 
-    - name: Installer Claude Desktop (sans qemu, ovmf ni virtiofsd)
-      ansible.builtin.apt:
-        name: "{{ ['claude-desktop'] + base_claude_complements }}"
-        state: present
-        install_recommends: false
-        update_cache: true
+    - name: Installer le paquet Claude Desktop
+      when:
+        - "'claude' not in base_depots_muets"
+        - "'claude' in base_cles_pretes"
+      block:
+        - name: Installer Claude Desktop (sans qemu, ovmf ni virtiofsd)
+          ansible.builtin.apt:
+            name: "{{ ['claude-desktop'] + base_claude_complements }}"
+            state: present
+            install_recommends: false
+            update_cache: true
+
+        - name: Noter que ce dépôt a été lu
+          ansible.builtin.include_tasks: depot-note.yml
+          vars:
+            depot_nom: claude
+          when: base_paquets_locaux | length == 0
+      rescue:
+        - name: Continuer si c'est une panne de ce dépôt
+          ansible.builtin.include_tasks: depot-tiers-echec.yml
+          vars:
+            depot_nom: claude
 
     - name: Dossier des réglages d'entreprise de Claude
       ansible.builtin.file:

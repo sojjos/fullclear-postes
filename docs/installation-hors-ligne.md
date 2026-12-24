@@ -123,6 +123,9 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
 8. **Premier démarrage** : l'écran texte installe les logiciels (5 à 10 minutes, jusqu'à 3 heures sur un PC lent).
    Attendre « Logiciels installés » et ne pas éteindre. Si l'écran de connexion arrive **sans** ce message, ou s'il
    affiche **« Installation pas terminée »** : redémarrer le PC et le laisser branché, l'installation reprend.
+   Si l'écran texte dit **« ATTENTION : le poste est installé, sauf ce qui vient de... »** : le site de Google Chrome,
+   de Claude ou de Tailscale a envoyé des fichiers qui ne sont pas les bons, rien n'a été installé depuis lui. Le reste marche.
+   Laisser le PC branché : il réessaie seul toutes les 4 heures. Si le message ou l'échec revient le lendemain, prévenir.
 9. **Avant de remettre le PC à un employé** : une fois le réseau branché et la première mise à jour signée passée, lancer
    `sudo BUREAU=xfce bash /var/lib/fullclear/depot/tests/verifier-poste.sh` (`BUREAU=gnome` sous Ubuntu).
    **Aucune remise tant qu'une ligne « ÉCHEC » reste.**

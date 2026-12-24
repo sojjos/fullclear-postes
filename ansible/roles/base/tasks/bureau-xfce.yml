@@ -56,6 +56,7 @@
     - { src: xfce/kioskrc, dest: /etc/xdg/xfce4/kiosk/kioskrc }
     - { src: xfce/fullclear-session-xfce, dest: /usr/local/bin/fullclear-session-xfce, mode: "0755" }
     - { src: xfce/fullclear-verrou, dest: /usr/local/bin/fullclear-verrou, mode: "0755" }
+    - { src: xfce/ecran-couvert, dest: /usr/local/lib/fullclear/ecran-couvert, mode: "0755" }
     - { src: xfce/fullclear-veille, dest: /usr/local/bin/fullclear-veille, mode: "0755" }
     - { src: xfce/98fullclear-verrou, dest: /etc/X11/Xsession.d/98fullclear-verrou }
     - { src: xfce/zz-fullclear-verrou-veille.conf, dest: /etc/systemd/logind.conf.d/zz-fullclear-verrou-veille.conf }

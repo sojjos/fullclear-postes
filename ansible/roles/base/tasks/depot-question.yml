@@ -1,0 +1,27 @@
+---
+# Un dépôt tiers (depot_nom) répond-il ? Une coupure d'un instant ou un 503 ne l'écarte pas : 4 essais, 10 s entre deux.
+# Durée par dépôt : 30 s si la connexion est refusée, 1 min 30 s'il ne répond rien (4 fois 15 s), donc 4 min 30 pour les trois.
+# Le délai du module compte le silence, pas la durée : un site qui envoie un octet toutes les 5 s ne le déclenche jamais. Le
+# « timeout » de la tâche arrête donc un essai au bout de 60 s ; il n'est alors pas refait, le dépôt est écarté.
+# Résultat : base_depots_reponses[depot_nom], vrai ou faux.
+- name: "Demander au dépôt s'il répond ({{ depot_nom }})"
+  block:
+    - name: "Demander au dépôt s'il répond, 4 essais ({{ depot_nom }})"
+      ansible.builtin.uri:
+        url: "{{ (base_depots_tiers | selectattr('nom', 'equalto', depot_nom) | first).url }}"
+        method: HEAD
+        timeout: 15
+      timeout: 60
+      register: base_depot_question
+      until: base_depot_question.status | default(0) == 200
+      retries: 3
+      delay: 10
+  # Pas « failed_when: false » : Ansible marque quand même la tâche en échec quand les essais sont épuisés.
+  rescue:
+    - name: "Dire que le dépôt ne répond pas ({{ depot_nom }})"
+      ansible.builtin.debug:
+        msg: "Pas de réponse après 4 essais, ou réponse trop lente ({{ depot_nom }}) : dépôt écarté pendant ce passage."
+
+- name: "Retenir la réponse du dépôt ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depots_reponses: "{{ base_depots_reponses | default({}) | combine({depot_nom: base_depot_question.status | default(0) == 200}) }}"

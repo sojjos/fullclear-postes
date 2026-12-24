@@ -1,0 +1,87 @@
+---
+# Fait lire un dépôt tiers déjà déclaré (depot_nom) par apt, seul, avant toute autre tâche apt. Trois issues :
+#   lu       : date notée (verifier-poste signale un dépôt pas lu depuis 7 jours) ;
+#   panne    : pas de réponse, erreur du serveur ; mis en pause par depots-tiers.yml, le rôle continue ;
+#   refusé   : signature invalide ou fichier altéré ; ce n'est PAS une panne. Écarté aussi pendant le passage, pour que nos
+#              propres corrections passent, mais le passage finit en échec avec le message d'apt (depots-bilan.yml).
+# La clé est relue avant (absente, mauvaise ou vieille de 30 jours), et une fois de plus si la signature est refusée : un
+# dépôt qui change de sous-clé ne bloque donc pas les passages.
+- name: "Relire la clé si besoin, avant apt ({{ depot_nom }})"
+  ansible.builtin.include_tasks: cle-depot.yml
+
+# Sans clé valable (mauvaise en place, et pas de réponse pour la bonne), apt refuserait la signature : c'est une panne.
+- name: "Retenir que ce dépôt attend sa clé ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depots_muets: "{{ base_depots_muets | union([depot_nom]) }}"
+  when: depot_nom not in base_cles_pretes
+
+- name: "Faire lire ce dépôt par apt, seul ({{ depot_nom }})"
+  when: depot_nom in base_cles_pretes
+  block:
+    # Coupure d'un instant : 3 essais, 10 s entre deux (chacun : 20 s sans réponse, et deux reprises d'apt).
+    # Les délais d'apt comptent le silence, pas la durée : « timeout » arrête apt au bout de 5 min (site au goutte-à-goutte),
+    # sans nouvel essai. Les listes d'un dépôt tiers font quelques dizaines de Ko. Arrêté, apt garde les anciennes listes.
+    # Verrou des listes tenu par une mise à jour d'Ubuntu : attendre jusqu'à 10 minutes, ce n'est pas une panne du dépôt.
+    - name: "Faire lire ce dépôt par apt ({{ depot_nom }})"
+      ansible.builtin.shell: &base_lecture |
+        panne=0
+        for i in $(seq 40); do
+          r=0; o="$(timeout -k 10 300 apt-get update -o Dir::Etc::SourceList={{ base_depot_source }} -o Dir::Etc::SourceParts=/dev/null \
+            -o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any -o Acquire::Retries=2 -o Acquire::https::Timeout=20 2>&1)" || r=$?
+          [ "$r" != 0 ] || break
+          # 124 ou 137 : arrêté par « timeout » (une erreur de apt rend 100).
+          [ "$r" -lt 124 ] || { echo "E: plus de 5 minutes sans finir, lecture arrêtée"; break; }
+          case "$o" in *"Could not get lock"*) sleep 15; continue ;; esac
+          # Signature ou fichier altéré : réponse nette, pas de nouvel essai ici.
+          ! grep -Eqi "{{ (base_depots_signature ~ '|' ~ base_depots_altere) | replace('(?i)', '') }}" <<< "$o" || break
+          panne=$((panne + 1)); [ "$panne" -lt 3 ] || break
+          sleep 10
+        done
+        printf '%s\n' "$o"; exit "$r"
+      args: &base_lecture_bash
+        executable: /bin/bash
+      vars: &base_lecture_source
+        base_depot_source: "{{ (base_depots_tiers | selectattr('nom', 'equalto', depot_nom) | first).source }}"
+      environment: &base_lecture_langue
+        LC_ALL: C.UTF-8
+      register: base_depot_lecture
+      changed_when: false
+      failed_when: false
+
+    - name: "Relire la clé, la signature est refusée ({{ depot_nom }})"
+      ansible.builtin.include_tasks: cle-depot.yml
+      vars:
+        cle_relire: true
+      when: base_depot_lecture.rc != 0 and base_depot_lecture.stdout is search(base_depots_signature)
+
+    - name: "Faire lire ce dépôt par apt une seconde fois ({{ depot_nom }})"
+      ansible.builtin.shell: *base_lecture
+      args: *base_lecture_bash
+      vars: *base_lecture_source
+      environment: *base_lecture_langue
+      register: base_depot_relecture
+      changed_when: false
+      failed_when: false
+      when: base_depot_lecture.rc != 0 and base_depot_lecture.stdout is search(base_depots_signature)
+
+    - name: "Retenir ce qu'a répondu apt ({{ depot_nom }})"
+      ansible.builtin.set_fact:
+        base_depot_rc: "{{ (base_depot_lecture if base_depot_relecture is skipped else base_depot_relecture).rc }}"
+        base_depot_message: "{{ (base_depot_lecture if base_depot_relecture is skipped else base_depot_relecture).stdout }}"
+
+    - name: "Refuser un dépôt altéré ({{ depot_nom }})"
+      ansible.builtin.set_fact:
+        base_depots_refuses: >-
+          {{ base_depots_refuses | combine({depot_nom: base_depot_message | regex_findall('(?m)^[EW]: .*$') | join(' ')}) }}
+      when:
+        - base_depot_rc | int != 0
+        - base_depot_message is search(base_depots_signature) or base_depot_message is search(base_depots_altere)
+
+    - name: "Noter que ce dépôt a été lu ({{ depot_nom }})"
+      ansible.builtin.include_tasks: depot-note.yml
+      when: base_depot_rc | int == 0
+
+    - name: "Écarter ce dépôt pendant le passage ({{ depot_nom }})"
+      ansible.builtin.set_fact:
+        base_depots_muets: "{{ base_depots_muets | union([depot_nom]) }}"
+      when: base_depot_rc | int != 0

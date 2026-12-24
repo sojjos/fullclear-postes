@@ -1,0 +1,15 @@
+#!/bin/sh
+# Full Clear (XFCE) : seul juge de « l'écran est couvert ». Écrit « couvert » et rend 0 si le xsecurelock inscrit dans « actif »
+# est vivant et à cet utilisateur ; sinon, ou au moindre doute, rend 1. Utilisé par fullclear-verrou et fullclear-veille.
+# « actif » : lien vers /proc/<numéro> ; avant le 24/12/2026, fichier avec le numéro (écran verrouillé pendant la mise à jour).
+# Aucun programme lancé d'ici : réponse rapide, même sur une machine lente.
+# Usage : ecran-couvert <dossier d'état de fullclear-verrou>
+p="$1/actif"
+if [ ! -L "$p" ]; then
+  { read -r n < "$p"; } 2>/dev/null || exit 1
+  case "$n" in "" | *[!0-9]*) exit 1 ;; esac
+  p="/proc/$n"
+fi
+[ -O "$p" ] || exit 1
+{ read -r ligne < "$p/stat"; } 2>/dev/null || exit 1
+case "$ligne" in [0-9]*" (xsecurelock) "[!ZX]*) echo couvert ;; *) exit 1 ;; esac

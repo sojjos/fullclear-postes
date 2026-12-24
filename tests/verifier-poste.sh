@@ -11,6 +11,18 @@ ok()   { echo "  OK    $1"; }
 ko()   { echo "  ÉCHEC $1"; echecs=$((echecs + 1)); }
 test_() { local nom="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$nom"; else ko "$nom"; fi; }
 
+# Clé d'un dépôt : empreinte de la clé PRINCIPALE (première ligne « fpr: »), et une seule clé principale.
+cle_principale() { local c; c="$(gpg --show-keys --with-colons "$1" 2>/dev/null)"; [ "$(grep -m1 '^fpr:' <<< "$c")" = "fpr:::::::::$2:" ] && [ "$(grep -c '^pub:' <<< "$c")" = 1 ]; }
+
+# Choix du poste, lu comme le fait la mise à jour signée (poste-pull.yml) : options.yml, puis poste.yml, puis la valeur par
+# défaut du rôle. poste.yml n'est écrit qu'à l'installation : une ligne absente (choix ajouté depuis) ne veut pas dire « non ».
+# Usage : choix <variable> <valeur par défaut, celle de defaults/main.yml (contrôlé par essai-navigateur.sh)>.
+choix() {
+  local v; v="$(cat /etc/fullclear/options.yml /etc/fullclear/poste.yml 2>/dev/null | sed -n "s/^$1: *\([a-z]*\) *$/\1/p" | head -1)"
+  [ -n "$v" ] || [ ! -f /etc/fullclear/poste.yml ] || v="$2"   # pas de poste.yml du tout : signalé plus bas
+  [ "$v" = true ]
+}
+
 # Compte sans droits pour les contrôles « employé », retiré à la fin s'il a été créé ici (vrai PC compris).
 if ! id testeur >/dev/null 2>&1; then
   useradd -m -s /bin/bash testeur
@@ -85,10 +97,10 @@ if [ "$BUREAU" = gnome ]; then
   test_ "délai d'inactivité 600 s" sh -c '[ "$(runuser -u testeur -- gsettings get org.gnome.desktop.session idle-delay)" = "uint32 600" ]'
   test_ "raccourci Ctrl+Alt+T vidé (lu dans dconf)" sh -c "[ \"\$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/settings-daemon/plugins/media-keys/terminal)\" = \"['']\" ]"
   test_ "favoris : Odoo, Google Drive et Assistant IA (lu dans dconf)" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q "fullclear-odoo.desktop.*fullclear-google-drive.desktop.*fullclear-assistant-ia.desktop"'
-  if grep -qx "base_artcraft_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null; then
+  if choix base_artcraft_par_defaut true; then
     test_ "favoris : WordCraft, GridCraft, DeckCraft et PdfCraft à la place de Writer" sh -c 'f="$(DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps)"; echo "$f" | grep -q "ai.storyteller.wordcraft.desktop.*gridcraft.*deckcraft.*pdfcraft" && ! echo "$f" | grep -q libreoffice-writer'
   fi
-  if grep -qx "base_claude_bureau: true" /etc/fullclear/poste.yml 2>/dev/null; then
+  if choix base_claude_bureau true; then
     test_ "favoris : Claude" sh -c 'DCONF_PROFILE=/etc/dconf/profile/user runuser -u testeur -- dconf read /org/gnome/shell/favorite-apps | grep -q "com.anthropic.Claude.desktop"'
   fi
   test_ "verrous enregistrés (shell, media-keys)" sh -c 'dconf list-locks /org/gnome/ 2>/dev/null | grep -q favorite-apps || grep -q favorite-apps /etc/dconf/db/local.d/locks/00-fullclear'
@@ -150,10 +162,26 @@ test_ "Google Chrome mis à jour automatiquement (o=Google LLC,a=stable)" sh -c 
 test_ "Tailscale (VPN) mis à jour automatiquement s'il est installé (origin=Tailscale, série du poste)" sh -c "printf '%s' \"$origines\" | grep -q 'origin=Tailscale,codename='"
 test_ "mises à jour quotidiennes" grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades
 
+echo "Dépôts tiers"
+# Un dépôt qui ne répond pas est mis en pause le temps d'un passage seulement (depots-tiers.yml) : en pause ici, le passage
+# est en cours ou a été coupé. La date de dernière lecture est notée par le rôle : au-delà de 7 jours, le logiciel n'a plus de
+# mises à jour. Poste installé sans réseau et pas encore finalisé : rien n'a encore pu être lu.
+for d in "Chrome google-chrome chrome" "Claude fullclear-claude-desktop claude" "Tailscale tailscale tailscale"; do
+  read -r nom f d <<< "$d"; f="/etc/apt/sources.list.d/$f.sources"; d="/var/lib/fullclear/depots-tiers/$d"
+  [ -e "$f" ] || continue
+  if grep -qx "Enabled: no" "$f"; then ko "source de $nom en pause : passage en cours, ou coupé net (remise au prochain passage)"; continue; fi
+  if [ -e "$d" ]; then
+    jours=$(( ($(date +%s) - $(stat -c %Y "$d")) / 86400 ))
+    if [ "$jours" -le 7 ]; then ok "dépôt de $nom lu il y a $jours jour(s)"; else ko "dépôt de $nom pas lu depuis $jours jours : plus de mises à jour de $nom"; fi
+  elif [ -e /etc/fullclear/hors-ligne ] && [ ! -e /var/lib/fullclear/finalisation/termine ] && [ ! -e /var/lib/fullclear/mise-a-jour-tentee ]; then
+    echo "  INFO  dépôt de $nom pas encore lu : poste installé sans réseau, pas encore finalisé"
+  else ko "dépôt de $nom jamais lu : pas de mises à jour de $nom"; fi
+done
+
 echo "Google Chrome"
 test_ "paquet google-chrome-stable installé" dpkg -s google-chrome-stable
 test_ "Chrome se lance (--version)" sh -c 'google-chrome-stable --version | grep -q "Google Chrome"'
-test_ "clé du dépôt : empreinte de Google" sh -c 'gpg --show-keys --with-colons /usr/share/keyrings/google-chrome.gpg 2>/dev/null | grep -q "^fpr:::::::::EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796:"'
+test_ "clé du dépôt : empreinte de Google" cle_principale /usr/share/keyrings/google-chrome.gpg EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
 test_ "un seul dépôt Google (pas de doublon)" sh -c '[ "$(grep -rl "dl.google.com/linux/chrome" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | wc -l)" = 1 ]'
 # Poste installé hors ligne et pas encore finalisé : apt n'a encore jamais lu le dépôt de Google (pas de réseau).
 if [ -e /etc/fullclear/hors-ligne ] && [ ! -e /var/lib/fullclear/finalisation/termine ] && ! ls /var/lib/apt/lists/*dl.google.com* >/dev/null 2>&1; then
@@ -207,7 +235,7 @@ else
     v xfce4-power-manager /xfce4-power-manager/lid-action-on-battery uint 4; v xfce4-power-manager /xfce4-power-manager/lid-action-on-ac uint 4' > /tmp/verrou.txt 2>/dev/null
   test_ "XFCE : verrouillage de l'écran imposé (10 min, veille), l'employé ne peut pas le couper" sh -c '[ "$(grep -c " true$" /tmp/verrou.txt)" = 6 ] && grep -qx "/saver/idle-activation/delay 10" /tmp/verrou.txt && grep -qx "/lock/saver-activation/delay 0" /tmp/verrou.txt'
   test_ "XFCE : verrou de l'écran (xsecurelock, xss-lock) installé, fichiers à root, 10 minutes" sh -c 'command -v xsecurelock xss-lock && [ "$(stat -c %U:%G:%a /usr/local/bin/fullclear-verrou)" = root:root:755 ] && grep -qx "DELAI=600" /usr/local/bin/fullclear-verrou && grep -q "/usr/local/bin/fullclear-verrou surveiller " /etc/X11/Xsession.d/98fullclear-verrou'
-  test_ "XFCE : programme qui retient la veille jusqu'à l'écran couvert, à root, et le verrou ne lui fait pas concurrence" sh -c '[ "$(stat -c %U:%G:%a /usr/local/bin/fullclear-veille)" = root:root:755 ] && /usr/bin/python3 -I -c "from gi.repository import Gio, GLib" && grep -q "xss-lock --ignore-sleep" /usr/local/bin/fullclear-verrou && ! grep -qE "transfer-sleep-lock|mode=delay" /usr/local/bin/fullclear-verrou'
+  test_ "XFCE : programme qui retient la veille jusqu'à l'écran couvert, à root, et le verrou ne lui fait pas concurrence" sh -c '[ "$(stat -c %U:%G:%a /usr/local/bin/fullclear-veille /usr/local/lib/fullclear/ecran-couvert | sort -u)" = root:root:755 ] && /usr/bin/python3 -I -c "from gi.repository import Gio, GLib" && grep -q "xss-lock --ignore-sleep" /usr/local/bin/fullclear-verrou && ! grep -qE "transfer-sleep-lock|mode=delay" /usr/local/bin/fullclear-verrou'
   test_ "XFCE : un écran branché n'est jamais activé tout seul, réglage verrouillé" sh -c 'f=/etc/xdg/xdg-fullclear/xfce4/xfconf/xfce-perchannel-xml/displays.xml; for p in Notify AutoEnableProfiles; do grep -q "name=\"$p\" type=\"int\" value=\"0\" locked=\"\*\"" $f || exit 1; done'
   # Valeur retenue par systemd, tous fichiers lus dans l'ordre (un autre paquet en fixe une aussi), puis celle en service.
   test_ "XFCE : la mise en veille attend le verrou, 120 secondes au plus" sh -c '[ "$(systemd-analyze cat-config systemd/logind.conf | sed -n "s/^InhibitDelayMaxSec=//p" | tail -1)" = 120 ]'
@@ -248,12 +276,12 @@ else
 fi
 
 echo "Bureautique"
-if grep -qx "base_logiciels_bureautique: true" /etc/fullclear/poste.yml 2>/dev/null; then
+if choix base_logiciels_bureautique true; then
   for p in libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-l10n-fr hunspell-fr fonts-crosextra-carlito language-pack-fr; do
     test_ "$p installé" sh -c "dpkg-query -W -f='\${Status}' $p | grep -q 'install ok installed'"
   done
   test_ "LibreOffice : tous les paquets à la même version" sh -c '[ "$(dpkg-query -W -f="\${db:Status-Status} \${source:Package} \${source:Version}\n" | grep "^installed libreoffice " | sort -u | wc -l)" = 1 ]'
-  if grep -qx "base_libreoffice_formats_office: true" /etc/fullclear/poste.yml; then
+  if choix base_libreoffice_formats_office true; then
     test_ "LibreOffice : docx, xlsx et pptx par défaut, sans question, bienvenue ni astuce" python3 -I -c 'import sys, xml.dom.minidom as x; t = x.parse(sys.argv[1]).toxml(); sys.exit(not all(v in t for v in ("MS Word 2007 XML", "Calc MS Excel 2007 XML", "Impress MS PowerPoint 2007 XML", "WarnAlienFormat", "ShowTipOfTheDay", "FirstRun")))' /usr/lib/libreoffice/share/registry/fullclear.xcd
   fi
 else echo "  INFO  bureautique non demandée sur ce poste (base_logiciels_bureautique)"; fi
@@ -266,7 +294,7 @@ done
 # Défaut lu comme le lit le bureau : XDG_CONFIG_DIRS de la session (XFCE : xdg-fullclear d'abord).
 dirs_xdg=/etc/xdg; [ -d /etc/xdg/xdg-fullclear ] && dirs_xdg=/etc/xdg/xdg-fullclear:/etc/xdg
 defaut() { runuser -u testeur -- env HOME=/home/testeur XDG_CONFIG_DIRS="$dirs_xdg" XDG_CURRENT_DESKTOP="$([ "$BUREAU" = xfce ] && echo XFCE || echo GNOME)" xdg-mime query default "$1" 2>/dev/null; }
-if grep -qx "base_navigateur_chrome_seul: true" /etc/fullclear/poste.yml 2>/dev/null && [ -f /usr/share/applications/google-chrome.desktop ]; then
+if choix base_navigateur_chrome_seul true && [ -f /usr/share/applications/google-chrome.desktop ]; then
   test_ "Firefox absent (ni deb ni snap)" sh -c '! dpkg-query -W -f="\${Status}" firefox 2>/dev/null | grep -q "install ok installed" && ! { command -v snap >/dev/null && snap list firefox >/dev/null 2>&1; }'
   test_ "Firefox bloqué par apt (priorité -1)" sh -c 'apt-cache policy firefox 2>/dev/null | grep -q "Candidate: (none)" || ! apt-cache show firefox >/dev/null 2>&1'
   for t in x-scheme-handler/http x-scheme-handler/https text/html; do
@@ -278,14 +306,14 @@ else echo "  INFO  Chrome seul non demandé ou Chrome absent (base_navigateur_ch
 # sinon LibreOffice (base_bureautique_par_defaut) ; LibreOffice toujours proposé dans « Ouvrir avec ».
 artcraft_pour() {  # premier ArtCraft installé, dans l'ordre du rôle, qui déclare le type $1
   case "$1" in *spreadsheetml.sheet|*sheet.macroEnabled.12|*sheet.binary.macroEnabled.12)
-    grep -qx "base_artcraft_tableurs: true" /etc/fullclear/poste.yml 2>/dev/null || return 0 ;; esac
+    choix base_artcraft_tableurs false || return 0 ;; esac
   for a in wordcraft gridcraft deckcraft pdfcraft photocraft lightcraft vectorcraft figcraft designcraft cadcraft; do
     f="/usr/share/applications/ai.storyteller.$a.desktop"
     [ -f "$f" ] && grep -m1 '^MimeType=' "$f" | tr ';=' '\n\n' | grep -qxF "$1" && { echo "ai.storyteller.$a.desktop"; return; }
   done
 }
-artcraft_defaut=0; grep -qx "base_artcraft_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && artcraft_defaut=1
-lo_defaut=0; grep -qx "base_bureautique_par_defaut: true" /etc/fullclear/poste.yml 2>/dev/null && lo_defaut=1
+artcraft_defaut=0; choix base_artcraft_par_defaut true && artcraft_defaut=1
+lo_defaut=0; choix base_bureautique_par_defaut true && lo_defaut=1
 for c in "application/vnd.openxmlformats-officedocument.wordprocessingml.document writer" "application/vnd.oasis.opendocument.text writer" \
          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet calc" "application/vnd.oasis.opendocument.spreadsheet calc" \
          "application/vnd.openxmlformats-officedocument.presentationml.presentation impress" "application/vnd.oasis.opendocument.presentation impress"; do
@@ -306,9 +334,9 @@ if [ -n "$pdf_attendu" ]; then
 else echo "  INFO  aucun lecteur PDF installé"; fi
 
 echo "Claude Desktop"
-if grep -qx "base_claude_bureau: true" /etc/fullclear/poste.yml 2>/dev/null; then
+if choix base_claude_bureau true; then
   test_ "claude-desktop installé" sh -c 'dpkg-query -W -f="\${Status}" claude-desktop | grep -q "install ok installed"'
-  test_ "clé du dépôt Claude à l'empreinte épinglée" sh -c 'gpg --show-keys --with-colons /usr/share/keyrings/fullclear-claude-desktop.gpg 2>/dev/null | grep -q "^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:"'
+  test_ "clé du dépôt Claude à l'empreinte épinglée" cle_principale /usr/share/keyrings/fullclear-claude-desktop.gpg 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
   test_ "dépôt Claude limité au seul paquet claude-desktop (épinglage -1 pour le reste)" sh -c 'grep -A2 "^Package: \*" /etc/apt/preferences.d/fullclear-claude-desktop | grep -q "Pin-Priority: -1"'
   test_ "un seul dépôt Claude déclaré" sh -c '[ "$(grep -rl downloads.claude.ai /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | wc -l)" = 1 ]'
   test_ "ni qemu-system-x86, ni ovmf, ni virtiofsd" sh -c '! dpkg -s qemu-system-x86 >/dev/null 2>&1 && ! dpkg -s ovmf >/dev/null 2>&1 && ! dpkg -s virtiofsd >/dev/null 2>&1'
@@ -379,10 +407,22 @@ if [ -n "$zram_max" ] && [ "$memoire" -le "$zram_max" ]; then
 fi
 
 echo "VPN"
-vpn_voulu() { grep -qhsx "base_vpn_actif: true" /etc/fullclear/options.yml /etc/fullclear/poste.yml; }
-if vpn_voulu && ! command -v tailscale >/dev/null && ! grep -qsx "resultat=ok" /var/lib/fullclear/dernier-passage; then
-  echo "  INFO  VPN demandé : installé par la première mise à jour signée réussie (poste installé sans réseau)"
+vpn_voulu() { choix base_vpn_actif true; }
+# Poste installé sans réseau et aucune mise à jour signée encore tentée : normal. Sinon, un Tailscale absent est toujours un
+# échec, quel que soit le dernier état (un passage sauté efface « ok »). dernier-commit-applique est déjà rempli à
+# l'installation : il ne prouve une mise à jour que s'il a changé depuis ; « mise-a-jour-tentee » est posé par le passage.
+jamais_mis_a_jour() {
+  local installe applique
+  installe="$(head -1 /usr/share/fullclear/poste/COMMIT 2>/dev/null)"; applique="$(head -1 /var/lib/fullclear/dernier-commit-applique 2>/dev/null)"
+  [ -n "$installe" ] && [ ! -e /var/lib/fullclear/mise-a-jour-tentee ] && { [ -z "$applique" ] || [ "$applique" = "$installe" ]; } || return 1
+  case "$(sed -n 's/^resultat=//p' /var/lib/fullclear/dernier-passage 2>/dev/null)" in ""|saute) ;; *) return 1 ;; esac
+}
+if vpn_voulu && ! command -v tailscale >/dev/null && jamais_mis_a_jour; then
+  echo "  INFO  VPN demandé : installé par la première mise à jour signée (poste installé sans réseau)"
+elif vpn_voulu && ! command -v tailscale >/dev/null; then
+  ko "VPN absent : Tailscale pas installé (téléchargement impossible au dernier passage ?), repris à la prochaine mise à jour signée"
 elif vpn_voulu; then
+  test_ "clé du dépôt Tailscale à l'empreinte épinglée" cle_principale /usr/share/keyrings/tailscale-archive-keyring.gpg 2596A99EAAB33821893C0A79458CA832957F5868
   test_ "tailscale installé depuis le dépôt signé (clé épinglée)" sh -c 'command -v tailscale && [ -s /usr/share/keyrings/tailscale-archive-keyring.gpg ] && grep -q "Signed-By: /usr/share/keyrings/tailscale-archive-keyring.gpg" /etc/apt/sources.list.d/tailscale.sources'
   # Avant 1.96, Tailscale perd les adresses directes d'un serveur réinscrit (constaté sur notre serveur de fichiers).
   v="$(tailscale version 2>/dev/null | head -1)"
@@ -461,6 +501,9 @@ echo "Assistant de bienvenue"
 test_ "assistant de bienvenue masqué pour toutes les sessions" sh -c '[ "$(readlink /etc/systemd/user/gnome-initial-setup-first-login.service)" = /dev/null ]'
 test_ "nouveaux comptes : bienvenue déjà « faite » (/etc/skel)" test -s /etc/skel/.config/gnome-initial-setup-done
 test_ "assistant de bienvenue masqué aussi après une mise à jour (upgrade-login)" sh -c '[ "$(readlink /etc/systemd/user/gnome-initial-setup-upgrade-login.service)" = /dev/null ]'
+if [ -e /etc/update-manager/release-upgrades ]; then
+  test_ "pas de recherche d'une nouvelle version d'Ubuntu (réglage et programme de la session)" sh -c 'grep -qx "Prompt=never" /etc/update-manager/release-upgrades.d/90-fullclear.cfg && f=/usr/lib/ubuntu-release-upgrader/check-new-release-gtk && { [ ! -e "$f" ] || { ! grep -q python3 "$f" && [ "$(stat -c %U:%G:%a "$f")" = root:root:755 ]; }; }'
+fi
 
 echo "Heure"
 if timedatectl show >/dev/null 2>&1; then

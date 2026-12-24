@@ -1,0 +1,46 @@
+---
+# Pas de recherche d'une nouvelle version d'Ubuntu : le passage d'une version à l'autre est décidé par Full Clear, jamais
+# proposé à un employé. check-new-release-gtk, lancé dans la session par update-notifier, plante aussi s'il ouvre les
+# listes de paquets pendant qu'un « apt update » les renouvelle : fenêtre « Ubuntu a rencontré une erreur interne ».
+# Les mises à jour de sécurité ne sont pas concernées :
+# unattended-upgrades et update-notifier restent tels quels.
+- name: Repérer la recherche de nouvelle version d'Ubuntu
+  ansible.builtin.stat:
+    path: /etc/update-manager/release-upgrades
+  register: base_nouvelle_version
+
+# Fichier ajouté à côté de celui d'Ubuntu (lu après lui) : une mise à jour du paquet ne le touche pas.
+- name: Créer le dossier de réglages des nouvelles versions
+  ansible.builtin.file:
+    path: /etc/update-manager/release-upgrades.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: base_nouvelle_version.stat.exists
+
+- name: Ne jamais chercher ni proposer une nouvelle version d'Ubuntu
+  ansible.builtin.copy:
+    dest: /etc/update-manager/release-upgrades.d/90-fullclear.cfg
+    content: |
+      # Écrit par Ansible (rôle base, nouvelle-version.yml). Pour changer de version : retirer ce fichier sur un poste d'essai.
+      [DEFAULT]
+      Prompt=never
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_nouvelle_version.stat.exists
+
+# Prompt=never ne suffit pas : le programme est quand même lancé, et il ouvre les listes de paquets (là où il plante)
+# avant de lire ce réglage. Écarté (dpkg-divert : une mise à jour du paquet ne le remet pas) et remplacé par un programme qui ne fait rien.
+- name: Écarter le programme qui cherche une nouvelle version dans la session
+  ansible.builtin.shell: |
+    set -eu
+    f=/usr/lib/ubuntu-release-upgrader/check-new-release-gtk
+    [ -e "$f" ] || [ -n "$(dpkg-divert --list "$f")" ] || exit 0
+    [ -n "$(dpkg-divert --list "$f")" ] || { dpkg-divert --quiet --local --rename --divert "$f.ubuntu" --add "$f"; echo MODIFIE; }
+    neuf="$(printf '#!/bin/sh\n# Full Clear : pas de recherche de nouvelle version (rôle base, nouvelle-version.yml).\nexit 0')"
+    [ "$(cat "$f" 2>/dev/null || true)" = "$neuf" ] && [ -x "$f" ] && exit 0
+    printf '%s\n' "$neuf" > "$f"; chown root:root "$f"; chmod 0755 "$f"; echo MODIFIE
+  register: base_nouvelle_version_ecartee
+  changed_when: "'MODIFIE' in base_nouvelle_version_ecartee.stdout"

@@ -30,11 +30,29 @@ CLONE="$ETAT_DIR/depot"
 export LC_ALL=C.UTF-8 HOME=/root GIT_TERMINAL_PROMPT=0
 
 mkdir -p "$ETAT_DIR"
+# Une mise à jour a déjà été tentée sur ce poste (lu par verifier-poste : l'état, lui, est remplacé par un passage sauté).
+TENTEE="$ETAT_DIR/mise-a-jour-tentee"
+! grep -qsE '^resultat=(ok|echec)$' "$ETAT" || touch "$TENTEE"
 etat() {  # sha résultat détail
   printf 'date=%s\nsha=%s\nresultat=%s\ndetail=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" > "$ETAT.tmp"
   chmod 0644 "$ETAT.tmp"; mv -f "$ETAT.tmp" "$ETAT"
   echo "fullclear-ansible-pull : $2 ($3) commit ${1:0:12}"
 }
+
+# Dépôts de Chrome, Claude et Tailscale mis en pause par le rôle le temps d'un passage (depots-tiers.yml) : remis ici si le
+# passage précédent a été coupé net, avant tout arrêt anticipé, sinon ces logiciels n'auraient plus de mises à jour.
+# Jamais pendant un passage ou une installation en cours : la pause est alors voulue.
+MUETS=/run/fullclear/depots-muets; REFUSES=/run/fullclear/depots-refuses
+remettre_depots() {
+  local f
+  for f in google-chrome fullclear-claude-desktop tailscale; do
+    f="${FC_SOURCES:-/etc/apt/sources.list.d}/$f.sources"
+    ! grep -qsx "Enabled: no" "$f" || { sed -i 's/^Enabled: no$/Enabled: yes/' "$f"; echo "fullclear-ansible-pull : source remise ($f)"; }
+  done
+}
+install -d -m 0700 -o root -g root /run/fullclear
+( umask 077; : >> /run/fullclear/ansible-pull.lock; : >> /run/fullclear/installation.lock )
+( flock -n 9 && flock -n 8 && remettre_depots ) 9>>/run/fullclear/ansible-pull.lock 8>>/run/fullclear/installation.lock
 
 # Premier démarrage pas encore fait (liaison à l'annuaire, logiciels de la clé) : c'est lui qui installe, pas ce
 # passage (sinon deux Ansible et deux apt en même temps, le timer partant dès le démarrage).
@@ -44,8 +62,6 @@ fi
 
 # Un seul passage à la fois, et jamais pendant une installation (installer-poste.sh prend le même verrou).
 # Verrous dans /run/fullclear (0700, root) : un employé ne peut ni les ouvrir ni les bloquer.
-install -d -m 0700 -o root -g root /run/fullclear
-( umask 077; : >> /run/fullclear/ansible-pull.lock; : >> /run/fullclear/installation.lock )
 exec 9>/run/fullclear/ansible-pull.lock
 if ! flock -n 9; then echo "fullclear-ansible-pull : un passage est déjà en cours, rien à faire"; exit 0; fi
 exec 8>/run/fullclear/installation.lock
@@ -105,10 +121,16 @@ fi
 
 git -C "$CLONE" checkout -q --force --detach "$sha" && git -C "$CLONE" clean -q -fdx
 echo "fullclear-ansible-pull : commit ${sha:0:12} signé par ${signataire:-clé autorisée}, application"
+touch "$TENTEE"
+rm -f "$MUETS" "$REFUSES"; trap remettre_depots EXIT
 cd "$CLONE/ansible" || { etat "$sha" echec "dossier ansible absent du dépôt"; exit 1; }
 if ansible-playbook -i localhost, -c local poste-pull.yml; then
   echo "$sha" > "$APPLIQUE"
-  etat "$sha" ok "appliqué (signé par ${signataire:-clé autorisée})"
+  muets="$(tr -s ' \n' '  ' < "$MUETS" 2>/dev/null | sed 's/^ //; s/ $//')"
+  etat "$sha" ok "appliqué (signé par ${signataire:-clé autorisée})${muets:+ ; dépôts sans réponse, repris plus tard : $muets}"
 else
+  if [ -s "$REFUSES" ]; then
+    etat "$sha" echec "configuration appliquée, mais dépôt refusé (pas une panne) : $(tr '\n' ' ' < "$REFUSES" | cut -c1-600)"; exit 1
+  fi
   etat "$sha" echec "ansible-playbook a échoué (voir journalctl -u fullclear-ansible-pull)"; exit 1
 fi

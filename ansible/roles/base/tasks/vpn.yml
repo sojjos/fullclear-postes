@@ -13,14 +13,23 @@
 # première mise à jour signée (le choix base_vpn_actif est noté dans /etc/fullclear/poste.yml).
 # Dépôt de Tailscale injoignable (panne, filtrage) : le reste du poste s'installe normalement et le VPN est repris au
 # passage suivant ; un VPN déjà installé garde ses réglages.
-- name: Regarder si le dépôt Tailscale répond
-  ansible.builtin.uri:
-    url: "{{ base_vpn_cle_url }}"
-    method: HEAD
-    timeout: 15
-  register: base_vpn_depot
-  failed_when: false
+- name: Regarder si les dépôts tiers répondent
+  ansible.builtin.include_tasks: depots-tiers.yml
+  when: base_depots_muets is not defined
+
+- name: Installer gpg et curl (clé du dépôt Tailscale, contrôle du VPN)
+  ansible.builtin.apt:
+    name: [gpg, ca-certificates, curl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
   when: base_vpn_actif | bool and base_paquets_locaux | length == 0
+
+- name: Prendre la clé du dépôt Tailscale (empreinte vérifiée)
+  ansible.builtin.include_tasks: cle-depot.yml
+  vars:
+    depot_nom: tailscale
+  when: base_vpn_actif | bool and base_paquets_locaux | length == 0 and 'tailscale' not in base_cles_pretes
 
 - name: Regarder si Tailscale est déjà installé
   ansible.builtin.stat:
@@ -29,7 +38,7 @@
 
 - name: Choisir ce qui est possible pour le VPN
   ansible.builtin.set_fact:
-    base_vpn_depot_repond: "{{ base_vpn_depot.status | default(0) == 200 }}"
+    base_vpn_depot_repond: "{{ 'tailscale' not in base_depots_muets and 'tailscale' in base_cles_pretes }}"
 
 - name: Dire que le VPN attend le prochain passage
   ansible.builtin.debug:
@@ -45,48 +54,12 @@
     - base_paquets_locaux | length == 0
     - base_vpn_depot_repond | bool or base_vpn_installe.stat.exists
   block:
-    - name: Installer gpg (vérification de la clé du dépôt Tailscale)
-      ansible.builtin.apt:
-        name: [gpg, ca-certificates, curl]
-        state: present
-        update_cache: true
-        cache_valid_time: 3600
-
-    - name: Télécharger la clé du dépôt Tailscale
-      ansible.builtin.get_url:
-        url: "{{ base_vpn_cle_url }}"
-        dest: /run/fullclear-tailscale-cle.gpg
-        mode: "0644"
-        timeout: 60
-      register: base_vpn_telechargement
-      until: base_vpn_telechargement is succeeded
-      retries: 4
-      delay: 15
-      changed_when: false
-      when: base_vpn_depot_repond | bool
-
-    - name: Vérifier l'empreinte de la clé Tailscale
-      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-tailscale-cle.gpg
-      register: base_vpn_cle
-      changed_when: false
-      failed_when: "('fpr:::::::::' ~ base_vpn_cle_empreinte ~ ':') not in base_vpn_cle.stdout"
-      when: base_vpn_depot_repond | bool
-
-    - name: Installer la clé du dépôt Tailscale
-      ansible.builtin.copy:
-        src: /run/fullclear-tailscale-cle.gpg
-        dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
-        remote_src: true
-        owner: root
-        group: root
-        mode: "0644"
-      when: base_vpn_depot_repond | bool
-
     - name: Déclarer le dépôt Tailscale
       ansible.builtin.copy:
         dest: /etc/apt/sources.list.d/tailscale.sources
         content: |
           # Écrit par Ansible (rôle base, vpn.yml) : dépôt signé de Tailscale, clé vérifiée par son empreinte.
+          Enabled: {{ 'no' if 'tailscale' in base_depots_muets else 'yes' }}
           Types: deb
           URIs: https://pkgs.tailscale.com/stable/ubuntu
           Suites: {{ base_vpn_serie }}
@@ -95,6 +68,7 @@
         owner: root
         group: root
         mode: "0644"
+      when: "'tailscale' in base_cles_pretes"
 
     - name: Retirer un éventuel ancien fichier de dépôt Tailscale (installation manuelle)
       ansible.builtin.file:
@@ -104,12 +78,30 @@
     - name: Contrôler la date des listes de paquets
       ansible.builtin.include_tasks: listes-apt.yml
 
-    - name: Installer Tailscale
-      ansible.builtin.apt:
-        name: tailscale
-        state: present
-        update_cache: true
+    - name: Installer le paquet Tailscale
       when: base_vpn_depot_repond | bool
+      block:
+        - name: Installer Tailscale
+          ansible.builtin.apt:
+            name: tailscale
+            state: present
+            update_cache: true
+
+        - name: Noter que ce dépôt a été lu
+          ansible.builtin.include_tasks: depot-note.yml
+          vars:
+            depot_nom: tailscale
+          when: base_paquets_locaux | length == 0
+      rescue:
+        - name: Continuer si c'est une panne de ce dépôt
+          ansible.builtin.include_tasks: depot-tiers-echec.yml
+          vars:
+            depot_nom: tailscale
+
+        - name: Regarder de nouveau si Tailscale est installé
+          ansible.builtin.stat:
+            path: /usr/bin/tailscale
+          register: base_vpn_installe
 
     - name: Écrire le serveur du VPN
       ansible.builtin.copy:
@@ -190,7 +182,10 @@
         state: started
         daemon_reload: "{{ base_vpn_unites is changed }}"
       loop: [tailscaled.service, fullclear-vpn-inscription.service, fullclear-vpn-controle.timer]
-      when: ansible_facts.service_mgr == 'systemd'
+      # Pas encore de Tailscale si son dépôt a lâché pendant la toute première installation : repris au passage suivant.
+      when:
+        - ansible_facts.service_mgr == 'systemd'
+        - base_vpn_installe.stat.exists or 'tailscale' not in base_depots_muets
 
 - name: Retirer le VPN Full Clear (interrupteur coupé ; le paquet tailscale reste)
   when: not (base_vpn_actif | bool)

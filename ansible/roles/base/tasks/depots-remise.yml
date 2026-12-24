@@ -1,0 +1,10 @@
+---
+# Fin du passage, réussi ou non (« always » des playbooks) : les sources mises en pause sont remises. La pause ne sert qu'à
+# ne pas arrêter le rôle ; ensuite, les mises à jour quotidiennes d'Ubuntu (apt-daily) reprennent ce dépôt dès qu'il répond.
+# Passage coupé net : fullclear-ansible-pull les remet au début du passage suivant.
+- name: Remettre les sources mises en pause pendant le passage
+  ansible.builtin.shell: |
+    for f in {{ base_depots_tiers | map(attribute='source') | map('quote') | join(' ') }}; do
+      [ ! -e "$f" ] || sed -i 's/^Enabled: no$/Enabled: yes/' "$f"
+    done
+  changed_when: false

@@ -14,6 +14,9 @@
 - name: Contrôler la date des listes de paquets
   ansible.builtin.include_tasks: listes-apt.yml
 
+- name: Regarder si les dépôts de Chrome, Claude et Tailscale répondent, avant toute tâche apt
+  ansible.builtin.include_tasks: depots-tiers.yml
+
 - name: Inclure la règle %admin des sudoers
   ansible.builtin.include_tasks: sudoers.yml
 
@@ -143,6 +146,9 @@
 - name: Inclure la suppression de l'assistant de bienvenue et des rappels Ubuntu Pro
   ansible.builtin.include_tasks: bienvenue.yml
 
+- name: Inclure l'arrêt de la recherche de nouvelles versions d'Ubuntu
+  ansible.builtin.include_tasks: nouvelle-version.yml
+
 - name: Inclure l'heure du poste (fuseau, horloge matérielle en UTC, synchronisation)
   ansible.builtin.include_tasks: heure.yml
 
@@ -158,3 +164,10 @@
 
 - name: Inclure la mise à jour automatique signée
   ansible.builtin.include_tasks: pull.yml
+
+# Les redémarrages demandés par le rôle d'abord : un échec les annulerait.
+- name: Finir les redémarrages demandés par le rôle
+  ansible.builtin.meta: flush_handlers
+
+- name: Dire si un dépôt tiers a été refusé
+  ansible.builtin.include_tasks: depots-bilan.yml

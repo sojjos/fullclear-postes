@@ -67,8 +67,10 @@ cache="${CACHE_ISO:-$travail/cache}"; mkdir -p "$cache"
 
 echo_ "Clé de signature des images Ubuntu"
 export GNUPGHOME="$travail/gnupg"; mkdir -m 700 "$GNUPGHOME"
-gpg --batch --quiet --show-keys --with-colons "$racine/outils/cles/ubuntu-cdimage.asc" \
-  | grep -q "^fpr:::::::::$CLE_UBUNTU_EMPREINTE:" || arreter "outils/cles/ubuntu-cdimage.asc n'a pas l'empreinte attendue"
+gpg --batch --quiet --show-keys --with-colons "$racine/outils/cles/ubuntu-cdimage.asc" > "$travail/ubuntu-cle.txt"
+# Clé principale (première ligne « fpr: »), et une seule : une sous-clé ajoutée à la clé d'un autre ne passe pas.
+[ "$(grep -m1 '^fpr:' "$travail/ubuntu-cle.txt")" = "fpr:::::::::$CLE_UBUNTU_EMPREINTE:" ] && [ "$(grep -c '^pub:' "$travail/ubuntu-cle.txt")" = 1 ] \
+  || arreter "outils/cles/ubuntu-cdimage.asc n'a pas l'empreinte attendue"
 gpg --batch --quiet --dearmor -o "$travail/ubuntu-cdimage.gpg" "$racine/outils/cles/ubuntu-cdimage.asc"
 
 echo_ "Contenu Full Clear de l'ISO (sans essais ni fichiers locaux)"

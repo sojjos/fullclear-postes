@@ -32,20 +32,41 @@ except ImportError as erreur:
     sys.exit(1)
 
 VERROU = "/usr/local/bin/fullclear-verrou"
+JUGE = "/usr/local/lib/fullclear/ecran-couvert"
 NOM, CHEMIN, INTERFACE = "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager"
 dossier = sys.argv[1]
 
 
 def couvert():
-    """xsecurelock vivant, celui-là même qui a couvert l'écran (« actif » contient son numéro)."""
+    """Demandé au seul juge. Erreur, réponse illisible : PAS couvert. Pas de réponse en 2 s : None, à traiter comme « pas couvert »,
+    sauf qu'après le réveil on redemande avant d'agir. Appelé seulement pour décider."""
     try:
-        with open(os.path.join(dossier, "actif")) as f:
-            numero = int(f.read())
-        with open("/proc/%d/stat" % numero) as f:
-            nom, reste = f.read().split("(", 1)[1].rsplit(")", 1)
-        return nom == "xsecurelock" and reste.split()[0] not in "ZX"
-    except (OSError, ValueError, IndexError):
+        p = subprocess.Popen([JUGE, dossier], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        note("juge de l'écran impossible à lancer : %s" % e)
         return False
+    try:
+        return p.communicate(timeout=2)[0] == b"couvert\n" and p.returncode == 0
+    except subprocess.TimeoutExpired:
+        p.kill()   # sans attendre sa fin : rien ne doit bloquer ici
+        p.stdout.close()
+        return None
+
+
+def verrous_vivants():
+    """Numéro du lanceur de chaque xsecurelock vivant de cet utilisateur (fini mais pas encore lu : non compté). Lu dans /proc,
+    sans lancer de programme : au réveil d'un PC lent, un pgrep trop long à répondre passait pour « aucun »."""
+    lanceurs = []
+    for numero in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat("/proc/" + numero).st_uid == os.getuid():
+                with open("/proc/%s/stat" % numero) as f:
+                    nom, reste = f.read().split("(", 1)[1].rsplit(")", 1)
+                if nom == "xsecurelock" and reste.split()[0] not in "ZX":
+                    lanceurs.append(int(reste.split()[1]))
+        except (OSError, ValueError, IndexError):
+            pass   # fini entre-temps
+    return lanceurs
 
 
 def tenu(nom):
@@ -117,7 +138,7 @@ class Clavier(threading.Thread):
 class Veille:
     def __init__(self):
         self.bus = self.retenue = self.pose = self.clavier = self.vu = None
-        self.annoncee = self.a_couvrir = self.plainte = False
+        self.annoncee = self.a_couvrir = self.plainte = self.repris = False
         self.debut = self.presse = self.seconde = self.abandon = 0.0
         self.erreur = ("", 0.0)
 
@@ -132,9 +153,9 @@ class Veille:
                 note(texte)
 
     # --- logind ---
-    def appeler(self, interface, methode, arguments, reponse):
+    def appeler(self, interface, methode, arguments, reponse, delai=3000):
         r, fds = self.bus.call_with_unix_fd_list_sync(NOM, CHEMIN, interface, methode, arguments, GLib.VariantType(reponse),
-                                                      Gio.DBusCallFlags.NONE, 3000, None, None)
+                                                      Gio.DBusCallFlags.NONE, delai, None, None)
         return r.unpack()[0], fds
 
     def connecter(self):
@@ -160,7 +181,7 @@ class Veille:
             return
         try:
             n, fds = self.appeler(INTERFACE, "Inhibit",
-                                  GLib.Variant("(ssss)", ("sleep", "Full Clear", "Verrouiller l'écran avant la veille", "delay")), "(h)")
+                                  GLib.Variant("(ssss)", ("sleep", "Full Clear", "Verrouiller l'écran avant la veille", "delay")), "(h)", 10000)   # lent au réveil
             self.retenue = fds.get(n)
             os.set_inheritable(self.retenue, False)
             if self.plainte:
@@ -192,31 +213,54 @@ class Veille:
 
     # --- verrou ---
     def verrouiller(self):
-        """Une seule pose à la fois ; clavier et souris repris tout de suite, puis toutes les 5 s tant que l'écran est ouvert."""
+        """Une seule pose à la fois ; clavier et souris repris tout de suite, puis toutes les 5 s tant que l'écran est ouvert.
+        Après le réveil : une seule fois, puis plus tant qu'un xsecurelock vit, car chaque reprise abîme la saisie en cours."""
         if self.pose is None or self.pose.poll() is not None:
             self.pose = subprocess.Popen([VERROU, "ecran", "veille"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
-        if time.monotonic() - self.presse >= 5 and not (self.clavier and self.clavier.is_alive()):
-            self.presse = time.monotonic()
+        if time.monotonic() - self.presse >= 5 and not (self.clavier and self.clavier.is_alive()) \
+                and (self.annoncee or not self.repris or not verrous_vivants()):
+            self.presse, self.repris = time.monotonic(), not self.annoncee
             self.clavier = Clavier()
             self.clavier.start()
+
+    def pose_couvre(self):
+        """La pose en cours a-t-elle son propre xsecurelock vivant ?"""
+        return self.pose is not None and self.pose.poll() is None and self.pose.pid in verrous_vivants()
 
     # --- déroulement ---
     def annonce(self, debut):
         if debut == self.annoncee:
             return
-        self.annoncee, self.vu, self.presse = debut, None, 0.0
+        self.annoncee, self.vu, self.presse, self.repris = debut, None, 0.0, False
         if debut:
             self.debut = time.monotonic()
         elif not couvert():
             note("réveil, écran non couvert : verrou")
             self.a_couvrir = True
+            # Pose d'avant le réveil oubliée, sauf si son xsecurelock est encore là : son code 0 ne peut alors venir que d'un mot
+            # de passe donné après le réveil. (Dossier de session plein : écran couvert, mais le juge ne peut pas le savoir.)
+            if not self.pose_couvre():
+                if self.pose is not None and self.pose.poll() is None:
+                    # Elle attend derrière un autre verrou. Si elle vient de passer à la pose, sans effet : « ecran » ignore ce
+                    # signal avant de lancer xsecurelock (trap), et xsecurelock ne le reçoit pas.
+                    self.pose.terminate()
+                self.pose = None
         self.agir()
 
     def agir(self):
+        if not self.annoncee and not self.a_couvrir:   # rien à décider
+            return self.prendre()
         ferme = couvert()
+        if ferme is None and not self.annoncee and verrous_vivants():
+            return self.prendre()   # inconnu, un verrou vit : ni deuxième pose ni clavier repris, redemandé tout de suite
         if ferme:
             self.a_couvrir = False
+        elif self.a_couvrir and not self.annoncee and self.pose is not None and self.pose.poll() == 0:
+            # Code 0 : mot de passe accepté, ou écran couvert depuis le départ de cette pose. Rien d'autre n'efface « à couvrir »
+            # quand le juge ne dit pas « couvert » : sinon, dossier de session plein, l'écran se reverrouillait sans fin.
+            note("écran ouvert par le mot de passe depuis le réveil")
+            self.a_couvrir, self.pose = False, None
         elif self.annoncee or self.a_couvrir:
             self.verrouiller()
         if not self.annoncee:

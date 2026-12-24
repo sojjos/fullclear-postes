@@ -115,6 +115,7 @@ tests/essai-garde-xfwm4.sh
 etape "12i. Verrou de l'écran XFCE : un seul verrou, clavier pris, programmes tués, xfwm4 tué"
 tests/essai-verrou.sh
 tests/essai-veille.sh
+tests/essai-demandes-verrou.sh
 tests/essai-verrou-pam.sh
 
 etape "13. Chiffrement : clé de secours, Clevis + Tang, suppression de la phrase d'installation"
@@ -161,6 +162,7 @@ tests/essai-navigateur.sh
 
 etape "17q. Claude Desktop : dépôt officiel, clé épinglée, seul paquet, sans qemu, sans lancement automatique"
 tests/essai-claude-bureau.sh
+tests/essai-depots-tiers.sh
 
 etape "17k. Installation sans réseau : pool local hors ligne, premier démarrage sans réseau, finalisation au premier réseau, Wi-Fi"
 tests/essai-hors-ligne.sh

@@ -84,6 +84,7 @@ correspond plus, le script s'arrête sans rien appliquer ; refaire l'étape 2.
 | `outils/tester-compte.sh` | contrôle d'un employé sur un poste : `getent passwd` et `id` avec son adresse mail, dossier, groupe personnel, groupe employes ou administrateurs |
 | `ansible/` | inventaire d'exemple, rôles `base` (postes) et `tang` (variante : Tang sur une petite machine du bureau), playbooks `site.yml` (par SSH), `poste-local.yml` (sur le PC lui-même), `tang.yml` et `logiciel.yml` |
 | `tests/` | essais en conteneur (`tests/lancer-essais.sh`) |
+| `tests/vm/` | essais à la main dans une machine virtuelle, écran filmé : premières connexions, veille, verrou ([mode d'emploi](tests/vm/LISEZMOI.md)) |
 
 Aucun secret dans le dépôt ni dans les ISO. Les secrets sont tapés au clavier (installateur, premier démarrage,
 `installer-poste.sh`) ou rangés dans `ansible/coffre.yml`, chiffré par `ansible-vault` et jamais commité
@@ -214,6 +215,7 @@ connexions SSH : clé, mot de passe, employé refusé, anciens fichiers retirés
 erreur, puis bon : le rôle continue), `essai-demarrage-xfwm4.sh` (xfwm4 prêt avant le reste de la session, mort reproduite
 sans cela), `essai-garde-xfwm4.sh`
 (gestionnaire de fenêtres XFCE mort au démarrage ou en session : relancé, 5 fois au plus), `essai-verrou.sh` (verrou de l'écran XFCE),
+`essai-veille.sh` (jamais endormi écran ouvert), `essai-demandes-verrou.sh` (demandes de verrou qui croisent le mot de passe),
 `essai-verrou-pam.sh` (son mot de passe : annuaire, hors ligne, clavier belge),
 `essai-premier-demarrage.sh` (poste « sorti de la clé » :
 disque chiffré avec la phrase publique, Tang en HTTPS, réponses au clavier, phrase supprimée, clé de secours et Tang
@@ -234,7 +236,9 @@ décalage au hasard de 20 minutes). Le script `/usr/local/sbin/fullclear-ansible
 
 1. saute le passage sur batterie à 30 % ou moins (sur secteur, ou sans batterie, il passe toujours) ;
 2. ne tourne jamais deux fois en même temps (verrou `/run/fullclear/ansible-pull.lock`), ni pendant une
-   installation (verrou `/run/fullclear/installation.lock`, pris aussi par `installer-poste.sh`), ni tant que le
+   installation (verrou `/run/fullclear/installation.lock`, pris aussi par `installer-poste.sh` et par `site.yml`
+   pendant tout le rôle, rendu même en cas d'échec ; lancement coupé net : `sudo systemctl stop fullclear-role` sur le
+   poste, sinon le verrou tombe seul après 2 heures), ni tant que le
    premier démarrage n'est pas terminé (`/etc/fullclear/premier-demarrage`) ; avec moins de 1 Go libre sur `/` ou
    `/var`, le passage est sauté (état `disque-plein`) ;
 3. télécharge la branche suivie du dépôt (`main` par défaut, `base_pull_branche`) dans `/var/lib/fullclear/depot` ;
@@ -457,6 +461,38 @@ désinstalle Claude Desktop et retire dépôt, clé, épinglage et réglages. R�
 s'installent (`isDesktopExtensionSignatureRequired`) et pas de serveur MCP local de développement
 (`isLocalDevMcpEnabled: false`) ; à changer dans `base_claude_reglages_entreprise`. Une clé de dépôt (Claude comme
 Chrome) est aussi refusée si le fichier contient plus d'une clé principale.
+
+**Panne des dépôts de Chrome, Claude ou Tailscale** (`tasks/depots-tiers.yml`, un seul mécanisme) : elle n'arrête pas la
+mise à jour du poste. La source qui ne répond pas est mise en pause (`Enabled: no`) le temps du passage, puis remise, même
+si le rôle échoue ; coupure nette : remise au début du passage suivant. Les mises à jour quotidiennes d'Ubuntu reprennent
+donc ce dépôt dès qu'il répond. L'état du passage dit quels dépôts n'ont pas répondu, et `verifier-poste.sh` affiche un
+échec si un dépôt n'a pas été lu depuis plus de 7 jours. Rien n'est désinstallé ni arrêté, le VPN reste en marche.
+**Signature invalide, fichier altéré ou clé d'une autre empreinte** : ce n'est pas une panne. Rien n'est installé depuis ce
+dépôt, le reste de la configuration est appliqué, puis le passage finit en échec avec le nom du dépôt et le message d'apt
+(`detail=` de `/var/lib/fullclear/dernier-passage`).
+Pendant une installation (`installer-poste.sh`, premier démarrage) : tout le reste est posé, écran de connexion et verrou
+compris, et un message « ATTENTION : le poste est installé, sauf ce qui vient de... » nomme le site (code 4).
+Rien à faire tout de suite : la mise à jour signée réessaie toutes les 4 heures, ou relancer la même commande.
+**Limite** : tant qu'un dépôt reste refusé, le passage finit en échec et `/var/lib/fullclear/dernier-commit-applique`
+n'avance pas, même si la configuration est bien appliquée. La protection contre un retour en arrière compare alors avec le
+dernier commit entièrement réussi : un commit signé plus récent que lui, mais plus ancien que celui déjà posé, passerait. Les clés sont relues avant `apt`, une fois par 30 jours, ou tout de
+suite si une signature est refusée (nouvelle sous-clé) ; seule compte l'empreinte de la clé principale.
+Les dépôts d'Ubuntu ne sont jamais mis en pause : leur panne arrête le passage et se voit.
+**Site au goutte-à-goutte** (il envoie un octet de temps en temps, sans jamais se taire) : les délais de silence ne le
+voient pas. La question à un dépôt s'arrête donc après 60 s, sa clé après 3 min, la lecture de ses listes par `apt` après
+5 min ; le dépôt est écarté comme pour une panne. **Limite** : les gros téléchargements qui suivent n'ont pas encore de durée
+maximale (listes relues ensuite par une tâche `apt` du rôle, paquets de Chrome, Claude Desktop et Tailscale, paquet
+RustDesk). Un tel site à ce moment-là retient le passage jusqu'à la limite de 2 h du service, et ce qui vient après dans le
+rôle n'est pas posé. ArtCraft est mieux tenu : sous 1000 octets par seconde pendant 60 s, l'essai est abandonné, et 30 min
+au plus par essai (4 essais par application). SSH, SSSD et le verrou de l'écran sont posés avant ces téléchargements.
+**À faire dans la version suivante** : poser d'abord toutes nos propres corrections (verrou, SSH, SSSD, mais aussi
+navigateur, mises à jour, accueil, mise à jour signée), les logiciels tiers et leurs dépôts en dernier.
+
+**Nouvelle version d'Ubuntu** : jamais cherchée ni proposée aux employés, Full Clear décide du passage. Réglage
+`Prompt=never` (`/etc/update-manager/release-upgrades.d/90-fullclear.cfg`) et programme de la session écarté
+(`check-new-release-gtk`, par `dpkg-divert`) : il plantait quand les listes de paquets se renouvelaient en même temps,
+avec une fenêtre « Ubuntu a rencontré une erreur interne ». Les mises à jour de sécurité ne changent pas. Pour changer
+de version sur un poste d'essai : retirer ce fichier de réglage, puis `sudo do-release-upgrade`.
 
 **Bureautique en français** (`base_logiciels_bureautique`, vrai par défaut ; `--sans-bureautique` dans
 l'installateur pour les essais) : Ubuntu Desktop 26.04 n'installe plus LibreOffice, alors que les favoris le
@@ -853,6 +889,15 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   compte. **Départ d'un employé : reprendre le PC le jour même**, désactiver le compte dans authentik et couper les
   autres accès (Google, Odoo, Nextcloud, VPN). Sans réseau, son mot de passe ouvre encore ce PC jusqu'à 30 jours. Traces
   : `journalctl -t fullclear-verrou`.
+- **Barre relancée pendant le verrouillage** : si la barre est relancée à l'instant où l'écran se verrouille, elle démarre
+  sous le verrou. Elle ne s'est jamais vue (10 passages filmés sur 10) et ne reçoit pas les clics (3 par passage). Ce que la
+  barre reçoit au clavier n'a pas été mesuré directement.
+- **Dossier de session plein** (`/run/user/<numéro>`, rare) : le verrou, la mise en veille et le mot de passe marchent
+  normalement (l'état « couvert » est un lien, qu'un dossier plein accepte).
+- **Mot de passe tapé juste avant la mise en veille** : si l'employé tape son mot de passe puis ferme aussitôt le capot, et que
+  la vérification dure plus de 0,3 seconde, elle peut finir au réveil et ouvrir l'écran. À corriger dans la version suivante.
+- **Clavier repris par le verrou** : pour reprendre le clavier à un programme qui le tient, une option du clavier est activée
+  un court instant, puis retirée et vérifiée. Pendant cet instant, elle permet d'arrêter le verrou au clavier ; il est remis.
 - **Second écran sous XFCE** (`xfce/displays.xml`) : un écran branché reste éteint jusqu'à ce que l'employé fasse Super+P et
   choisisse la disposition. Sinon la session l'allumait elle-même, même écran verrouillé, et s'y montrait un instant.
 - **Failles de xsecurelock et xss-lock** : paquets du dépôt universe (1.9.0-3 et 0.4.0-1 au 23/12/2026), sans correctif de
@@ -863,7 +908,8 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   barre et le bureau. Sur un PC lent, `xfwm4` pouvait mourir en examinant leurs fenêtres (« BadWindow », pas corrigé dans la
   version 4.20.0 d'Ubuntu 26.04). `fullclear-demarrer-xfwm4` le lance donc seul, avant la session, et attend qu'il réponde
   (3 minutes au plus, 3 lancements au plus s'il meurt ou se fige). Ensuite, `fullclear-garde-xfwm4` le relance s'il meurt,
-  5 fois au plus par session, jamais écran verrouillé. **À la connexion, un PC lent peut garder un écran noir, ou le fond sans
+  5 fois au plus par session, jamais écran verrouillé. Il relance aussi la barre
+  et le dock s'ils restent cachés ou s'arrêtent : l'ancienne barre est d'abord fermée, jamais deux à la fois. **À la connexion, un PC lent peut garder un écran noir, ou le fond sans
   barre, jusqu'à 3 minutes : attendre 3 minutes avant d'éteindre.** Traces : `journalctl -t fullclear-xfwm4`. Sans barre, pour fermer la
   session : Ctrl+Alt+Suppr, puis « Déconnexion ».
 - **zram** : sur un PC de 6 Go de mémoire ou moins, la moitié sert d'échange compressé (`base_zram`).

@@ -71,6 +71,7 @@ Puis **Exit > Restart now**.
 5. Contrôle : se connecter avec son adresse mail `prenom.nom@fullclear.be` (le compte doit être dans le groupe
    `employes` ou `administrateurs` d'authentik). Depuis le compte d'administration :
    `bash /usr/share/fullclear/poste/outils/tester-compte.sh prenom.nom@fullclear.be`.
+6. **Avant de remettre le PC** : faire les 10 gestes de `docs/essais-surface.md` (veille, capot, second écran, mot de passe).
 
 ## Ce qui marche, et ce qui ne marche pas, avec le noyau standard
 

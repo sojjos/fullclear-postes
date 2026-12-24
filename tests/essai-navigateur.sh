@@ -81,7 +81,7 @@ else ko "blocage apt de firefox"; cat "$travail/policy.txt"; fi
 dans apt-get install -s -qq firefox > "$travail/sim.txt" 2>&1 && ko "apt installerait firefox" || ok "apt-get install firefox refusé"
 [ "$(dans readlink -f /etc/alternatives/x-www-browser)" = /usr/bin/google-chrome-stable ] && ok "x-www-browser → Chrome" || ko "x-www-browser"
 dans grep -q "^application/pdf=org.gnome.Evince.desktop$" /etc/xdg/mimeapps.list && ok "PDF : Evince sans PdfCraft (repli du bureau)" || ko "PDF repli"
-dans sh -c 'printf "base_navigateur_chrome_seul: true\nbase_bureautique_par_defaut: true\nbase_artcraft_par_defaut: true\n" > /etc/fullclear/poste.yml'
+dans sh -c 'printf "base_navigateur_chrome_seul: true\nbase_bureautique_par_defaut: true\nbase_artcraft_par_defaut: true\nbase_claude_bureau: false\n" > /etc/fullclear/poste.yml'
 verif gnome
 dans bash -c 'printf "[Desktop Entry]\nType=Application\nName=PdfCraft\nExec=pdfcraft %%U\nMimeType=application/pdf;\n" > /usr/share/applications/ai.storyteller.pdfcraft.desktop; update-desktop-database /usr/share/applications'
 jouer > "$travail/r2.txt"
@@ -103,9 +103,25 @@ dans grep -qx "application/vnd.openxmlformats-officedocument.wordprocessingml.do
   && ok "LibreOffice Writer gardé dans « Ouvrir avec » pour docx" || ko "Ouvrir avec"
 [ "$(dans grep -c "^text/html=" /etc/xdg/mimeapps.list)" = 1 ] && dans grep -qx "text/html=google-chrome.desktop" /etc/xdg/mimeapps.list \
   && ok "html reste à Chrome (WordCraft le déclare aussi)" || ko "html"
+
+echo "PC installé avant un choix : sa ligne manque dans poste.yml, verifier-poste prend la valeur par défaut du rôle"
+python3 -I - tests/verifier-poste.sh ansible/roles/base/defaults/main.yml <<'PY' && ok "valeurs par défaut de verifier-poste identiques à celles du rôle" || ko "valeurs par défaut de verifier-poste"
+import re, sys, yaml
+choix = set(re.findall(r"\bchoix (base_\w+) (\w+)", open(sys.argv[1], encoding="utf-8").read()))
+role = yaml.safe_load(open(sys.argv[2], encoding="utf-8"))
+faux = [c for c in choix if role.get(c[0]) is not (c[1] == "true")]
+print("       ", len(choix), "choix lus", faux or ""); sys.exit(bool(faux) or len(choix) < 8)
+PY
+docx() { dans bash -c 'BUREAU=xfce SANS_SSSD=1 bash /root/verifier-poste.sh' 2>&1 | grep "wordprocessingml.document s'ouvre avec" || true; }
+dans sed -i '/^base_artcraft_par_defaut/d' /etc/fullclear/poste.yml; verif xfce
+docx | grep "OK .*avec ai.storyteller.wordcraft" >/dev/null && ok "ligne absente : WordCraft attendu" || ko "ligne absente ($(docx))"
+dans sh -c 'echo "base_artcraft_par_defaut: false" >> /etc/fullclear/poste.yml'
+docx | grep "ÉCHEC .*avec libreoffice-writer" >/dev/null && ok "« false » écrit : respecté, WordCraft par défaut est un échec" || ko "« false » ignoré ($(docx))"
+dans sed -i '/^base_artcraft_par_defaut/d' /etc/fullclear/poste.yml
 jouer -e base_artcraft_par_defaut=false > "$travail/r4b.txt"
 dans grep -qx "application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop" /etc/xdg/mimeapps.list \
   && ok "base_artcraft_par_defaut coupé : docx revient à LibreOffice Writer" || ko "retour en arrière"
+docx | grep "ÉCHEC .*avec ai.storyteller.wordcraft" >/dev/null && ok "ligne absente mais LibreOffice vraiment par défaut : échec signalé" || ko "vrai écart pas vu ($(docx))"
 jouer > /dev/null
 
 echo "Interrupteurs coupés"

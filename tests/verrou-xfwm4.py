@@ -16,11 +16,14 @@ e = struct.unpack(">25I", m[:100])
 taille, largeur, hauteur, octets, couleurs = e[0], e[4], e[5], e[12], e[19]
 debut = taille + couleurs * 12
 
+def ici(p):   # processus de ce conteneur-là seulement : deux essais en même temps se tuaient l'un l'autre leurs programmes
+    return os.stat(f"/proc/{p}").st_uid == UID and os.path.samestat(os.stat(f"/proc/{p}/root"), os.stat(RACINE or "/"))
+
 def xfwm4():
     r = {}
     for p in filter(str.isdigit, os.listdir("/proc")):
         try:
-            if os.stat("/proc/" + p).st_uid == UID and open(f"/proc/{p}/comm").read().strip() == "xfwm4":
+            if ici(p) and open(f"/proc/{p}/comm").read().strip() == "xfwm4":
                 s = open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()
                 if s[0] != "Z": r[int(p)] = int(s[1])
         except OSError: pass
@@ -39,16 +42,16 @@ mot = lambda v: "oui" if v else "non"
 if sys.argv[1] == "voir":
     r = lire(); print(f"rose={mot(r[0])} bureau={mot(r[1])} lignes_allumees={r[2]}"); sys.exit()
 if sys.argv[1] == "suivre":
-    # suivre <programme> : le tue, puis lit l'écran 4 s ; tout changement des couleurs par rapport au verrou, hors saisie.
+    # suivre <programme> : le tue, puis lit l'écran 4 s (FC_DUREE) ; tout changement des couleurs par rapport au verrou, hors saisie.
     def signature(): return frozenset(m[debut + y * octets + x * 4:debut + y * octets + x * 4 + 3] for y in (6, 100, 200, 260, 300, 900, 1000) for x in range(0, largeur, 12))
     ref = signature(); n = 0
     for p in filter(str.isdigit, os.listdir("/proc")):
         try:
             a = open(f"/proc/{p}/cmdline").read().split("\0")
-            if os.stat("/proc/" + p).st_uid == UID and any(os.path.basename(x) == sys.argv[2] for x in a[:2]): os.kill(int(p), signal.SIGKILL); n += 1
+            if ici(p) and any(os.path.basename(x) == sys.argv[2] for x in a[:2]): os.kill(int(p), signal.SIGKILL); n += 1
         except OSError: pass
     t0 = prec = time.monotonic(); tout = trou = 0.0; images = 0
-    while time.monotonic() - t0 < 4:
+    while time.monotonic() - t0 < float(os.environ.get("FC_DUREE", 4)):
         autre = signature() - ref; t = time.monotonic(); images += 1
         if autre: tout += t - prec
         trou = max(trou, t - prec); prec = t

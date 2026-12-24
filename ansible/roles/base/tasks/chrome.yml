@@ -3,6 +3,10 @@
 # On écrit la clé et la source exactement là où le paquet Chrome les écrit lui-même
 # (/usr/share/keyrings/google-chrome.gpg, /etc/apt/sources.list.d/google-chrome.sources) : pas de doublon,
 # et chaque mise à jour de Chrome rafraîchit la clé (nouvelles sous-clés de signature).
+- name: Regarder si les dépôts tiers répondent
+  ansible.builtin.include_tasks: depots-tiers.yml
+  when: base_depots_muets is not defined
+
 - name: Installer les outils de vérification de clé
   ansible.builtin.apt:
     name:
@@ -12,46 +16,11 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Chercher la clé du dépôt Google
-  ansible.builtin.stat:
-    path: /usr/share/keyrings/google-chrome.gpg
-  register: base_chrome_cle
-
-- name: Installer la clé du dépôt Google (empreinte vérifiée)
-  when: not base_chrome_cle.stat.exists
-  block:
-    - name: Télécharger la clé de signature de Google
-      ansible.builtin.get_url:
-        url: "{{ base_chrome_cle_url }}"
-        dest: /run/fullclear-google.asc
-        mode: "0644"
-        timeout: 60
-      register: base_chrome_telechargement
-      until: base_chrome_telechargement is succeeded
-      retries: 4
-      delay: 15
-
-    - name: Lire l'empreinte de la clé téléchargée
-      ansible.builtin.command: gpg --show-keys --with-colons /run/fullclear-google.asc
-      register: base_chrome_cle_infos
-      changed_when: false
-
-    - name: Vérifier l'empreinte principale de la clé
-      ansible.builtin.assert:
-        that:
-          - ('fpr:::::::::' ~ base_chrome_cle_empreinte ~ ':') in base_chrome_cle_infos.stdout
-          - (base_chrome_cle_infos.stdout_lines | select('match', '^pub:') | list | length) == 1
-        fail_msg: "La clé téléchargée n'a pas l'empreinte attendue ({{ base_chrome_cle_empreinte }}) : rien n'est installé."
-        quiet: true
-
-    - name: Écrire la clé au format apt
-      ansible.builtin.command: gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg /run/fullclear-google.asc
-      changed_when: true
-  always:
-    - name: Effacer la clé téléchargée
-      ansible.builtin.file:
-        path: /run/fullclear-google.asc
-        state: absent
+- name: Prendre la clé du dépôt Chrome (empreinte vérifiée)
+  ansible.builtin.include_tasks: cle-depot.yml
+  vars:
+    depot_nom: chrome
+  when: "'chrome' not in base_cles_pretes"
 
 - name: Droits de la clé du dépôt Google
   ansible.builtin.file:
@@ -59,6 +28,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: "'chrome' in base_cles_pretes"
 
 # Contenu identique à celui que le paquet Chrome écrit (postinst) : il le réécrit à chaque mise à jour.
 - name: Déclarer le dépôt Google Chrome
@@ -80,12 +50,29 @@
     mode: "0644"
     force: false
   register: base_chrome_source
+  when: "'chrome' in base_cles_pretes"
 
 - name: Contrôler la date des listes de paquets
   ansible.builtin.include_tasks: listes-apt.yml
 
-- name: Installer Google Chrome
-  ansible.builtin.apt:
-    name: google-chrome-stable
-    state: present
-    update_cache: true
+- name: Installer le paquet Google Chrome
+  when:
+    - "'chrome' not in base_depots_muets"
+    - "'chrome' in base_cles_pretes"
+  block:
+    - name: Installer Google Chrome
+      ansible.builtin.apt:
+        name: google-chrome-stable
+        state: present
+        update_cache: true
+
+    - name: Noter que ce dépôt a été lu
+      ansible.builtin.include_tasks: depot-note.yml
+      vars:
+        depot_nom: chrome
+      when: base_paquets_locaux | length == 0
+  rescue:
+    - name: Continuer si c'est une panne de ce dépôt
+      ansible.builtin.include_tasks: depot-tiers-echec.yml
+      vars:
+        depot_nom: chrome

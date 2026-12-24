@@ -80,12 +80,30 @@ dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | gr
   && dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer | grep -q "OnUnitActiveUSec=4h" \
   && ok "5 min après le démarrage, puis toutes les 4 h" || ko "horaires du timer ($(dans systemctl show -p TimersMonotonic --value fullclear-ansible-pull.timer))"
 dans grep -q "^base_bureau: gnome" /etc/fullclear/poste.yml && ok "choix de l'installation notés (/etc/fullclear/poste.yml)" || ko "poste.yml"
+dans test ! -e /var/lib/fullclear/mise-a-jour-tentee || ko "tentée avant toute mise à jour"
 passage && ko "sans clé autorisée : refus" || { [ "$(etat resultat)" = refus ] && ok "sans clé autorisée : refus, rien appliqué ($(etat detail | cut -c1-60)…)" || ko "sans clé autorisée ($(etat resultat))"; }
+
+echo "site.yml tient le verrou d'installation (la mise à jour automatique ne passe pas pendant le rôle)"
+libre() { dans flock -n /run/fullclear/installation.lock true && ! dans systemctl is-active -q fullclear-role.service && dans test ! -e /run/fullclear/role-tient; }
+libre && ok "rôle fini : verrou rendu" || ko "verrou gardé après le rôle"
+GARDER_TIMER=1 role > "$travail/role-v.txt" 2>&1 & pid=$!
+for _ in $(seq 120); do dans test -e /run/fullclear/role-tient && break; sleep 1; done
+dans /usr/local/sbin/fullclear-ansible-pull >/dev/null 2>&1 || true
+[ "$(etat resultat)" = saute ] && etat detail | grep "installation Full Clear en cours" >/dev/null && kill -0 "$pid" 2>/dev/null && ok "mise à jour automatique lancée pendant le rôle : sautée" || ko "pendant le rôle ($(etat resultat) : $(etat detail))"
+role > "$travail/role-v2.txt" 2>&1 && ko "deux passages de site.yml en même temps" || { grep "un autre passage de site.yml" "$travail/role-v2.txt" >/dev/null && ok "second site.yml en même temps : refusé, message clair" || ko "message du second passage"; }
+dans test -e /run/fullclear/role-tient && ok "le refus du second ne rend pas le verrou du premier" || ko "verrou du premier rendu par le second"
+wait "$pid" && libre && ok "premier passage réussi, verrou rendu" || ko "premier passage"
+role -e base_annuaire=faux > "$travail/role-e.txt" 2>&1 && ko "rôle en échec attendu" || { libre && ok "rôle en échec : verrou rendu aussi" || ko "verrou gardé après un échec"; }
+dans bash -c 'flock /run/fullclear/installation.lock sleep 25' & sleep 1; debut=$(date +%s)
+role -e base_annuaire=faux > "$travail/role-a.txt" 2>&1 || true
+grep "Prendre le verrou" "$travail/role-a.txt" >/dev/null && [ $(( $(date +%s) - debut )) -ge 23 ] && ok "installation déjà en cours : site.yml attend son tour" || ko "attente du verrou"
+wait; figer_timer
 
 echo "Clé d'essai autorisée"
 role -e "$(python3 -c 'import json,sys; print(json.dumps({"base_pull_signataires": sys.argv[1]}))' "$autorises")" > "$travail/role-2.txt" 2>&1 && ok "rôle appliqué avec la clé d'essai" || ko "rôle (clé d'essai)"
 odoo_avant="$(nom_odoo)"
 passage && ok "commit signé : passage réussi" || { ko "commit signé : passage"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -15; }
+dans test -e /var/lib/fullclear/mise-a-jour-tentee && ok "mise à jour notée comme tentée (verifier-poste)" || ko "témoin mise-a-jour-tentee"
 [ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v1" ] && ok "état : ok, sha $(echo "$v1" | cut -c1-12), $(etat detail)" || ko "état après passage ($(etat resultat) $(etat sha))"
 
 echo "Commit NON signé : refus"
@@ -111,6 +129,15 @@ v2="$(git -C "$src" rev-parse HEAD)"
 passage && ok "passage réussi" || { ko "passage (commit signé v2)"; dans journalctl -u fullclear-ansible-pull --no-pager | tail -15; }
 [ "$(etat resultat)" = ok ] && [ "$(etat sha)" = "$v2" ] && ok "état : ok, sha $(echo "$v2" | cut -c1-12)" || ko "état v2 ($(etat resultat) $(etat sha))"
 [ "$(nom_odoo)" = "Odoo essai signé" ] && ok "changement appliqué (raccourci Odoo : $(nom_odoo))" || ko "changement appliqué ($(nom_odoo))"
+
+echo "Chemins automatiques : ils tiennent déjà le verrou, le rôle ne le demande pas une seconde fois"
+# Seul site.yml (lancé à la main) prend le verrou. installer-poste.sh et le premier démarrage passent par poste-local.yml,
+# la mise à jour signée par poste-pull.yml ; le premier démarrage est essayé en vrai par essai-hors-ligne-ubuntu.sh.
+! grep -rlE "fullclear-role|installation\.lock" ansible/roles ansible/poste-local.yml ansible/poste-pull.yml | grep . && ! grep -nE "ansible-playbook.*site\.yml" installer-poste.sh pull/fullclear-ansible-pull premier-demarrage/* hors-ligne/* | grep . \
+  && ok "ni le rôle, ni poste-local.yml, ni poste-pull.yml ne touchent au verrou ; aucun chemin automatique ne lance site.yml" || ko "verrou demandé deux fois"
+passage & pid=$!; sleep 15
+{ ! dans flock -n /run/fullclear/installation.lock true; } && ! dans systemctl is-active -q fullclear-role.service && kill -0 "$pid" 2>/dev/null && ok "pendant la mise à jour signée : verrou tenu par elle, pas par le rôle" || ko "verrou pendant la mise à jour signée"
+debut=$(date +%s); wait "$pid" && [ $(( $(date +%s) - debut )) -lt 600 ] && [ "$(etat resultat)" = ok ] && libre && ok "elle finit sans s'attendre elle-même, verrou libre ensuite" || ko "fin de la mise à jour signée ($(etat detail))"
 
 echo "Retour en arrière vers un ancien commit signé : refus"
 git -C "$src" checkout -q "$v1" && publier && git -C "$src" checkout -q main
@@ -217,6 +244,28 @@ grep -q "Résultat : ok" "$travail/activer.txt" && dans sh -c 'command -v tailsc
   && ok "fullclear-activer vpn nextcloud : installés par la mise à jour signée, sans réinstaller le poste" || { ko "activation sur place"; cat "$travail/activer.txt"; dans journalctl -u fullclear-ansible-pull --no-pager -o cat | grep -E "fatal|msg" | tail -4; }
 passage || true
 [ "$(etat resultat)" = ok ] && dans test -e /etc/xdg/autostart/fullclear-nextcloud.desktop && ok "passage suivant : les options activées sur place restent" || ko "passage suivant ($(etat resultat))"
+
+echo "Dépôt de Tailscale en panne, puis passage coupé net"
+src_ts=/etc/apt/sources.list.d/tailscale.sources
+dans sh -c 'echo "127.0.0.1 pkgs.tailscale.com" >> /etc/hosts'
+passage || true
+[ "$(etat resultat)" = ok ] && etat detail | grep "dépôts sans réponse, repris plus tard : tailscale" >/dev/null && dans grep -qx "Enabled: yes" "$src_ts" && ok "passage réussi, dépôt muet dit dans l'état, source remise" || ko "dépôt muet ($(etat resultat) : $(etat detail))"
+dans sh -c 'sed "/pkgs.tailscale.com/d" /etc/hosts > /run/h && cat /run/h > /etc/hosts'
+pause() { dans sed -i 's/^Enabled: yes/Enabled: no/' "$src_ts"; }
+pause; dans sh -c 'touch /etc/fullclear/premier-demarrage; /usr/local/sbin/fullclear-ansible-pull; rm -f /etc/fullclear/premier-demarrage' >/dev/null 2>&1 || true
+dans grep -qx "Enabled: yes" "$src_ts" && ok "passage précédent coupé net : source remise au début du suivant, même s'il s'arrête aussitôt" || ko "source restée en pause"
+pause; dans bash -c 'flock /run/fullclear/installation.lock sleep 6 & sleep 1; /usr/local/sbin/fullclear-ansible-pull' >/dev/null 2>&1 || true
+dans grep -qx "Enabled: no" "$src_ts" && ok "installation en cours : sa pause n'est pas levée" || ko "pause levée pendant une installation"
+dans flock /run/fullclear/installation.lock true; passage || true
+[ "$(etat resultat)" = ok ] && ! etat detail | grep "sans réponse" >/dev/null && dans grep -qx "Enabled: yes" "$src_ts" && ok "passage suivant : dépôt lu, plus rien à signaler" || ko "après la panne ($(etat detail))"
+
+echo "Clé de Tailscale remplacée par celle d'un autre : refusée, le reste appliqué, dit dans l'état"
+python3 tests/cle-piegee.py - "$travail/intrus.gpg"; dans tee /root/intrus.gpg < "$travail/intrus.gpg" >/dev/null
+dans sh -c 'cp /etc/fullclear/options.yml /root/options.avant; echo "base_vpn_cle_url: file:///root/intrus.gpg" >> /etc/fullclear/options.yml; touch -d "31 days ago" /usr/share/keyrings/tailscale-archive-keyring.gpg; rm /usr/share/applications/fullclear-odoo.desktop'
+avant="$(dans sha256sum /usr/share/keyrings/tailscale-archive-keyring.gpg)"
+passage && ko "dépôt refusé : le passage aurait dû finir en échec" || { [ "$(etat resultat)" = echec ] && etat detail | grep "dépôt refusé (pas une panne) : tailscale : clé d'une autre empreinte" >/dev/null && ok "état : echec, « $(etat detail | cut -c1-120) »" || ko "état ($(etat resultat) : $(etat detail))"; }
+[ -n "$(nom_odoo)" ] && [ "$(dans sha256sum /usr/share/keyrings/tailscale-archive-keyring.gpg)" = "$avant" ] && dans grep -qx "Enabled: yes" "$src_ts" && dans systemctl is-active -q tailscaled && ok "le reste est appliqué (raccourci reposé) ; bonne clé gardée, source remise, Tailscale en marche" || ko "après un dépôt refusé"
+dans cp /root/options.avant /etc/fullclear/options.yml; passage && [ "$(etat resultat)" = ok ] && ok "cause levée : passage réussi" || ko "passage après le refus ($(etat detail))"
 
 echo "verifier-poste.sh : section mise à jour automatique"
 dans systemctl start fullclear-ansible-pull.timer

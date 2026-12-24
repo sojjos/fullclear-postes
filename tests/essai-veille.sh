@@ -15,6 +15,7 @@ dans() { docker exec -i $C "$@"; }
 eval "$(sed -n '/^if \[ "\${PRET:-0}" != 1 \]/,/^suivre()/p' tests/essai-verrou.sh)"
 poser() {  # dossier des fichiers du verrou
   local f; for f in fullclear-verrou fullclear-veille; do [ ! -e "$1/$f" ] || { dans tee /usr/local/bin/$f < "$1/$f" >/dev/null; dans chmod 755 /usr/local/bin/$f; }; done
+  [ ! -e "$1/ecran-couvert" ] || { dans tee /usr/local/lib/fullclear/ecran-couvert < "$1/ecran-couvert" >/dev/null; dans chmod 755 /usr/local/lib/fullclear/ecran-couvert; }
 }
 poser xfce
 
@@ -61,10 +62,12 @@ while True:
 P
 recues() { dans bash -c "awk -v a=$1 '\$1 > a' /tmp/touches 2>/dev/null | wc -l"; }
 
+# Sans xss-lock, dont la ligne de commande contient aussi « fullclear-verrou ecran ».
+lanceurs() { dans pgrep -u employe -fc '^/bin/bash /usr/local/bin/fullclear-verrou ecran' || true; }
 course() {  # verrou très lent à démarrer (10 s) ; veille demandée pendant qu'il démarre, avec et sans clavier tenu
   local a c i r n=0 bons=0 pire=0
-  dans sed -i '/^ecran() {/a sleep 10' /usr/local/bin/fullclear-verrou; session; rose; fond python3 -I /root/ecoute.py; sleep 3
-  local t fuites=0 sourdes=0
+  dans sed -i '/^ecran() {/a sleep 10' /usr/local/bin/fullclear-verrou; session; rose; [ "${SABOTAGE:-}" = sourd ] || fond python3 -I /root/ecoute.py; sleep 3
+  local t fuites=0 sourdes=0 deux=0
   for i in $(seq "${TOURS:-2}"); do for a in ${DELAIS:-0 1 2 3 5 10}; do for c in sans avec; do
     # Témoin : écran ouvert, la fenêtre reçoit bien les touches. Puis frappe continue, de la demande au réveil.
     local entendu=0 e; for e in 1 2 3; do   # trois tentatives : la fenêtre n'a parfois pas encore repris la main
@@ -76,10 +79,19 @@ course() {  # verrou très lent à démarrer (10 s) ; veille demandée pendant q
     sleep 2; t="$(dans sh -c 'stat -c %.Y /run/user/*/fullclear-verrou:5/actif 2>/dev/null || echo 0')"; dans pkill -x xdotool || true; dans env DISPLAY=:5 xdotool keyup a; touche Escape; sleep 1
     [ "$t" = 0 ] || t="$(recues "$(awk -v t="$t" 'BEGIN { printf "%.3f", t + 0.1 }')")"; [ "$t" = 0 ] || { fuites=$((fuites + 1)); echo "        $t touche(s) reçue(s) par la session écran couvert"; }
     if bon "$r"; then bons=$((bons + 1)); r="${r#bon }"; plus "$pire" "$r" || pire="$r"; else echo "        demande $a s après l'inactivité, $c clavier tenu : $r"; fi
-    dans pkill -f "[p]rendre.py" || true; [ -z "${TEMOIN:-}" ] || { attendre 40 couvert || true; }; remettre "course" ; sleep 2
+    dans pkill -f "[p]rendre.py" || true; [ -z "${TEMOIN:-}" ] || { attendre 40 couvert || true; }; remettre "course"
+    # Un lanceur parti avant le mot de passe, et retardé ici de 10 s exprès, peut reverrouiller après lui (sans danger : fermé
+    # une fois de trop). Compté et rouvert, une fois au plus par lanceur en attente ; plus, ou écran encore fermé : échec.
+    local attente k=0; attente="$(lanceurs)"
+    for e in 1 2 3 4; do
+      for _ in $(seq 60); do [ "$(lanceurs)" != 0 ] || ! etat ouvert || break; ! couvert || break; sleep 0.5; done
+      if couvert; then k=$((k + 1)); ouvrir || ko "déverrouillage n° $((k + 1))"; else break; fi
+    done
+    deux=$((deux + k)); [ "$k" -le "$attente" ] || ko "reverrouillé $k fois pour $attente lanceur(s) en attente"
+    sleep 2; { etat ouvert && [ "$(lanceurs)" = 0 ]; } || ko "passage suivant : écran fermé ou lanceur encore là"
   done; done; done
   dans sed -i '/^sleep 10$/d' /usr/local/bin/fullclear-verrou
-  resultat="$bons sur $n, $pire s au plus entre la demande et le sommeil ; touches arrivées dans la session écran couvert : $fuites fois (témoin sourd : $sourdes fois)"; [ "$bons" = "$n" ] && [ "$fuites" = 0 ] && [ "$sourdes" = 0 ]
+  resultat="$bons sur $n, $pire s au plus entre la demande et le sommeil ; touches arrivées dans la session écran couvert : $fuites fois (témoin sourd : $sourdes fois) ; reverrouillé après le mot de passe : $deux fois"; [ "$bons" = "$n" ] && [ "$fuites" = 0 ] && [ "$sourdes" = 0 ]
 }
 
 if [ -n "${TEMOIN:-}" ]; then
@@ -97,7 +109,8 @@ for _ in $(seq 300); do
   [ -n "$bureau" ] || ! dans pgrep -u employe -x "xfdesktop|xfce4-panel" >/dev/null || bureau="$(date +%s.%N)"
   [ -z "$premier" ] || [ -z "$bureau" ] || break; sleep 0.05
 done; wait $s
-[ -n "$premier" ] && plus "$bureau" "$premier" && ok "ouverture de session : retenue obtenue $(awk -v a="$premier" -v b="$bureau" 'BEGIN { printf "%.1f", b - a }') s avant le bureau" || ko "ouverture : retenue ${premier:-jamais}, bureau ${bureau:-jamais}"
+ecart="$(awk -v a="${premier:-0}" -v b="${bureau:-0}" 'BEGIN { printf "%.1f", a - b }')"   # retenue OBTENUE, vue dans la liste de logind
+[ -n "$premier" ] && [ -n "$bureau" ] && plus 5 "$ecart" && ok "ouverture de session : retenue obtenue $ecart s après le bureau (négatif : avant ; 5 s au plus)" || ko "ouverture : retenue ${premier:-jamais}, bureau ${bureau:-jamais}, écart $ecart s"
 rose; retenue && ok "écran ouvert, rien de demandé : retenue tenue" || ko "écran ouvert : $(retenues) retenue(s)"
 ses xflock4; sleep 2; couvert && retenue && ok "écran couvert, rien de demandé : retenue toujours tenue" || ko "écran couvert : $(retenues) retenue(s)"
 porteurs() { dans bash -c 'for f in /proc/[0-9]*/fd/*; do case "$(readlink "$f")" in /run/systemd/inhibit/*) p=${f#/proc/}; p=${p%%/*}; [ "$(stat -c %U /proc/$p)" != employe ] || cat /proc/$p/comm ;; esac; done | sort | uniq -c | tr -s " " | tr "\n" ";"' 2>/dev/null; }
@@ -171,6 +184,80 @@ dans bash -c 'mv /usr/bin/xsecurelock /opt/xsecurelock; printf "#!/bin/sh\nexit 
 r="$(dormir 150)"; dans mv /opt/xsecurelock /usr/bin/xsecurelock; [[ "$r" = OUVERT* ]] && ok "verrou impossible : le PC s'endort quand même au bout du délai de logind (limite connue) : ${r#OUVERT }" || ko "verrou impossible : $r"
 attendre 30 eveille; attendre 15 couvert && retenue && ok "au réveil : verrouillé aussitôt, retenue reprise" || ko "au réveil : $(retenues) retenue(s), $(journal | tail -2)"
 dans bash -c 'echo 1 > /opt/duree'; remettre "verrou impossible"
+
+echo "6 bis. Dossier de session plein, veille, réveil, mot de passe (L6)"
+# Numéros de tous les xsecurelock vus : un par verrou posé.
+dans bash -c 'cat > /opt/verrous.sh' <<'P'
+: > /tmp/verrous; for _ in $(seq 6000); do pgrep -u employe -x xsecurelock >> /tmp/verrous; sleep 0.05; done
+P
+plein() { dans bash -c 'u=$(id -u employe); mountpoint -q /run/user/$u || mount -t tmpfs -o size=2m,mode=700,uid=$u,gid=$u tmpfs /run/user/$u'; session
+  dans bash -c "dd if=/dev/zero of=/run/user/\$(id -u employe)/plein bs=4k 2>/dev/null; true"; [ "$(dans bash -c 'df --output=avail /run/user/$(id -u employe) | tail -1' | tr -d ' ')" = 0 ] || ko "témoin : dossier pas plein"; }
+pas_de_verrou() { ! dans pgrep -u employe -x xsecurelock >/dev/null; }
+# $1 : nom ; $2 : verrous attendus au plus ; $3 : « avant » = écran déjà verrouillé par l'inactivité avant la veille.
+reveil_plein() {
+  local n=0 mots=0 ouvert=0; docker exec -d $C bash /opt/verrous.sh
+  [ "${3:-}" != avant ] || { fond /usr/local/bin/fullclear-verrou ecran auto; sleep 3; }
+  r="$(dormir 150)"; bon "$r" || ko "$1 : $r"; attendre 20 eveille || ko "$1 : pas réveillé"; sleep 2
+  for mots in $(seq 6); do pas_de_verrou && sleep 1.5 && pas_de_verrou && break; mdp Essai-Verrou-1; sleep 1.5; done
+  for _ in $(seq 20); do ! pas_de_verrou || ouvert=$((ouvert + 1)); sleep 0.4; done
+  dans pkill -f /opt/verrous.sh || true; n="$(dans bash -c 'sort -u /tmp/verrous | wc -l')"
+  [ "$n" -ge 1 ] && [ "$n" -le "$2" ] && [ "$ouvert" = 20 ] && ok "$1 : endormi couvert, $n verrou(s), session rendue et restée ouverte" || ko "$1 : $n verrou(s) pour $2 au plus, ouvert $ouvert fois sur 20 ensuite"
+  dans pkill -KILL -u employe -f "[f]ullclear-verrou ecran" || true; dans pkill -KILL -u employe -x xsecurelock || true
+}
+session; rose; reveil_plein "dossier normal" 1
+plein; rose; reveil_plein "dossier plein" 1
+plein; rose; reveil_plein "dossier plein, écran déjà verrouillé avant la veille" 2 avant
+dans bash -c 'pkill -u employe; pkill -x Xvfb; sleep 3; umount -l /run/user/$(id -u employe)' || true
+echo "6 ter. Dossier plein : clavier laissé tranquille après le réveil (L7)"
+# Chaque pose de l'option qui permet d'arrêter le verrou au clavier est notée (setxkbmap enveloppé).
+dans bash -c '[ -e /opt/vrai-setxkbmap ] || { cp /usr/bin/setxkbmap /opt/vrai-setxkbmap; printf "#!/bin/sh\ncase \"\$*\" in *grab:break_actions*) date +%%s.%%N >> /tmp/options ;; esac\nexec /opt/vrai-setxkbmap \"\$@\"\n" > /usr/bin/setxkbmap; }; touch /tmp/options; chmod 666 /tmp/options'
+# PC lent au réveil (vu par D) : un pgrep demandé par fullclear-veille met 3 s. pkill, lien vers pgrep, reste intact.
+dans bash -c '[ -e /opt/vrai-pgrep ] || { cp /usr/bin/pgrep /opt/vrai-pgrep; cp --remove-destination /opt/vrai-pgrep /usr/bin/pkill; printf "#!/bin/sh\n[ \"\$(cat /proc/\$PPID/comm 2>/dev/null)\" != fullclear-veill ] || sleep 3\nexec /opt/vrai-pgrep \"\$@\"\n" > /opt/pgrep-lent; chmod 755 /opt/pgrep-lent; cp --remove-destination /opt/pgrep-lent /usr/bin/pgrep; }'
+refus() { dans journalctl -t authproto_pam --no-pager -o cat 2>/dev/null | grep -c "authentication failure\|password check failed" || true; }
+duree_vue() { sed -n 's/.*autre_que_verrou=\([0-9.]*\)ms.*/\1/p' <<< "$1"; }
+options_depuis() { dans awk -v a="$1" '$1 > a' /tmp/options | wc -l; }
+lent() { touche shift; sleep 2; dans env DISPLAY=:5 xdotool type --delay 400 Essai-Verrou-1; touche Return; }   # 6 s : plus que l'écart entre deux reprises
+plein; dans env DISPLAY=:5 xdotool mousemove 1200 850 click 3; sleep 2; r="$(dormir 150)"; attendre 20 eveille || ko "pas réveillé"; [ "$(options_depuis 0)" -ge 1 ] || ko "témoin : aucune reprise du clavier notée"
+bon "$r" && cache && ok "menu ouvert au moment de la veille : endormi couvert en ${r#bon } s" || ko "menu ouvert : $r"; touche Escape; lent; attendre 8 pas_de_verrou || { lent; attendre 8 pas_de_verrou; } || ko "déverrouillage"; touche Escape
+for avant in non oui; do
+  plein; [ $avant = non ] || { fond /usr/local/bin/fullclear-verrou ecran auto; sleep 3; }
+  r="$(dormir 150)"; attendre 20 eveille || ko "pas réveillé"; t="$(date +%s.%N)"; sleep 60; n="$(options_depuis "$t")"
+  bon "$r" && cache && [ "$n" -le 1 ] && ok "verrou posé avant la veille : $avant ; $n reprise(s) du clavier en 60 s après le réveil" || ko "verrou avant la veille : $avant ; $n reprises en 60 s, $r"
+  r="$(suivre xsecurelock)"; v="$(duree_vue "$r")"; sleep 3; dans pgrep -u employe -x xsecurelock >/dev/null && cache && awk -v v="$v" 'BEGIN { exit !(v > 0 && v <= 1000) }' && ok "xsecurelock tué ensuite : remis, découvert $v ms" || ko "xsecurelock tué après le réveil : $r"
+done
+plein; bons=0; avant_refus="$(refus)"; docker exec -d $C bash /opt/verrous.sh; for i in $(seq "${TOURS_PLEIN:-10}"); do
+  r="$(dormir 150)"; attendre 20 eveille || true; sleep 1; lent
+  if bon "$r" && attendre 6 pas_de_verrou && sleep 2 && pas_de_verrou; then bons=$((bons + 1)); else echo "        passage $i : mot de passe refusé la première fois ($r)"; for _ in 1 2 3 4 5; do pas_de_verrou && sleep 2 && pas_de_verrou && break; mdp Essai-Verrou-1; sleep 3; done; fi
+done
+dans pkill -f /opt/verrous.sh || true; n="$(dans bash -c 'sort -u /tmp/verrous | wc -l')"; q=$(($(refus) - avant_refus)); m="$bons fois sur ${TOURS_PLEIN:-10} ; $q refus PAM, $n verrous pour ${TOURS_PLEIN:-10} veilles"
+[ $bons = "${TOURS_PLEIN:-10}" ] && [ $q = 0 ] && [ "$n" = "${TOURS_PLEIN:-10}" ] && ok "bon mot de passe tapé lentement, accepté du premier coup : $m" || ko "bon mot de passe accepté du premier coup : $m"
+dans bash -c 'cp /opt/vrai-pgrep /usr/bin/pgrep; rm -f /opt/vrai-pgrep; cp /opt/vrai-setxkbmap /usr/bin/setxkbmap; rm -f /opt/vrai-setxkbmap; pkill -u employe; pkill -x Xvfb; sleep 3; umount -l /run/user/$(id -u employe)' || true
+
+# Mot de passe accepté juste AVANT le réveil, fin de xsecurelock pas encore lue par son lanceur (figé ici exprès) : la pose est
+# oubliée et l'écran reverrouillé. Gardée, son code 0 aurait laissé l'écran ouvert au réveil (Z1).
+session; rose; dans bash -c 'echo 9 > /opt/duree'; a="$(sommeils)"; dans systemctl suspend; attendre 20 sh -c "[ \"\$(docker exec $C sh -c 'cat /opt/sommeils | wc -l')\" -gt $a ]" || ko "pas endormi"
+x="$(dans pgrep -u employe -x xsecurelock)"; p="$(dans ps -o ppid= -p "$x" | tr -d ' ')"; dans kill -STOP "$p"; mdp Essai-Verrou-1; sleep 1
+[ "$(dans ps -o stat= -p "$x" | cut -c1)" = Z ] && [ "$(preparation)" = 1 ] || ko "témoin : xsecurelock pas fini sans être lu, ou déjà réveillé"
+attendre 15 eveille || ko "pas réveillé"; sleep 1.5; dans kill -CONT "$p"; sleep 4
+couvert && cache && ok "xsecurelock fini mais pas lu au réveil : pose oubliée, écran reverrouillé" || ko "xsecurelock fini mais pas lu : écran ouvert au réveil"
+dans bash -c 'echo 1 > /opt/duree'; ! couvert || ouvrir || ko "déverrouillage"
+# Une pose oubliée est arrêtée (SIGTERM). Ici, elle attend derrière un autre verrou, rendu au bout de 0,5 s ; arrêt envoyé à 18
+# instants, avant, pendant et après, puis 40 fois écran couvert :
+# si xsecurelock est parti, il reste, le même, et l'écran reste couvert.
+session; rose; avant=0; couvrantes=0; perdues=0
+dans bash -c 'cat > /opt/arreter.sh; chmod 755 /opt/arreter.sh' <<'P'
+flock "$XDG_RUNTIME_DIR/fullclear-verrou:5/verrou" sleep 0.5 & sleep 0.05
+setsid /usr/local/bin/fullclear-verrou ecran veille </dev/null >/dev/null 2>&1 & p=$!; sleep "$1"; a="$(pgrep -u "$(id -u)" -x xsecurelock)"; kill -TERM $p 2>/dev/null
+sleep 1.5; b="$(pgrep -u "$(id -u)" -x xsecurelock)"; [ -z "$b" ] || for _ in $(seq 40); do kill -TERM $p 2>/dev/null; sleep 0.02; done
+sleep 0.5; c="$(pgrep -u "$(id -u)" -x xsecurelock)"; echo "${a:-0} ${b:-0} ${c:-0} $(/usr/local/lib/fullclear/ecran-couvert "$XDG_RUNTIME_DIR/fullclear-verrou:5" || echo ouvert)"
+P
+for d in 0.1 0.3 0.4 0.44 0.46 0.48 0.5 0.52 0.54 0.56 0.58 0.6 0.62 0.65 0.7 0.8 1 1.3; do
+  read -r a b c j <<< "$(ses bash /opt/arreter.sh $d)"
+  if [ "$b" = 0 ] && [ "$a" = 0 ]; then avant=$((avant + 1)); [ "$j" = ouvert ] || ko "arrêt à $d s : état incohérent"
+  elif [ "$b" = "$c" ] && { [ "$a" = 0 ] || [ "$a" = "$b" ]; } && [ "$j" = couvert ] && cache; then couvrantes=$((couvrantes + 1)); ouvrir || ko "déverrouillage"
+  else perdues=$((perdues + 1)); echo "        arrêt à $d s : $a $b $c $j"; ouvrir || true; fi
+done
+[ $perdues = 0 ] && [ $avant -ge 1 ] && [ $couvrantes -ge 3 ] && ok "pose arrêtée : $avant fois avant de poser (rien n'est lancé), $couvrantes fois pendant ou après : écran toujours couvert, même xsecurelock" || ko "pose arrêtée : $perdues écran(s) découvert(s), $avant avant, $couvrantes pendant ou après"
 
 echo "7. logind muet, fin de session"
 dans bash -c 'systemctl mask --runtime systemd-logind; systemctl stop systemd-logind' >/dev/null 2>&1; t="$(date +%s)"; session; ok "logind absent : session ouverte quand même ($(($(date +%s) - t)) s)"

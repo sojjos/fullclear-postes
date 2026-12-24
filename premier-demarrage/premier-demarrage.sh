@@ -188,6 +188,9 @@ while true; do
   # FC_OPTIONS_ESSAI : options en plus pour les essais en conteneur (par exemple --sans-artcraft).
   # shellcheck disable=SC2086
   bash "$racine/installer-poste.sh" "${options[@]}" ${FC_OPTIONS_ESSAI:-}; code=$?
+  # 4 : tout est posé et lié, sauf un logiciel dont le dépôt a été refusé (consigne déjà affichée). L'installation est finie :
+  # la mise à jour signée, sautée tant que le drapeau est là, réessaiera ce dépôt.
+  if [ "$code" = 4 ]; then code=0; sleep "${FC_LIRE_CONSIGNE:-20}"; fi
   if [ "$code" = 0 ] && [ -s "$liaison" ]; then
     rm -f "$drapeau" "$reports_fichier"
     mkdir -p /var/lib/fullclear/finalisation

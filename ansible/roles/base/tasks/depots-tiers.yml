@@ -1,0 +1,86 @@
+---
+# Dépôts qui ne sont pas d'Ubuntu (Chrome, Claude, Tailscale) : répondent-ils ? Demandé avant la première tâche apt, car une
+# source muette fait échouer « apt update » dans Ansible, donc tout le rôle et nos propres corrections avec lui. La source
+# muette est mise en pause (Enabled: no) le temps du passage seulement, puis remise (depots-remise.yml). Une pause ne retire
+# et n'arrête rien : le logiciel posé, sa clé et le VPN restent. Le passage dit quels dépôts n'ont pas répondu, et
+# verifier-poste affiche un échec si l'un d'eux n'a pas été lu depuis 7 jours.
+# Dépôt altéré ou clé d'une autre empreinte : écarté de la même façon, mais le passage finit en échec (depots-bilan.yml).
+# Les dépôts d'Ubuntu ne sont jamais mis en pause : leur panne arrête le rôle et se voit.
+# Passage précédent coupé net : une source encore en pause serait « lue » sans rien demander au dépôt.
+- name: Remettre d'abord les sources restées en pause
+  ansible.builtin.include_tasks: depots-remise.yml
+
+- name: Repérer les sources des dépôts tiers
+  ansible.builtin.stat:
+    path: "{{ item.source }}"
+  loop: "{{ base_depots_tiers }}"
+  loop_control:
+    label: "{{ item.nom }}"
+  register: base_depots_sources
+
+- name: Oublier les réponses d'un passage précédent
+  ansible.builtin.set_fact:
+    base_depots_reponses: {}
+
+- name: Demander aux dépôts tiers s'ils répondent
+  ansible.builtin.include_tasks: depot-question.yml
+  loop: "{{ base_depots_sources.results | selectattr('item.voulu') | map(attribute='item.nom') | list
+            | union(base_depots_sources.results | selectattr('stat.exists') | map(attribute='item.nom') | list) }}"
+  loop_control:
+    loop_var: depot_nom
+  when: base_paquets_locaux | length == 0
+
+# Sans réseau, installation depuis la clé USB : rien n'est demandé, rien n'est en pause.
+- name: Retenir les dépôts tiers qui ne répondent pas
+  ansible.builtin.set_fact:
+    base_depots_muets: "{{ base_depots_reponses | dict2items | rejectattr('value') | map(attribute='key') | list }}"
+    base_cles_pretes: []
+    base_depots_refuses: {}
+    # Réponses d'apt qui ne sont pas des pannes (depot-lire.yml, depot-tiers-echec.yml).
+    base_depots_signature: '(?i)NO_PUBKEY|BADSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|signature|is not signed|Clearsigned'
+    base_depots_altere: '(?i)Hash Sum mismatch|Hashes of|unexpected size|Unable to parse|encountered a section with no|Release file .*(expired|not valid)'
+
+- name: Faire lire par apt chaque dépôt tiers déjà déclaré qui répond
+  ansible.builtin.include_tasks: depot-lire.yml
+  loop: "{{ base_depots_sources.results | selectattr('stat.exists') | map(attribute='item.nom') | list }}"
+  loop_control:
+    loop_var: depot_nom
+  when:
+    - base_paquets_locaux | length == 0
+    - depot_nom not in base_depots_muets
+
+- name: Mettre en pause, le temps du passage, la source d'un dépôt tiers qui ne répond pas
+  ansible.builtin.lineinfile:
+    path: "{{ item.item.source }}"
+    regexp: '^Enabled:'
+    insertbefore: '^Types:'
+    line: "Enabled: no"
+  loop: "{{ base_depots_sources.results }}"
+  loop_control:
+    label: "{{ item.item.nom }}"
+  changed_when: false
+  when: item.stat.exists and item.item.nom in base_depots_muets
+
+- name: Créer le dossier des verrous et notes de passage
+  ansible.builtin.file:
+    path: /run/fullclear
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  changed_when: false
+
+- name: Effacer la note de refus d'un passage précédent (écrite seulement en fin de rôle, depots-bilan.yml)
+  ansible.builtin.file:
+    path: /run/fullclear/depots-refuses
+    state: absent
+  changed_when: false
+
+- name: Noter pour l'état du passage les dépôts qui ne répondent pas
+  ansible.builtin.copy:
+    dest: /run/fullclear/depots-muets
+    content: "{{ base_depots_muets | difference(base_depots_refuses.keys() | list) | join(' ') }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  changed_when: false

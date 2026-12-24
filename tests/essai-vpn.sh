@@ -35,6 +35,23 @@ grep -qx "base_vpn_actif: true" ansible/roles/base/defaults/main.yml && ok "VPN 
 echo "Dépôt Tailscale injoignable, puis installation sans réseau depuis la clé"
 jouer -e base_vpn_cle_url=https://127.0.0.1:9/cle.gpg > "$travail/r00.txt" && grep -q "VPN pas encore installé" "$travail/r00.txt" && ok "dépôt injoignable : aucun échec, VPN repris plus tard" || { ko "dépôt injoignable"; grep fatal "$travail/r00.txt"; }
 jouer -e base_paquets_locaux=/var/lib/fullclear/paquets > "$travail/r01.txt" && grep -q "VPN pas encore installé" "$travail/r01.txt" && ok "installation hors ligne : aucun échec, VPN repris plus tard" || { ko "hors ligne"; grep fatal "$travail/r01.txt"; }
+docker cp -q tests/verifier-poste.sh poste-vpn:/root/verifier-poste.sh; dans sh -c 'printf "base_vpn_actif: true\n" > /etc/fullclear/poste.yml; mkdir -p /var/lib/fullclear'
+section_vpn() { { dans bash -c 'SANS_SSSD=1 bash /root/verifier-poste.sh' 2>&1 || true; } | awk '/^VPN$/ { v = 1; next } /^[^ ]/ { v = 0 } v'; }
+a=0123456789abcdef0123456789abcdef01234567; b=89abcdef0123456789abcdef0123456789abcdef
+# absent <état> <commit installé> <commit appliqué> <tentée : oui ou non>
+absent() {
+  dans sh -c "rm -f /var/lib/fullclear/mise-a-jour-tentee; mkdir -p /usr/share/fullclear/poste; echo $2 > /usr/share/fullclear/poste/COMMIT; echo $3 > /var/lib/fullclear/dernier-commit-applique; echo resultat=$1 > /var/lib/fullclear/dernier-passage; [ $4 = non ] || touch /var/lib/fullclear/mise-a-jour-tentee"
+  section_vpn > "$travail/absent.txt"
+}
+for cas in "ok $a $a non" "echec $a $a non" "refus $a $a non" "disque-plein $a $a non" "saute $a $b non" "saute $a $a oui"; do
+  # shellcheck disable=SC2086
+  absent $cas
+  [ "$(grep -c ÉCHEC "$travail/absent.txt")" = 1 ] && grep -q "ÉCHEC VPN absent" "$travail/absent.txt" && [ "$(wc -l < "$travail/absent.txt")" = 1 ] && ok "Tailscale absent, état « ${cas%% *} »$([ "${cas##* }" = non ] || echo ", mise à jour déjà tentée")$([ "$(echo $cas | cut -d' ' -f3)" = $a ] || echo ", déjà mis à jour") : un seul échec clair" || { ko "Tailscale absent ($cas)"; cat "$travail/absent.txt"; }
+done
+absent saute $a $a non
+grep -q "INFO  VPN demandé" "$travail/absent.txt" && ! grep -q ÉCHEC "$travail/absent.txt" && ok "installé sans réseau, aucune mise à jour encore tentée : information" || ko "avant la première mise à jour"
+dans rm -rf /usr/share/fullclear/poste /var/lib/fullclear/dernier-commit-applique
+dans rm -f /etc/fullclear/poste.yml /var/lib/fullclear/dernier-passage
 echo "Interrupteur coupé"
 jouer -e base_vpn_actif=false > "$travail/r0.txt" && ok "passage avec le VPN coupé" || ko "passage coupé"
 dans sh -c '! command -v tailscale && ! test -e /usr/local/sbin/fullclear-vpn' && ok "rien d'installé" || ko "VPN installé alors que coupé"

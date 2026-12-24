@@ -1,0 +1,20 @@
+---
+# Date de la dernière lecture réussie d'un dépôt tiers par apt (depot_nom), lue par verifier-poste. La date des fichiers de
+# listes ne convient pas : c'est celle de la publication par le dépôt.
+- name: "Créer le dossier des dates de lecture"
+  ansible.builtin.file:
+    path: /var/lib/fullclear/depots-tiers
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  changed_when: false
+
+- name: "Dater la dernière lecture ({{ depot_nom }})"
+  ansible.builtin.file:
+    path: "/var/lib/fullclear/depots-tiers/{{ depot_nom }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+  changed_when: false

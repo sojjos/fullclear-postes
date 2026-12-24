@@ -1,0 +1,22 @@
+---
+# Fin du rôle. Un dépôt tiers refusé (signature invalide, fichier altéré, clé d'une autre empreinte) n'a pas empêché le reste
+# d'arriver ; le passage finit quand même en échec, avec le nom du dépôt et le vrai message. fullclear-ansible-pull le
+# recopie dans l'état du passage (detail=).
+- name: Noter les dépôts tiers refusés
+  ansible.builtin.copy:
+    dest: /run/fullclear/depots-refuses
+    content: "{{ base_depots_refus_texte }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  changed_when: false
+  when: base_depots_refuses | length > 0
+  vars: &base_depots_refus
+    base_depots_refus_texte: >-
+      {% for nom, message in base_depots_refuses.items() %}{{ nom }} : {{ message }}{{ '' if loop.last else ' ; ' }}{% endfor %}
+
+- name: Finir en échec si un dépôt tiers a été refusé
+  ansible.builtin.fail:
+    msg: "Tout le reste est appliqué, mais un dépôt a été refusé, ce n'est pas une panne. {{ base_depots_refus_texte }}"
+  when: base_depots_refuses | length > 0
+  vars: *base_depots_refus

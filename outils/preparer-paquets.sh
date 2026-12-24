@@ -77,11 +77,14 @@ print("ARTCRAFT=%s" % shlex.quote("\n".join("%s %s %s" % (a["nom"], a["version"]
 PY
   # shellcheck source=/dev/null
   . "$travail/epingles.sh"
+  # Empreinte de la clé PRINCIPALE (première ligne « fpr: »), et une seule clé principale. La chercher n'importe où laisserait
+  # passer la clé d'un autre, à laquelle la clé attendue aurait été ajoutée comme sous-clé (une clé publique suffit).
+  cle_attendue() { [ "$(grep -m1 '^fpr:' "$1")" = "fpr:::::::::$2:" ] && [ "$(grep -c '^pub:' "$1")" = 1 ]; }
 
   echo "Google Chrome : clé du dépôt (empreinte $CHROME_EMPREINTE)"
   curl -fsSL -o "$sortie/cles/google-chrome.asc" "$CHROME_CLE_URL"
   gpg --show-keys --with-colons "$sortie/cles/google-chrome.asc" > "$travail/chrome-cle.txt"
-  grep -q "^fpr:::::::::$CHROME_EMPREINTE:" "$travail/chrome-cle.txt" && [ "$(grep -c '^pub:' "$travail/chrome-cle.txt")" = 1 ] \
+  cle_attendue "$travail/chrome-cle.txt" "$CHROME_EMPREINTE" \
     || arreter "clé Google : empreinte inattendue ou plusieurs clés principales"
   gpg --dearmor --yes -o "$travail/google-chrome.gpg" "$sortie/cles/google-chrome.asc"
   mkdir -p "$travail/sources.d"
@@ -92,7 +95,7 @@ PY
   echo "Claude Desktop : clé du dépôt (empreinte $CLAUDE_EMPREINTE)"
   curl -fsSL -o "$sortie/cles/claude-desktop.asc" "$CLAUDE_CLE_URL"
   gpg --show-keys --with-colons "$sortie/cles/claude-desktop.asc" > "$travail/claude-cle.txt"
-  grep -q "^fpr:::::::::$CLAUDE_EMPREINTE:" "$travail/claude-cle.txt" && [ "$(grep -c '^pub:' "$travail/claude-cle.txt")" = 1 ] \
+  cle_attendue "$travail/claude-cle.txt" "$CLAUDE_EMPREINTE" \
     || arreter "clé Claude Desktop : empreinte inattendue ou plusieurs clés principales"
   gpg --dearmor --yes -o "$travail/claude-desktop.gpg" "$sortie/cles/claude-desktop.asc"
   printf 'deb [arch=amd64 signed-by=%s] %s stable main\n' "$travail/claude-desktop.gpg" "$CLAUDE_DEPOT" \

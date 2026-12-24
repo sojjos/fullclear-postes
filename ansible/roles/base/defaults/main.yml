@@ -92,6 +92,31 @@ base_chrome_cle_url: >-
      else base_chrome_cle_url_internet }}
 base_chrome_cle_empreinte: "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 
+# Dépôts qui ne sont pas d'Ubuntu : mis en pause quand ils ne répondent pas, repris seuls ensuite (tasks/depots-tiers.yml).
+# « bool » : sans conversion, un interrupteur donné en texte (« false ») compterait comme vrai.
+base_depots_tiers:
+  - nom: chrome
+    voulu: "{{ base_chrome | bool }}"
+    url: "https://dl.google.com/linux/chrome-stable/deb/dists/stable/InRelease"
+    source: /etc/apt/sources.list.d/google-chrome.sources
+    cle: /usr/share/keyrings/google-chrome.gpg
+    cle_url: "{{ base_chrome_cle_url }}"
+    cle_empreinte: "{{ base_chrome_cle_empreinte }}"
+  - nom: claude
+    voulu: "{{ base_claude_bureau | bool }}"
+    url: "{{ base_claude_depot }}/dists/stable/InRelease"
+    source: /etc/apt/sources.list.d/fullclear-claude-desktop.sources
+    cle: /usr/share/keyrings/fullclear-claude-desktop.gpg
+    cle_url: "{{ base_claude_cle_url }}"
+    cle_empreinte: "{{ base_claude_cle_empreinte }}"
+  - nom: tailscale
+    voulu: "{{ base_vpn_actif | bool }}"
+    url: "https://pkgs.tailscale.com/stable/ubuntu/dists/{{ base_vpn_serie }}/InRelease"
+    source: /etc/apt/sources.list.d/tailscale.sources
+    cle: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    cle_url: "{{ base_vpn_cle_url }}"
+    cle_empreinte: "{{ base_vpn_cle_empreinte }}"
+
 # Claude Desktop (application officielle d'Anthropic), installé d'office. Dépôt officiel, clé refusée si son empreinte
 # n'est pas celle-ci (relevée le 22 décembre 2026). Hors ligne : clé lue dans le pool (cles/claude-desktop.asc).
 base_claude_bureau: true

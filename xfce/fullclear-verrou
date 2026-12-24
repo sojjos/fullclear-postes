@@ -20,6 +20,28 @@ note() { logger -t fullclear-verrou -- "$1"; }
 en_marche() { pgrep -u "$(id -u)" -x xsecurelock >/dev/null; }
 libre() { ! [ -e "$d/$1" ] || flock -n "$d/$1" true; }   # personne ne tient ce fichier
 mkdir -p -m 0700 "$d" 2>/dev/null
+couvert() { /usr/local/lib/fullclear/ecran-couvert "$d" >/dev/null 2>&1; }   # seul juge, partagé avec fullclear-veille
+# Lancé par xsecurelock au moment où il couvre l'écran : inscrit cette heure (celle de son propre départ, même si le PC est lent),
+# puis un lien « actif » vers /proc/<numéro de xsecurelock> ($PPID), d'un seul coup. Des liens : un dossier de session plein
+# refuse d'écrire un fichier, pas un lien. Rien si son parent n'est pas, ou plus, xsecurelock.
+# Heures en centièmes depuis le démarrage du PC : l'horloge ne recule jamais et compte aussi le temps de veille.
+inscrire='d="$1"; read -r c < "/proc/$PPID/comm"; [ "$c" = xsecurelock ] || exit 1; read -r l < "/proc/$$/stat"; set -- ${l##*) }
+  poser() { ln -sfn "$1" "$d/$2.$PPID" && mv -fT "$d/$2.$PPID" "$d/$2"; }; poser "${20}" couvert_le; poser "/proc/$PPID" actif'
+# Avant d'abandonner une demande : relu 0,3 s plus tard, xsecurelock finit peut-être (bon mot de passe tout juste accepté).
+reste_couvert() { couvert && sleep 0.3 8>&- && couvert; }
+inscrit() { [ "$d/actif" -ef "/proc/$1" ]; }
+deja_servi() {  # l'écran a-t-il été couvert après le départ de ce lanceur ? « demande » présent : pas encore ouvert par le mot de passe
+  local c l u
+  [ ! -e "$d/demande" ] || return 1
+  if [ -L "$d/couvert_le" ]; then c="$(readlink "$d/couvert_le")"; else read -r c < "$d/couvert_le"; fi 2>/dev/null
+  { read -r l < /proc/self/stat; read -r u _ < /proc/uptime; } 2>/dev/null || return 1
+  # shellcheck disable=SC2086
+  set -- ${l##*) }; u="${u/./}"
+  [[ "$c" =~ ^[0-9]+$ && "$u" =~ ^[0-9]+$ && "${20}" =~ ^[0-9]+$ ]] || return 1
+  # Heure plus grande que maintenant : écrite avant un redémarrage (~/.cache, faute de XDG_RUNTIME_DIR). Elle ne vaut rien.
+  [ "$((10#$c))" -le "$((10#$u))" ] && [ "$((10#$c))" -ge "${20}" ]
+}
+veille_finie() { [ "$(timeout 3 busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager PreparingForSleep 2>/dev/null)" = "b false" ]; }
 
 # Options « grab: » du clavier : elles permettraient d'arrêter le verrou au clavier (Ctrl+Alt+*). Retirées avant de verrouiller.
 options() { setxkbmap -query 2>/dev/null | sed -n 's/^options: *//p'; }
@@ -90,15 +112,16 @@ ecran() {  # « auto » : inactivité, capot ; « veille » : annoncée par logi
   local mode="${1:-}" retient=""
   # Lancé par un programme de la session, il en aurait la note : supprimé avant les autres si la mémoire est pleine.
   echo 0 > /proc/self/oom_score_adj 2>/dev/null
-  local limite=60
-  [ "$mode" != veille ] || { limite=45; mode=auto; }
+  local limite=60 veille=""
+  [ "$mode" != veille ] || { limite=45; mode=auto; veille=1; }
   exec 8>"$d/verrou"
   # Déjà demandé : attendre que l'écran soit vraiment couvert (« verrouiller » et fullclear-veille le vérifient aussi).
-  local attendu=""
   # Un verrou demandé à la main essaie peut-être encore : il doit savoir que la demande est maintenant automatique.
   [ "$mode" != auto ] || flock -n 8 || echo "$limite" > "$d/auto"
-  while ! flock -n 8; do [ ! -e "$d/actif" ] || exit 0; attendu=1; sleep 0.1; done
-  [ -z "$attendu" ] || [ -e "$d/demande" ] || exit 0   # couvert, puis ouvert par le mot de passe, pendant l'attente
+  while ! flock -n 8; do ! reste_couvert || exit 0; sleep 0.1; done
+  # Lanceur en retard : l'écran a été couvert depuis sa demande, puis ouvert par le mot de passe. Ne pas reverrouiller. Une veille
+  # n'est abandonnée que si logind dit qu'elle est finie. Demande plus récente que le dernier écran couvert : jamais perdue.
+  if deja_servi && { [ -z "$veille" ] || veille_finie; }; then exit 0; fi
   # « loginctl unlock-session », fin de xss-lock : le verrou reste. Seul le mot de passe ouvre.
   trap '' TERM INT HUP QUIT USR1 USR2
   touch "$d/demande"; rm -f "$d/auto"
@@ -110,22 +133,22 @@ ecran() {  # « auto » : inactivité, capot ; « veille » : annoncée par logi
     XSECURELOCK_BACKGROUND_COLOR='#012C62' XSECURELOCK_AUTH_BACKGROUND_COLOR='#012C62' XSECURELOCK_AUTH_FOREGROUND_COLOR='#FFFFFF' \
     XSECURELOCK_AUTH_WARNING_COLOR='#FFB3B8' XSECURELOCK_FONT='Ubuntu:size=20' XSECURELOCK_SHOW_USERNAME=0 XSECURELOCK_SHOW_HOSTNAME=1 \
     XSECURELOCK_SHOW_KEYBOARD_LAYOUT=0 XSECURELOCK_SHOW_DATETIME=1 XSECURELOCK_DATETIME_FORMAT='%A %d %B, %H:%M' XSECURELOCK_FORCE_GRAB=1
-  local essais=0 dit=0 bloque="" n=0 muet=0 p r debut=$SECONDS
+  local essais=0 dit=0 bloque="" muet=0 p r pose="" debut=$SECONDS
   ! options | grep -q "grab:" || sans_grab || note "option « grab: » du clavier non retirée : nouvel essai écran couvert"
   restes 0
   # Avant le premier essai : xsecurelock insiste longtemps quand le clavier est pris (près d'une minute sur une machine très
   # lente), et une veille demandée n'attend pas plus que le délai de logind.
   if tenu; then note "clavier ou souris tenus par un programme : repris"; liberer || note "options du clavier non remises"; fi
   while :; do
-    n=$((n + 1))
+    # Aucun argument avant « -- » : --help, --version ou un argument inconnu rendent le code 0, lu plus bas « mot de passe accepté ».
     # 8>&- : ses programmes enfants lui survivent s'il est tué, et tiendraient le fichier du verrou à sa place.
-    xsecurelock -- /usr/bin/touch "$d/actif.$n" 8>&- >/dev/null 2>&1 &
+    xsecurelock -- /bin/sh -c "$inscrire" _ "$d" 8>&- >/dev/null 2>&1 &
     p=$!
     # Tué sans mot de passe : relancé ci-dessus d'abord, le reste ensuite (l'écran est découvert pendant ce temps).
-    if [ -e "$d/actif" ]; then rm -f "$d/actif"; note "verrou arrêté sans mot de passe (code $r) : remis"; restes "$p" & fi
-    while [ ! -e "$d/actif.$n" ] && kill -0 "$p" 2>/dev/null; do sleep 0.05 8>&-; done
-    if [ -e "$d/actif.$n" ]; then   # écran couvert : la mise en veille peut continuer (fullclear-veille vérifie ce numéro)
-      echo "$p" > "$d/actif.$n"; mv "$d/actif.$n" "$d/actif"; essais=0; dit=0
+    if [ -n "$pose" ]; then pose=""; note "verrou arrêté sans mot de passe (code $r) : remis"; restes "$p" & fi
+    while ! inscrit "$p" && kill -0 "$p" 2>/dev/null; do sleep 0.05 8>&-; done
+    if inscrit "$p"; then   # écran couvert, inscrit par xsecurelock
+      pose=1; essais=0; dit=0
       relacher; bloque=""
       rm -f "$d/auto"
       # En arrière-plan : la mort de xsecurelock doit être vue aussitôt.
@@ -135,6 +158,9 @@ ecran() {  # « auto » : inactivité, capot ; « veille » : annoncée par logi
       debut=$SECONDS; limite=60; continue
     fi
     wait "$p"; r=$?
+    # Code 0 : mot de passe accepté, et rien d'autre (source de xsecurelock 1.9.0 ; X perdu : 1 ; tué : 128 + signal). Même si
+    # « actif » n'a pas pu être écrit (disque de session plein) ou l'est trop tard : ne pas reverrouiller après le bon mot de passe.
+    [ "$r" != 0 ] || break
     # Plus de serveur X (session finie, écran arrêté) : rien à verrouiller, et la veille ne doit pas rester retenue. « demande »
     # reste : si la session vit encore, le surveillant relance le verrou.
     if timeout 5 xset q >/dev/null 2>&1; then muet=0
@@ -165,18 +191,24 @@ ecran() {  # « auto » : inactivité, capot ; « veille » : annoncée par logi
 }
 
 verrouiller() {  # 0 : écran verrouillé ; 1 : pas après 10 s (les essais continuent)
-  local mode=""
+  local mode="" lance=""
   # Capot ou veille : la demande vient du gestionnaire d'énergie, personne n'est forcément devant l'écran.
   case "$(cat "/proc/$PPID/comm" 2>/dev/null)" in xfce4-power-man*) mode=auto ;; esac
   if libre verrou; then
+    lance=1
     # Lancé de préférence par le surveillant : hors du programme qui demande, et supprimé après lui si la mémoire est pleine.
     echo "$mode" > "$d/mode"
     libre surveillant || ! kill -USR1 "$(cat "$d/veiller.pid" 2>/dev/null)" 2>/dev/null \
       || for _ in 1 2 3 4 5 6 7 8 9 10; do ! libre verrou || sleep 0.05; done
     ! libre verrou || setsid "$ici" ecran $mode </dev/null >/dev/null 2>&1 &
-  elif [ "$mode" = auto ] && [ ! -e "$d/actif" ]; then echo 60 > "$d/auto"
+  elif [ "$mode" = auto ] && ! couvert; then echo 60 > "$d/auto"
   fi
-  for _ in $(seq 100); do [ ! -e "$d/actif" ] || return 0; sleep 0.1; done
+  for _ in $(seq 100); do
+    ! reste_couvert || return 0
+    # Le verrou d'avant finissait (mot de passe tout juste accepté) : cette demande n'est pas la sienne.
+    if [ -z "$lance" ] && libre verrou; then lance=1; setsid "$ici" ecran $mode </dev/null >/dev/null 2>&1 & fi
+    sleep 0.1
+  done
   return 1
 }
 
@@ -192,7 +224,7 @@ ouverte() { [ "$(cat "/proc/$1/comm" 2>/dev/null)" = xfce4-session ]; }
 surveiller() {
   local session="" n=0
   exec 7>"$d/gardien"; flock -w 30 7 || exit 0
-  rm -f "$d/demande" "$d/actif"
+  rm -f "$d/demande" "$d/actif" "$d/couvert_le"
   veille_en_marche 7>&-   # avant le bureau, sans l'attendre
   # Lancé avant xfce4-session : attendu 10 minutes au plus (PC très lent).
   until session="$(la_session)"; do n=$((n + 1)); [ "$n" -lt 600 ] || exit 0; sleep 1 7>&-; done

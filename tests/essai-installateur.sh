@@ -119,8 +119,8 @@ grep -q "empreinte SHA256 de l'archive incorrecte" "$travail/sortie-3.txt" && ok
 
 echo "Échec de téléchargement : message clair, pas d'arrêt silencieux"
 installer_publie "\n" installer-casse.sh 7 || true
-if grep -q "ARRÊT : échec inattendu (code [0-9]*) à la ligne [0-9]* : /usr/bin/curl" "$travail/sortie-7.txt"; then
-  ok "message clair avec la ligne et la commande ($(grep -o 'à la ligne [0-9]*' "$travail/sortie-7.txt" | head -1))"
+if grep -q "ARRÊT : téléchargement de la configuration impossible après 5 essais : vérifier le réseau, puis relancer" "$travail/sortie-7.txt" && ! grep -q "== 4\." "$travail/sortie-7.txt"; then
+  ok "message clair : 5 essais, vérifier le réseau, rien n'est appliqué"
 else ko "message clair en cas d'échec"; tail -5 "$travail/sortie-7.txt"; fi
 
 echo "3e passage : l'annuaire répond (essai OpenLDAP imitant authentik), SSSD ajouté"
@@ -201,6 +201,24 @@ dans runuser -u alice.martin@fullclear.be -- cat /home/alice/document.txt 2>/dev
 dans grep -q "^mail " /etc/fullclear/sssd-identifiant && ok "nom de connexion noté (mail)" || ko "nom de connexion noté"
 installer "$LIAISON\n\n$CLE\n" "" 9 || true
 grep -A2 "Repartir d'un cache SSSD vide" "$travail/sortie-9.txt" | grep -q "changed:" && ko "cache vidé une seule fois" || ok "passage suivant : le cache n'est plus vidé"
+
+echo "Dépôts de Chrome et de Tailscale refusés (clé d'un autre) : tout le reste posé, consigne claire, réparable seul"
+python3 tests/cle-piegee.py - "$travail/intrus.gpg"; dans tee /root/intrus.gpg < "$travail/intrus.gpg" >/dev/null
+SANS="SANS_SSSD=1 BUREAU=$bureau"
+dans env $SANS bash /root/verifier-poste.sh 2>/dev/null | grep ÉCHEC > "$travail/avant.txt" || true
+dans sh -c 'mkdir -p /etc/fullclear; cp /etc/fullclear/options.yml /root/options.avant 2>/dev/null; printf "base_vpn_cle_url: file:///root/intrus.gpg\nbase_chrome_cle_url: file:///root/intrus.gpg\n" >> /etc/fullclear/options.yml; touch -d "31 days ago" /usr/share/keyrings/tailscale-archive-keyring.gpg /usr/share/keyrings/google-chrome.gpg; rm -f /usr/share/applications/fullclear-odoo.desktop'
+code=0; printf '%b' "$LIAISON\n\n$CLE\n" | dans script -qec "curl -fsSL http://serveur-essai/installer-poste.sh | sudo bash -s -- --sans-artcraft --sans-bureautique --archive http://serveur-essai/fullclear-postes-essai.tar.gz --sha256 $sha" /dev/null > "$travail/sortie-r.txt" 2>&1 || code=$?
+tr -d '\r' < "$travail/sortie-r.txt" > "$travail/r.txt"
+grep -q "ATTENTION : le poste est installé, sauf ce qui vient de : Google Chrome, Tailscale (VPN)\." "$travail/r.txt" && grep -q "^Détail : chrome : clé d'une autre empreinte ; tailscale : clé d'une autre empreinte" "$travail/r.txt" && grep -q "REFUSÉ   : Google Chrome" "$travail/r.txt" && ! grep -q "Appliqué : Google Chrome" "$travail/r.txt" && ! grep -q "ARRÊT" "$travail/r.txt" && [ "$code" = 4 ] && ok "code 4, message en français, sites nommés, bilan complet affiché" || { ko "message du dépôt refusé (code $code)"; tail -12 "$travail/r.txt"; }
+dans env $SANS bash /root/verifier-poste.sh 2>/dev/null | grep ÉCHEC > "$travail/apres.txt" || true
+# Seul échec de plus attendu : les listes de Chrome, dépôt écarté pendant le passage (relues par la relance ci-dessous).
+echo "  ÉCHEC apt connaît Chrome depuis le dépôt de Google" | sort - "$travail/avant.txt" > "$travail/attendu.txt"
+dans test -e /usr/share/applications/fullclear-odoo.desktop && sort "$travail/apres.txt" | cmp -s - "$travail/attendu.txt" && ok "écran de connexion, verrou et reste du poste : verifier-poste ne signale en plus que le dépôt de Chrome" || { ko "poste après un dépôt refusé"; diff "$travail/avant.txt" "$travail/apres.txt" || true; }
+dans sh -c 'rm -f /etc/fullclear/options.yml; [ ! -e /root/options.avant ] || cp /root/options.avant /etc/fullclear/options.yml'
+installer "$LIAISON\n\n$CLE\n" "" 10 || true
+grep -q "failed=0" <(bilan 10) && ! grep -q "ATTENTION : le poste est installé, sauf" "$travail/sortie-10.txt" && ok "cause levée, même commande relancée : tout est posé, plus d'avertissement" || ko "relance après le dépôt refusé ($(bilan 10))"
+dans env $SANS bash /root/verifier-poste.sh 2>/dev/null | grep ÉCHEC > "$travail/apres.txt" || true
+cmp -s "$travail/avant.txt" "$travail/apres.txt" && ok "après la relance : plus aucun échec de plus dans verifier-poste" || { ko "verifier-poste après la relance"; diff "$travail/avant.txt" "$travail/apres.txt" || true; }
 
 echo "Option --retirer-sudo"
 installer "\n$CLE\n" "--sans-serveur --retirer-sudo marie --retirer-sudo fcadmin" 5 || true

@@ -28,6 +28,8 @@
 # écrire sur le disque), puis applique le rôle « base » sur ce PC (connexion locale).
 # Pas de chiffrement du disque dans ce mode : on ne chiffre pas un disque déjà installé.
 set -euo pipefail
+# Même langue des messages d'apt quelle que soit la session : le rôle les lit (dépôt altéré ou en panne).
+export LC_ALL=C.UTF-8
 
 # Tout le script est dans la fonction « principal », appelée à la dernière ligne : avec « curl | bash »,
 # bash a ainsi lu tout le script avant d'exécuter quoi que ce soit (pas d'exécution d'un script tronqué).
@@ -53,6 +55,8 @@ exiger_annuaire=0; question_rustdesk=1
 # Commun avec la mise à jour automatique (fullclear-ansible-pull) : jamais deux installations Ansible en même temps.
 # Dans /run/fullclear (0700, root) : un employé ne peut ni ouvrir ni bloquer ce verrou.
 VERROU=/run/fullclear/installation.lock
+# Écrit par la dernière étape du rôle seulement (depots-bilan.yml) : dépôts de Chrome, Claude ou Tailscale refusés.
+REFUSES=/run/fullclear/depots-refuses
 LIAISON_EN_PLACE=/etc/sssd/conf.d/90-liaison.conf
 
 dire()   { printf '\n== %s\n' "$*"; }
@@ -440,6 +444,7 @@ sssd_opts=()
 [ "$sssd_sans_secret" = false ] || sssd_opts=(-e base_sssd_controle_connexion=false)
 coffre_opts=()
 [ -z "$coffre" ] || coffre_opts=(-e "@$(readlink -f "$coffre")" --ask-vault-pass)
+rm -f "$REFUSES"
 set +e
 trap - ERR
 ( cd "$racine/ansible" && \
@@ -457,6 +462,9 @@ unset liaison rustdesk_config rustdesk_mdp admin_hache secours phrase_installati
 
 dire "8. Bilan"
 info "Membres du groupe sudo après : $(getent group sudo | cut -d: -f4)"
+# Dépôt refusé : tout le reste est posé (écran de connexion, verrou, annuaire). Bilan normal, puis code 4 et consigne.
+refuses=""
+if [ "$code" != 0 ] && [ -s "$REFUSES" ]; then refuses="$(cat "$REFUSES")"; code=0; fi
 if [ "$code" != 0 ]; then
   arreter "Ansible a échoué (code $code). Journal : $JOURNAL"
 fi
@@ -464,8 +472,10 @@ bureau_retenu="$(grep -o '"msg": "Bureau : [^"]*"' "$JOURNAL" | tail -1 | sed 's
 info "Bureau : ${bureau_retenu:-inconnu}"
 info "Appliqué : fond et logo, raccourcis Odoo et Google Drive, réglages du bureau, Terminal réservé au groupe sudo,"
 info "           mises à jour de sécurité automatiques, agent RustDesk, compte $ADMIN."
-if [ "$artcraft" = true ]; then info "Appliqué : Google Chrome, applications ArtCraft aux versions épinglées (journal /var/log/fullclear-logiciels.log)."
-else info "Appliqué : Google Chrome. SAUTÉ    : applications ArtCraft (--sans-artcraft)."; fi
+chrome="Appliqué : Google Chrome"
+case "; $refuses" in *"; chrome :"*) chrome="REFUSÉ   : Google Chrome, voir la fin" ;; esac
+if [ "$artcraft" = true ]; then info "$chrome."; info "Appliqué : applications ArtCraft aux versions épinglées (journal /var/log/fullclear-logiciels.log)."
+else info "$chrome."; info "SAUTÉ    : applications ArtCraft (--sans-artcraft)."; fi
 [ "$sssd" = true ]  && info "Appliqué : connexion par l'annuaire ($annuaire), hors ligne 30 jours." \
                     || info "SAUTÉ    : connexion par l'annuaire (SSSD). Relancer la même commande quand le serveur répond."
 if [ "$rustdesk_reglages" != true ]; then
@@ -478,6 +488,14 @@ fi
 if [ "$chiffrement" = true ]; then info "Appliqué : disque lié au serveur Tang ($tang_url), clé de secours ajoutée, phrase temporaire supprimée."
 else info "SAUTÉ    : chiffrement du disque (impossible sur un disque déjà installé ; réinstaller avec la clé USB)."; fi
 info "Journal : $JOURNAL"
+if [ -n "$refuses" ]; then
+  printf '\nATTENTION : le poste est installé, sauf ce qui vient de : %s.\n' "$(grep -oE '(^|; )(chrome|claude|tailscale) :' <<< "$refuses" | grep -oE 'chrome|claude|tailscale' | sed 's/chrome/Google Chrome/; s/claude/Claude/; s/tailscale/Tailscale (VPN)/' | paste -sd, - | sed 's/,/, /g')"
+  printf 'Son site a envoyé des fichiers ou une clé qui ne sont pas les bons : rien n'"'"'a été installé depuis lui.\n'
+  printf 'À faire : rien tout de suite, la mise à jour automatique réessaie toutes les 4 heures. Si ce message revient demain,\n'
+  printf 'prévenir la personne qui publie les postes. Ne pas remettre le PC à un employé avant un verifier-poste sans échec.\n'
+  printf 'Détail : %s\n' "$refuses"
+  exit 4
+fi
 }
 
 principal "$@"

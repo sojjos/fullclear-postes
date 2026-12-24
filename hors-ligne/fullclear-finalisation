@@ -60,7 +60,10 @@ etape_installation() {
   noter installation en-cours "rôle base (journal /var/log/fullclear-installation.log)"
   # FC_OPTIONS_ESSAI : options en plus pour les essais en conteneur (par exemple --sans-artcraft).
   # shellcheck disable=SC2086
-  if bash "$RACINE/installer-poste.sh" --sans-serveur --secrets-fichier "$SECRETS" ${FC_OPTIONS_ESSAI:-} </dev/null; then
+  local code=0
+  bash "$RACINE/installer-poste.sh" --sans-serveur --secrets-fichier "$SECRETS" ${FC_OPTIONS_ESSAI:-} </dev/null || code=$?
+  # 4 : tout est posé, sauf un logiciel dont le dépôt a été refusé ; la mise à jour signée le réessaiera.
+  if [ "$code" = 0 ] || [ "$code" = 4 ]; then
     marquer installation "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     noter installation ok "rôle base appliqué"
     return 0

@@ -13,6 +13,7 @@
 #     xfwm4 lent (70 s sans être prêt) : noté, jamais tué ;
 #  9. fin de session : le gardien s'arrête ; hors de XFCE : il ne fait rien.
 # À lancer depuis postes/poste. Variables : IMAGE_UBUNTU, CGROUP_HOTE.
+# TOURS_BARRE (3) : passages du cas 8 ; GARDIEN=<commit> : cas 8 seulement, avec ce gardien (témoin : a29f486f échoue).
 set -euo pipefail
 echecs=0
 ok() { echo "  OK    $1"; }
@@ -35,6 +36,7 @@ echo x >> /tmp/lancements
 exec /opt/vrai/xfwm4 "$@"
 E2
 docker cp xfce/fullclear-garde-xfwm4 poste-garde:/usr/local/bin/fullclear-garde-xfwm4 >/dev/null
+[ -z "${GARDIEN:-}" ] || git show "$GARDIEN:./xfce/fullclear-garde-xfwm4" | dans tee /usr/local/bin/fullclear-garde-xfwm4 >/dev/null
 docker cp xfce/fullclear-sonde-xfwm4 poste-garde:/usr/local/bin/fullclear-sonde-xfwm4 >/dev/null
 docker cp xfce/fullclear-session-xfce poste-garde:/usr/local/bin/fullclear-session-xfce >/dev/null
 docker cp xfce/fullclear-session-xfce.desktop poste-garde:/etc/xdg/autostart/fullclear-session-xfce.desktop >/dev/null
@@ -52,6 +54,7 @@ lancements() { dans cat /tmp/lancements 2>/dev/null | wc -l; }
 journal() { dans journalctl -t fullclear-xfwm4 --no-pager -o cat 2>/dev/null; }
 gardien() { dans pgrep -u employe -f "[f]ullclear-garde-xfwm4" >/dev/null; }
 
+if [ -z "${GARDIEN:-}" ]; then
 echo "1. Témoin, sans gardien"
 dans chmod 644 /usr/local/bin/fullclear-garde-xfwm4; session 1; sleep 25
 ! vivant && ok "xfwm4 mort au démarrage : pas relancé par la session (défaut reproduit, $(lancements) lancement)" || ko "témoin : xfwm4 relancé sans gardien, l'essai ne prouve rien"
@@ -131,17 +134,53 @@ for cas in neuf garder; do
 done
 dans rm -f /opt/delai
 
+fi
+
 echo "8. Barre cachée après une relance ; xfwm4 lent"
 visibles() { dans runuser -u employe -- env DISPLAY=:5 bash -c 'for f in $(xwininfo -root -tree | grep "\"xfce4-panel\" \"Xfce4-panel\"" | grep -v " 10x10+" | grep -o "0x[0-9a-f]*"); do xwininfo -id $f; done' 2>/dev/null | grep -c "Map State: IsViewable" || true; }
 image() { dans bash -c 'DISPLAY=:5 import -window root png:- | convert - -crop 400x20+0+0 +repage -scale 40x2! txt:- | md5sum' 2>/dev/null; }
+# Combien de barres au plus en même temps ? Relevé en continu pendant chaque relance.
+dans bash -c 'cat > /opt/compter.sh' <<'E3'
+# Sans « xfce4-panel -q » : c'est l'ordre de fermeture, pas une barre. Détail de chaque croisement dans /tmp/croisements.
+echo 0 > /tmp/barres; : > /tmp/croisements; m=0
+for _ in $(seq 1500); do
+  l="$(pgrep -u employe -x xfce4-panel | while read -r p; do tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null; echo; done | grep -vE -- ' (-q|--quit) ?$|^$')"; n="$(grep -c . <<< "$l")"
+  [ "$n" -le 1 ] || echo "$l" >> /tmp/croisements; [ "$n" -le "$m" ] || { m="$n"; echo "$m" > /tmp/barres; }; sleep 0.04
+done
+E3
+for tour in $(seq "${TOURS_BARRE:-3}"); do
 dans journalctl --rotate >/dev/null 2>&1; dans journalctl --vacuum-time=1s >/dev/null 2>&1; session 0; attendre 40 vivant; sleep 20
 n="$(visibles)"; avant="$(image)"; [ "$n" = 2 ] && ! journal | grep "relance de la barre" >/dev/null && ok "session normale : 2 barres visibles, aucune relance de la barre" || ko "session normale ($n barres) : $(journal)"
 dans mv /opt/vrai/xfwm4 /opt/vrai/cache; dans pkill -KILL -u employe -x xfwm4; sleep 1
 dans runuser -u employe -- env DISPLAY=:5 bash -c 'for f in $(xwininfo -root -tree | grep "\"xfce4-panel\" \"Xfce4-panel\"" | grep -v " 10x10+" | grep -o "0x[0-9a-f]*"); do xdotool windowunmap $f; done'
-sleep 2; [ -n "$avant" ] && [ "$(visibles)" = 0 ] && [ "$(image)" != "$avant" ] && ok "témoin : barre et dock cachés, absents de l'image" || ko "témoin : barre encore visible"
+docker exec -d poste-garde bash /opt/compter.sh; sleep 2; [ -n "$avant" ] && [ "$(visibles)" = 0 ] && [ "$(image)" != "$avant" ] && ok "témoin : barre et dock cachés, absents de l'image" || ko "témoin : barre encore visible"
 dans mv /opt/vrai/cache /opt/vrai/xfwm4
 attendre 60 sh -c 'docker exec poste-garde journalctl -t fullclear-xfwm4 --no-pager -o cat | grep -q "relance de la barre (1 sur 5)"' || true; for _ in $(seq 40); do [ "$(visibles)" != 2 ] || break; sleep 1; done; sleep 12
 [ "$(visibles)" = 2 ] && [ "$(image)" = "$avant" ] && [ "$(journal | grep -c "relance de la barre")" = 1 ] && ok "barre relancée une seule fois, visible à l'image comme avant" || ko "barre ($(visibles) visibles) : $(journal)"
+[ "$(dans cat /tmp/barres)" = 1 ] && [ "$(dans pgrep -u employe -xc xfce4-panel || true)" = 1 ] && ok "passage $tour : jamais deux barres à la fois, une à la fin" || ko "passage $tour : $(dans cat /tmp/barres) barre(s) au plus ($(dans sort -u /tmp/croisements | tr '\n' ';')), $(dans pgrep -u employe -xc xfce4-panel || true) à la fin"
+dans pkill -f /opt/compter.sh || true
+done
+[ -z "${GARDIEN:-}" ] || exit "$echecs"
+
+echo "   Barre arrêtée, écran verrouillé"
+dans bash -c 'printf "#!/bin/sh\n[ ! -e /opt/verrou-apres ] || pgrep -u employe -x xfce4-panel >/dev/null || { echo verrouille; exit; }\n[ -e /opt/ferme ] && echo verrouille || echo ouvert\n" > /usr/local/bin/fullclear-verrou; chmod 755 /usr/local/bin/fullclear-verrou'
+panneaux() { dans pgrep -u employe -xc xfce4-panel || true; }
+dans pkill -KILL -u employe -x xfce4-panel; sleep 2; [ "$(panneaux)" = 0 ] && ok "pas relancée par xfce4-session : le gardien seul s'en charge" || ko "barre relancée par xfce4-session"
+for _ in $(seq 40); do [ "$(visibles)" != 2 ] || break; sleep 1; done; sleep 8; [ "$(visibles)" = 2 ] && [ "$(panneaux)" = 1 ] && ok "barre tuée en pleine session : revenue, une seule" || ko "barre tuée : $(visibles) visibles, $(panneaux) en marche : $(journal | tail -2)"
+dans touch /opt/ferme; dans pkill -KILL -u employe -x xfce4-panel; sleep 25; [ "$(panneaux)" = 0 ] && ok "barre morte écran verrouillé : rien n'est lancé en 25 s" || ko "barre lancée écran verrouillé"
+dans rm /opt/ferme; for _ in $(seq 40); do [ "$(visibles)" != 2 ] || break; sleep 1; done; [ "$(visibles)" = 2 ] && ok "écran ouvert : barre revenue" || ko "barre pas revenue après le verrou : $(journal | tail -2)"
+# Verrou posé entre la fermeture de l'ancienne barre et le lancement de la nouvelle.
+dans touch /opt/verrou-apres
+dans runuser -u employe -- env DISPLAY=:5 bash -c 'for f in $(xwininfo -root -tree | grep "\"xfce4-panel\" \"Xfce4-panel\"" | grep -v " 10x10+" | grep -o "0x[0-9a-f]*"); do xdotool windowunmap $f; done'; dans pkill -KILL -u employe -x xfwm4
+for _ in $(seq 60); do [ "$(panneaux)" != 0 ] || break; sleep 1; done; [ "$(panneaux)" = 0 ] || ko "témoin : ancienne barre pas fermée"
+sleep 20; [ "$(panneaux)" = 0 ] && ok "verrou posé pendant la relance : la nouvelle barre attend" || ko "barre lancée pendant le verrouillage"
+dans rm /opt/verrou-apres; for _ in $(seq 40); do [ "$(visibles)" != 2 ] || break; sleep 1; done; [ "$(visibles)" = 2 ] && [ "$(panneaux)" = 1 ] && ok "puis revenue après le mot de passe, une seule" || ko "barre pas revenue : $(journal | tail -2)"
+dans rm -f /usr/local/bin/fullclear-verrou
+# Barre qui meurt toujours : 5 relances au plus.
+dans journalctl --rotate >/dev/null 2>&1; dans journalctl --vacuum-time=1s >/dev/null 2>&1; session 0; for _ in $(seq 60); do [ "$(visibles)" != 2 ] || break; sleep 1; done; sleep 10
+dans bash -c 'mv /usr/bin/xfce4-panel /opt/panneau; printf "#!/bin/sh\nexit 1\n" > /usr/bin/xfce4-panel; chmod 755 /usr/bin/xfce4-panel; pkill -KILL -u employe -x xfce4-panel'
+sleep 110; [ "$(journal | grep -c "relance de la barre (")" = 5 ] && journal | grep "abandon" >/dev/null && ok "barre qui meurt toujours : 5 relances, puis abandon noté" || ko "borne de la barre : $(journal | tail -3)"
+dans mv /opt/panneau /usr/bin/xfce4-panel
 dans bash -c 'cp /usr/bin/xfwm4 /root/faux; printf "#!/bin/sh\necho x >> /tmp/lancements\nsleep 110\nexec /opt/vrai/xfwm4 \"\$@\"\n" > /usr/bin/xfwm4'
 dans journalctl --rotate >/dev/null 2>&1; dans journalctl --vacuum-time=1s >/dev/null 2>&1; session 0
 attendre 120 sh -c 'docker exec poste-garde journalctl -t fullclear-xfwm4 --no-pager -o cat | grep -q "vivant mais pas prêt"' && attendre 90 barre && sleep 12 && [ "$(lancements)" = 1 ] && [ "$(relances)" = 0 ] && [ "$(visibles)" = 2 ] \

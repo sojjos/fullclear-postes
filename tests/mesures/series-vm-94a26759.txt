@@ -1,0 +1,112 @@
+Séries en machine virtuelle (tests/vm/), 23 décembre 2026, 20:06 à 22:23 UTC, version 94a267598f1d45ad69f731d90099caab731ed135.
+Xubuntu 26.04.1, QEMU sans accélération, veille simulée (freezer) : ne vaut pas pour le vrai matériel ni pour l'horloge après une vraie veille.
+
+#### 20:06:45 pose
+b1aaaa1ab9d4bd78c6fafcf1819f1779fb3e40a56f3d6ae55841cfb0c09df0eb xfce/fullclear-verrou
+b67016cc28b0f8033b1a146449dfeb2dab3b449e22095559b29538fdd5f33583 xfce/ecran-couvert
+827f0f41b699392f93a103200e83b050ca1e14ff1f3f399277985ec76e5ff86f xfce/fullclear-veille
+e42d53d69a2b3b1968e08334c493e1602c11b21bdb777c519564403840bf9941 xfce/fullclear-garde-xfwm4
+b50e104eee50e80749078f4e3b1129ca04a877fb62e1b249d1fe9f2c12a36776 xfce/fullclear-demarrer-xfwm4
+0a56340cc5a4f0fc2c9bcba38b5890fd0f310bf67927d58931543694ccee82f9 les 30 fichiers à la suite
+30 fichiers sur 30 posés et comparés. Redémarrer la VM avant les essais (logind, session).
+relance
+#### 20:09:05 version
+2026-12-23 21:08:22
+b50e104eee50e80749078f4e3b1129ca04a877fb62e1b249d1fe9f2c12a36776  /usr/local/bin/fullclear-demarrer-xfwm4
+e42d53d69a2b3b1968e08334c493e1602c11b21bdb777c519564403840bf9941  /usr/local/bin/fullclear-garde-xfwm4
+a809c0c1a8422c797a214dc7257e3a8be96fd7f264b7324663bc0f41a62c2943  /usr/local/bin/fullclear-session-xfce
+661ac4a22f31b3020883c29e8c8c8ae349cc149704f606d96b6ce7d7fef05883  /usr/local/bin/fullclear-sonde-xfwm4
+827f0f41b699392f93a103200e83b050ca1e14ff1f3f399277985ec76e5ff86f  /usr/local/bin/fullclear-veille
+b1aaaa1ab9d4bd78c6fafcf1819f1779fb3e40a56f3d6ae55841cfb0c09df0eb  /usr/local/bin/fullclear-verrou
+b67016cc28b0f8033b1a146449dfeb2dab3b449e22095559b29538fdd5f33583  /usr/local/lib/fullclear/ecran-couvert
+t 120000000
+#### 20:10:49 connexions
+compte    xfwm4 prêt   barre dock  mort secours  constaté
+essai1    40 s         oui   oui   0    non      341 s   bon
+essai2    46 s         oui   oui   0    non      301 s   bon
+essai3    42 s         oui   oui   0    non      315 s   bon
+essai4    38 s         oui   oui   0    non      268 s   bon
+essai5    39 s         oui   oui   0    non      270 s   bon
+#### 20:46:45 barre
+1 : bon, 2369 images (pire trou 25 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 20 s
+2 : bon, 2220 images (pire trou 19 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 22 s
+3 : bon, 2275 images (pire trou 24 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 23 s
+4 : bon, 2259 images (pire trou 21 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 23 s
+5 : bon, 2421 images (pire trou 20 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 18 s
+Barre tuée écran verrouillé : 5 bons sur 5 comptés, 5 voulus
+#### 20:53:08 horloge
+Veille : couvert 2.0 s avant de dormir ; retenue rendue 9.9 s après l'annonce
+Horloge du noyau arrêtée 0.0 s : l'effet d'une vraie veille sur l'horloge reste À VOIR SUR LE SURFACE.
+Écran couvert à 2723.52 s ; lanceur neuf parti à 2792.72 s ; /proc/uptime : 2793.39 s.
+Rouvert : True ; resté ouvert 20 s : True ; nouvelle demande prise : True (couvert à 2837.91 s)
+Horloge après une veille : bon
+#### 20:55:56 morts
+1 écran au repos : bon, 1419 images, une toutes les 7 ms (pire 22), rien de visible
+2 pendant la saisie : bon, 1304 images, une toutes les 8 ms (pire 17), rien de visible
+3 écran au repos : bon, 1520 images, une toutes les 7 ms (pire 17), rien de visible
+4 pendant la saisie : bon, 1379 images, une toutes les 7 ms (pire 16), rien de visible
+5 écran au repos : bon, 1257 images, une toutes les 8 ms (pire 22), rien de visible
+6 pendant la saisie : bon, 1252 images, une toutes les 8 ms (pire 18), rien de visible
+7 écran au repos : bon, 1431 images, une toutes les 7 ms (pire 14), rien de visible
+8 pendant la saisie : bon, 1364 images, une toutes les 7 ms (pire 22), rien de visible
+9 écran au repos : bon, 1190 images, une toutes les 8 ms (pire 36), rien de visible
+10 pendant la saisie : bon, 1420 images, une toutes les 7 ms (pire 19), rien de visible
+11 écran au repos : bon, 1415 images, une toutes les 7 ms (pire 18), rien de visible
+12 pendant la saisie : bon, 1285 images, une toutes les 8 ms (pire 18), rien de visible
+13 écran au repos : bon, 1291 images, une toutes les 8 ms (pire 20), rien de visible
+14 pendant la saisie : bon, 1366 images, une toutes les 7 ms (pire 17), rien de visible
+15 écran au repos : bon, 1448 images, une toutes les 7 ms (pire 16), rien de visible
+16 pendant la saisie : bon, 1464 images, une toutes les 7 ms (pire 19), rien de visible
+17 écran au repos : bon, 1287 images, une toutes les 8 ms (pire 25), rien de visible
+18 pendant la saisie : bon, 1378 images, une toutes les 7 ms (pire 27), rien de visible
+19 écran au repos : bon, 1514 images, une toutes les 7 ms (pire 15), rien de visible
+20 pendant la saisie : bon, 1138 images, une toutes les 9 ms (pire 18), rien de visible
+xfwm4 tué écran verrouillé : 20 bons sur 20 comptés, 20 voulus
+#### 21:16:06 reverrouillage
+1 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.2 s avant de dormir ; retenue rendue 10.0 s après l'annonce
+2 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.6 s avant de dormir ; retenue rendue 6.2 s après l'annonce
+3 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.0 s avant de dormir ; retenue rendue 7.0 s après l'annonce
+4 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.1 s avant de dormir ; retenue rendue 5.1 s après l'annonce
+5 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 1.9 s avant de dormir ; retenue rendue 4.6 s après l'annonce
+6 : bon, session visible 74 s de suite après le mot de passe ; veille : couvert 1.9 s avant de dormir ; retenue rendue 7.6 s après l'annonce
+7 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.2 s avant de dormir ; retenue rendue 6.1 s après l'annonce
+8 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.2 s avant de dormir ; retenue rendue 8.2 s après l'annonce
+9 : bon, session visible 74 s de suite après le mot de passe ; veille : couvert 2.1 s avant de dormir ; retenue rendue 9.2 s après l'annonce
+10 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.3 s avant de dormir ; retenue rendue 5.5 s après l'annonce
+Pas de reverrouillage : 10 bons sur 10 comptés, 10 voulus
+#### 21:46:25 veille simple
+Délai de logind : t 120000000
+simple 1 : bon, couvert 1.7 s avant de dormir ; retenue rendue 4.8 s après l'annonce
+simple 2 : bon, couvert 2.0 s avant de dormir ; retenue rendue 5.0 s après l'annonce
+simple 3 : bon, couvert 2.1 s avant de dormir ; retenue rendue 6.4 s après l'annonce
+simple 4 : bon, couvert 2.4 s avant de dormir ; retenue rendue 6.8 s après l'annonce
+Veille simple : 4 bons sur 4 comptés, 4 voulus
+#### 21:53:10 veille capture
+Délai de logind : t 120000000
+capture 1 : bon, couvert 2.0 s avant de dormir ; retenue rendue 7.0 s après l'annonce
+capture 2 : bon, couvert 2.4 s avant de dormir ; retenue rendue 6.5 s après l'annonce
+capture 3 : bon, couvert 1.9 s avant de dormir ; retenue rendue 6.0 s après l'annonce
+capture 4 : bon, couvert 2.6 s avant de dormir ; retenue rendue 7.9 s après l'annonce
+Veille capture : 4 bons sur 4 comptés, 4 voulus
+#### 22:00:53 veille menu
+Délai de logind : t 120000000
+menu 1 : bon, couvert 2.3 s avant de dormir ; retenue rendue 7.7 s après l'annonce
+menu 2 : bon, couvert 2.1 s avant de dormir ; retenue rendue 6.6 s après l'annonce
+menu 3 : bon, couvert 2.2 s avant de dormir ; retenue rendue 7.3 s après l'annonce
+menu 4 : bon, couvert 2.2 s avant de dormir ; retenue rendue 6.3 s après l'annonce
+Veille menu : 4 bons sur 4 comptés, 4 voulus
+#### 22:08:39 veille inactivite
+Délai de logind : t 120000000
+inactivite 1 : bon, couvert 2.2 s avant de dormir ; retenue rendue 8.9 s après l'annonce
+inactivite 2 : bon, couvert 1.8 s avant de dormir ; retenue rendue 7.6 s après l'annonce
+inactivite 3 : bon, couvert 3.2 s avant de dormir ; retenue rendue 5.2 s après l'annonce
+inactivite 4 : bon, couvert 2.7 s avant de dormir ; retenue rendue 7.6 s après l'annonce
+Veille inactivite : 4 bons sur 4 comptés, 4 voulus
+#### 22:16:18 veille energie
+Délai de logind : t 120000000
+energie 1 : bon, couvert 4.3 s avant de dormir ; retenue rendue 0.8 s après l'annonce
+energie 2 : bon, couvert 3.4 s avant de dormir ; retenue rendue 0.6 s après l'annonce
+energie 3 : bon, couvert 3.7 s avant de dormir ; retenue rendue 0.6 s après l'annonce
+energie 4 : bon, couvert 3.9 s avant de dormir ; retenue rendue 0.9 s après l'annonce
+Veille energie : 4 bons sur 4 comptés, 4 voulus
+#### 22:22:59 FIN

@@ -2,6 +2,11 @@
 # Configuration de base de tous les postes : SSSD, dconf, mises à jour de sécurité, RustDesk.
 # Usage : ansible-playbook site.yml -e @coffre.yml --ask-vault-pass --ask-become-pass
 #         (ajouter --limit fc-poste-a1b2c3 pour un seul poste)
+#
+# Pendant tout le passage, le poste tient le verrou d'installation (/run/fullclear/installation.lock, le même que
+# installer-poste.sh) : sinon la mise à jour automatique, relancée par son timer, remettrait la version publiée par-dessus
+# la version en cours de pose. Ansible n'a pas de processus qui dure sur le poste : une unité systemd passagère tient le
+# verrou (fullclear-role). Rendu à la fin, même en cas d'échec ; 2 heures au plus si le lancement est coupé net.
 - name: Configurer les postes Full Clear
   hosts: postes
   become: true
@@ -9,5 +14,57 @@
   module_defaults:
     ansible.builtin.apt:
       lock_timeout: 600
-  roles:
-    - role: base
+  tasks:
+    - name: Poser la configuration en tenant le verrou d'installation
+      block:
+        - name: Prendre le verrou d'installation du poste
+          ansible.builtin.shell: |
+            set -eu
+            if systemctl is-active -q fullclear-role.service; then
+              echo "un autre passage de site.yml tient déjà ce poste, ou a été coupé net." >&2
+              echo "S'il n'y en a pas : sudo systemctl stop fullclear-role, puis relancer." >&2; exit 1
+            fi
+            install -d -m 0700 -o root -g root /run/fullclear
+            rm -f /run/fullclear/role-tient
+            ( umask 077; : >> /run/fullclear/installation.lock )
+            systemd-run --quiet --collect --unit=fullclear-role --description="Full Clear : verrou d'installation tenu par site.yml" \
+              --property=RuntimeMaxSec=7200 --property=TimeoutStopSec=5 --property="ExecStopPost=/usr/bin/rm -f /run/fullclear/role-tient" \
+              /usr/bin/flock -w 900 /run/fullclear/installation.lock /bin/sh -c 'touch /run/fullclear/role-tient; exec sleep 7200'
+            for i in 1 2 3 4 5 6; do [ ! -e /run/fullclear/role-tient ] || exit 0; sleep 0.5; done
+          register: site_verrou
+          changed_when: false
+          when: ansible_facts.service_mgr == 'systemd'
+
+        # Une installation ou une mise à jour est en cours sur le poste : on attend qu'elle finisse, 15 minutes au plus.
+        - name: Attendre le verrou d'installation (15 minutes au plus)
+          ansible.builtin.command: test -e /run/fullclear/role-tient
+          register: site_verrou_tenu
+          until: site_verrou_tenu.rc == 0
+          retries: 185
+          delay: 5
+          changed_when: false
+          when: ansible_facts.service_mgr == 'systemd'
+
+        - name: Appliquer le rôle base
+          ansible.builtin.import_role:
+            name: base
+
+        - name: Finir les redémarrages demandés par le rôle avant de rendre le verrou
+          ansible.builtin.meta: flush_handlers
+      always:
+        - name: Remettre les dépôts tiers mis en pause
+          ansible.builtin.include_role:
+            name: base
+            tasks_from: depots-remise.yml
+
+        # Refus parce qu'un autre passage le tient : ce n'est pas le nôtre, on n'y touche pas.
+        - name: Rendre le verrou d'installation du poste
+          ansible.builtin.systemd_service:
+            name: fullclear-role.service
+            state: stopped
+          changed_when: false
+          failed_when: false
+          when:
+            - site_verrou is defined
+            - site_verrou is not skipped
+            - site_verrou is not failed

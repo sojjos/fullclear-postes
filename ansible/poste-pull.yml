@@ -25,5 +25,14 @@
   module_defaults:
     ansible.builtin.apt:
       lock_timeout: 600
-  roles:
-    - role: base
+  tasks:
+    - name: Appliquer la configuration
+      block:
+        - name: Appliquer le rôle base
+          ansible.builtin.import_role:
+            name: base
+      always:
+        - name: Remettre les dépôts tiers mis en pause
+          ansible.builtin.include_role:
+            name: base
+            tasks_from: depots-remise.yml

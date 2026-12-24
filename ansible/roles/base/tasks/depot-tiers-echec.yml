@@ -1,0 +1,47 @@
+---
+# Appelé en secours quand l'installation d'un paquet d'un dépôt tiers échoue (depot_nom). Si le site a lâché entre la
+# question et le téléchargement : même traitement qu'une panne. Signature invalide ou fichier altéré de CE dépôt : écarté,
+# et échec en fin de rôle (depots-bilan.yml). Toute autre erreur (dépôt d'Ubuntu, paquet cassé) arrête le rôle. Ansible ne dit pas quel dépôt a fait échouer
+# « apt update » : on repose donc la question à celui-ci.
+- name: "Garder l'erreur d'apt ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depot_erreur: "{{ ansible_failed_result.msg | default('erreur inconnue') }}"
+
+- name: "Reposer la question au dépôt ({{ depot_nom }})"
+  ansible.builtin.include_tasks: depot-question.yml
+
+- name: "S'arrêter si ce n'est pas ce dépôt qui a échoué ({{ depot_nom }})"
+  ansible.builtin.fail:
+    msg: "{{ base_depot_erreur }}"
+  when:
+    - base_depots_reponses[depot_nom] | bool
+    - base_depot_erreur is not search('https?://' ~ (base_depot_url | urlsplit('hostname')))
+  vars:
+    base_depot_url: "{{ (base_depots_tiers | selectattr('nom', 'equalto', depot_nom) | first).url }}"
+
+- name: "Refuser ce dépôt s'il est altéré ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depots_refuses: "{{ base_depots_refuses | combine({depot_nom: base_depot_erreur}) }}"
+  when: base_depot_erreur is search(base_depots_signature) or base_depot_erreur is search(base_depots_altere)
+
+- name: "Mettre la source en pause jusqu'à la fin du passage ({{ depot_nom }})"
+  ansible.builtin.lineinfile:
+    path: "{{ (base_depots_tiers | selectattr('nom', 'equalto', depot_nom) | first).source }}"
+    regexp: '^Enabled:'
+    insertbefore: '^Types:'
+    line: "Enabled: no"
+  changed_when: false
+
+- name: "Le noter pour l'état du passage ({{ depot_nom }})"
+  ansible.builtin.copy:
+    dest: /run/fullclear/depots-muets
+    content: "{{ base_depots_muets | union([depot_nom]) | difference(base_depots_refuses.keys() | list) | join(' ') }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  changed_when: false
+
+# En dernier : les tâches de secours héritent de la condition du bloc appelant, « ce dépôt n'est pas muet ».
+- name: "Retenir que ce dépôt ne répond plus ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depots_muets: "{{ base_depots_muets | union([depot_nom]) }}"

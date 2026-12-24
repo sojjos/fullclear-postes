@@ -68,6 +68,11 @@ echo "3b. ISO hors ligne : attente du réseau (Wi-Fi qui se connecte après le d
 dans systemctl is-failed -q sssd 2>/dev/null && ko "SSSD en échec" || ok "SSSD jamais en échec (pas de liaison)"
 dans bash -c 'cp -a /usr/share/fullclear/poste /root/poste-hl && sed -i "s/^HORS_LIGNE=.*/HORS_LIGNE=\"oui\"/" /root/poste-hl/premier-demarrage/tang.conf
   printf "#!/bin/sh\necho installateur-essai \"\$*\"\nexit 1\n" > /root/poste-hl/installer-poste.sh'
+# installer-poste.sh finit avec le code 4 (dépôt de Chrome, Claude ou Tailscale refusé, tout le reste posé et lié).
+dans bash -c 'cp -a /root/poste-hl /root/poste-c4; printf "#!/bin/sh\nmkdir -p /etc/sssd/conf.d; echo x > /etc/sssd/conf.d/90-liaison.conf\necho \"ATTENTION : le poste est installé, sauf un logiciel\"\nexit 4\n" > /root/poste-c4/installer-poste.sh; cp /etc/fullclear/premier-demarrage /root/drapeau'
+dans script -qec "env FC_RACINE=/root/poste-c4 FC_ATTENTE_HEURE=1 FC_LIRE_CONSIGNE=1 FC_ANNUAIRE=127.0.0.1:636 bash /root/poste-c4/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/c4.txt" 2>&1 || true
+grep -q "Installation terminée" "$travail/c4.txt" && ! grep -q "liaison à l'annuaire n'est pas faite" "$travail/c4.txt" && dans test ! -e /etc/fullclear/premier-demarrage && ok "dépôt tiers refusé : installation finie quand même, les mises à jour signées ne sont plus sautées" || { ko "dépôt tiers refusé au premier démarrage"; tail -8 "$travail/c4.txt"; }
+dans bash -c 'rm -f /etc/sssd/conf.d/90-liaison.conf /var/lib/fullclear/finalisation/installation.ok; cp /root/drapeau /etc/fullclear/premier-demarrage; systemctl enable fullclear-premier-demarrage.service' >/dev/null 2>&1
 debut=$(date +%s)
 dans script -qec "env FC_RACINE=/root/poste-hl FC_ATTENTE_RESEAU=8 FC_ANNUAIRE=127.0.0.1:9 bash /root/poste-hl/premier-demarrage/premier-demarrage.sh" /dev/null < /dev/null > "$travail/hl1.txt" 2>&1 || true
 duree=$(( $(date +%s) - debut ))

@@ -1,0 +1,111 @@
+---
+# Clé d'un dépôt tiers (depots-tiers.yml), même règle pour tous. Variables : depot_nom ; cle_relire: true pour la relire
+# tout de suite (signature refusée par apt : le dépôt vient peut-être de changer de sous-clé).
+# La clé en place à la bonne empreinte sert telle quelle et n'est relue qu'une fois par 30 jours (nouvelles sous-clés).
+# Téléchargement impossible, ou réponse qui n'est pas une clé : panne, le rôle continue sans rien changer. Clé d'une AUTRE
+# empreinte, ou plusieurs clés : refusée, dépôt écarté pendant le passage, rien installé depuis lui, et le passage finit en
+# échec (depots-bilan.yml). L'empreinte comparée est celle de la clé PRINCIPALE (première ligne « fpr: ») : une clé attendue
+# ajoutée comme sous-clé à la clé d'un autre ne passe pas.
+# Résultat : base_cles_pretes contient depot_nom si la clé est bonne.
+- name: "Retenir où est la clé du dépôt ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_cle_fichier: "{{ base_cle_depot.cle }}"
+    base_cle_url: "{{ base_cle_depot.cle_url }}"
+    base_cle_empreinte: "{{ base_cle_depot.cle_empreinte }}"
+  vars:
+    base_cle_depot: "{{ base_depots_tiers | selectattr('nom', 'equalto', depot_nom) | first }}"
+
+- name: "Lire la clé déjà en place ({{ depot_nom }})"
+  ansible.builtin.command: "gpg --show-keys --with-colons {{ base_cle_fichier }}"
+  register: base_cle_en_place
+  changed_when: false
+  failed_when: false
+
+- name: "Lire la date de la clé déjà en place ({{ depot_nom }})"
+  ansible.builtin.stat:
+    path: "{{ base_cle_fichier }}"
+  register: base_cle_etat
+
+- name: "Dire si la clé en place est la bonne, et si elle est à relire ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_cle_bonne: >-
+      {{ (base_cle_en_place.stdout_lines | select('match', '^fpr:') | first | default('')) == 'fpr:::::::::' ~ base_cle_empreinte ~ ':'
+         and (base_cle_en_place.stdout_lines | select('match', '^pub:') | list | length) == 1 }}
+    base_cle_vieille: >-
+      {{ (ansible_facts.date_time.epoch | int) - (base_cle_etat.stat.mtime | default(0) | int) > 30 * 86400 }}
+
+# Absente, mauvaise ou vieille de 30 jours. Le dépôt vient de répondre : 5 essais, 15 s entre deux, pour une coupure d'un
+# instant ou un 503 (1 min de plus si la connexion est refusée, 6 min si rien ne répond). Un essai qui dure plus de 3 min (réponse au
+# goutte-à-goutte, que le délai du module ne voit pas) est arrêté par le « timeout » de la tâche et n'est pas refait. Empreinte
+# refusée : pas de nouvel essai, le contrôle vient après.
+- name: "Télécharger la clé du dépôt si besoin ({{ depot_nom }})"
+  when:
+    - depot_nom not in base_depots_muets
+    - not (base_cle_bonne | bool) or (base_cle_vieille | bool) or (cle_relire | default(false) | bool)
+  block:
+    - name: "Télécharger la clé du dépôt ({{ depot_nom }})"
+      ansible.builtin.get_url:
+        url: "{{ base_cle_url }}"
+        dest: "/run/fullclear-cle-{{ depot_nom }}"
+        mode: "0644"
+        force: true
+        timeout: 60
+      timeout: 180
+      register: base_cle_telechargement
+      # Rendu par get_url seulement quand le fichier est reçu, nouveau ou inchangé (http et file).
+      until: base_cle_telechargement.checksum_src is defined
+      retries: 4
+      delay: 15
+      changed_when: false
+  rescue:
+    - name: "Dire que la clé n'a pas pu être reçue ({{ depot_nom }})"
+      ansible.builtin.debug:
+        msg: "Clé du dépôt pas reçue après 5 essais, ou envoi trop lent ({{ depot_nom }}) : celle en place est gardée si elle est bonne."
+
+- name: "Lire l'empreinte de la clé téléchargée ({{ depot_nom }})"
+  ansible.builtin.command: "gpg --show-keys --with-colons /run/fullclear-cle-{{ depot_nom }}"
+  register: base_cle_lue
+  changed_when: false
+  failed_when: false
+  when: base_cle_telechargement.checksum_src is defined
+
+- name: "Dire ce qu'est la clé téléchargée ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    # Aucune clé dans la réponse (page d'erreur) : ni bonne, ni refusée.
+    base_cle_recue_bonne: "{{ base_cle_recue_pub == 1 and base_cle_recue_fpr == 'fpr:::::::::' ~ base_cle_empreinte ~ ':' }}"
+    base_cle_recue_vide: "{{ base_cle_recue_pub == 0 }}"
+  vars:
+    base_cle_recue_pub: "{{ base_cle_lue.stdout_lines | default([]) | select('match', '^pub:') | list | length }}"
+    base_cle_recue_fpr: "{{ base_cle_lue.stdout_lines | default([]) | select('match', '^fpr:') | first | default('') }}"
+
+- name: "Refuser une clé d'une autre empreinte ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_depots_muets: "{{ base_depots_muets | union([depot_nom]) }}"
+    base_depots_refuses: "{{ base_depots_refuses | combine({depot_nom: base_cle_refus}) }}"
+  vars:
+    base_cle_refus: "clé d'une autre empreinte"
+  when: not (base_cle_recue_bonne | bool) and not (base_cle_recue_vide | bool)
+
+- name: "Installer la clé du dépôt au format apt ({{ depot_nom }})"
+  ansible.builtin.shell: |
+    set -o pipefail
+    lue="/run/fullclear-cle-{{ depot_nom }}"; cle="{{ base_cle_fichier }}"
+    gpg --dearmor < "$lue" > "$lue.gpg" || exit 1
+    if cmp -s "$lue.gpg" "$cle"; then touch "$cle"; echo INCHANGE
+    else install -m 0644 -o root -g root "$lue.gpg" "$cle"; echo MODIFIE; fi
+    rm -f "$lue" "$lue.gpg"
+  args:
+    executable: /bin/bash
+  register: base_cle_installee
+  changed_when: "'MODIFIE' in base_cle_installee.stdout"
+  when: base_cle_recue_bonne | bool
+
+- name: "Retenir que la clé est prête ({{ depot_nom }})"
+  ansible.builtin.set_fact:
+    base_cles_pretes: "{{ base_cles_pretes | union([depot_nom]) }}"
+  when: ((base_cle_bonne | bool) or base_cle_installee is not skipped) and depot_nom not in base_depots_refuses
+
+- name: "Dire que le dépôt est repris plus tard ({{ depot_nom }})"
+  ansible.builtin.debug:
+    msg: "Dépôt injoignable ({{ depot_nom }}) : rien n'est changé à ce logiciel, repris à la prochaine mise à jour signée."
+  when: depot_nom not in base_depots_refuses and (depot_nom in base_depots_muets or depot_nom not in base_cles_pretes)
