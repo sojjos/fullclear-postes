@@ -26,7 +26,8 @@ dans bash -c 'mkdir -p /opt/power /etc/systemd/system/systemd-suspend.service.d;
   cat > /opt/dormir.sh; echo 1 > /opt/duree; echo 0 > /opt/code; systemctl daemon-reload; systemctl restart systemd-logind' <<'P'
 t="$(date +%s.%N)"
 echo "$t $(python3 -I /root/verrou-xfwm4.py voir | tr ' ' ',') $(stat -c %.Y /run/user/*/fullclear-verrou:5/actif 2>/dev/null || echo 0)" >> /opt/sommeils
-sleep "$(cat /opt/duree)"; exit "$(cat /opt/code)"
+# /opt/geler : programmes de l'employé figés pendant le sommeil, comme dans une vraie veille.
+[ ! -e /opt/geler ] || pkill -STOP -u employe; sleep "$(cat /opt/duree)"; [ ! -e /opt/geler ] || pkill -CONT -u employe; exit "$(cat /opt/code)"
 P
 [ "$(dans busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspend)" = 's "yes"' ] || { ko "veille simulée impossible"; exit 1; }
 
@@ -140,6 +141,30 @@ for d in 0 0.5 1; do for v in "" " et inactivité"; do
   bon "$r" && ok "veille$v $d s après le mot de passe : ${r#bon } s" || ko "veille$v $d s après le mot de passe : $r"; remettre "après le mot de passe"
 done; done
 
+echo "3 bis. Mot de passe tapé, puis veille aussitôt, vérification lente (Z2)"
+# Vérification ralentie de 3 s, après la saisie (annuaire lent) : elle est en cours quand le PC s'endort, et finirait au réveil.
+dans bash -c 'cp /etc/pam.d/common-auth /opt/common-auth; printf "#!/bin/sh\nsleep 3\n" > /opt/lent.sh; chmod 755 /opt/lent.sh; echo "auth optional pam_exec.so quiet /opt/lent.sh" >> /etc/pam.d/common-auth; touch /opt/geler; echo 2 > /opt/duree'
+ses xflock4; t="$(date +%s)"; mdp Essai-Verrou-1; attendre 10 etat ouvert && [ $(($(date +%s) - t)) -ge 5 ] && ok "témoin : sans veille, ce mot de passe ouvre, en 3 s de plus" || ko "témoin de la vérification lente"
+for d in 0 0.5 1.5; do
+  ses xflock4; sleep 1; mdp Essai-Verrou-1; sleep $d; r="$(dormir 30)"; attendre 15 eveille || ko "pas réveillé"
+  n=0; for _ in $(seq 40); do ! dans pgrep -u employe -x xsecurelock >/dev/null || ! couvert || n=$((n + 1)); sleep 0.15; done
+  bon "$r" && [ $n = 40 ] && cache && ok "veille $d s après le mot de passe : au réveil, écran fermé sans nouvelle saisie (${r#bon } s)" || ko "veille $d s après le mot de passe : $r, couvert $n fois sur 40 au réveil"
+  ! couvert || { mdp Essai-Verrou-1; attendre 15 etat ouvert; } || ko "nouvelle saisie après le réveil"; sleep 2; etat ouvert || ko "reverrouillé après la nouvelle saisie"
+done
+# Veille ratée après l'annonce, puis veille refusée (jamais annoncée) : la saisie marche tout de suite, du premier coup.
+dans bash -c 'echo 1 > /opt/code; echo 0 > /opt/duree'
+for i in 1 2 3; do
+  ses xflock4; sleep 1; r="$(dormir 30)"; attendre 10 eveille || ko "veille ratée : encore en préparation"; mdp Essai-Verrou-1
+  attendre 8 etat ouvert && sleep 2 && etat ouvert && ok "veille ratée $i : mot de passe tapé aussitôt, accepté du premier coup" || { ko "veille ratée $i : mot de passe refusé"; mdp Essai-Verrou-1; attendre 8 etat ouvert || true; }
+done
+dans bash -c 'echo 0 > /opt/code; echo 2 > /opt/duree'
+docker exec -d $C systemd-inhibit --what=sleep --mode=block --who=essai --why=essai sleep 25; sleep 1; ses xflock4; a="$(sommeils)"
+dans runuser -u employe -- systemctl suspend >/dev/null 2>&1 && ko "témoin : veille pas refusée" || true; mdp Essai-Verrou-1
+attendre 8 etat ouvert && [ "$(sommeils)" = "$a" ] && ok "veille refusée par un autre programme : mot de passe accepté du premier coup" || ko "veille refusée : mot de passe refusé"
+bloquants() { dans systemd-inhibit --list --no-legend 2>/dev/null | grep -c "^essai .*block" || true; }
+[ "$(bloquants)" = 1 ] || ko "témoin : programme qui refuse la veille déjà fini"; dans pkill -f "why=essai sleep 25" || true; sleep 1; [ "$(bloquants)" = 0 ] || ko "veille encore refusée pour la suite"
+dans bash -c 'cp /opt/common-auth /etc/pam.d/common-auth; rm -f /opt/geler; echo 1 > /opt/duree'
+
 echo "4. Veilles qui se suivent, veille ratée, logind relancé"
 r="$(dormir)"; attendre 10 eveille; r2="$(dormir)"; bon "$r" && bon "$r2" && ok "deux veilles de suite sans déverrouiller : ${r#bon } s puis ${r2#bon } s" || ko "deux veilles : $r, $r2"; remettre "deux veilles"; r="$(dormir)"; bon "$r" && ok "puis une troisième, écran ouvert : ${r#bon } s" || ko "troisième : $r"; remettre "troisième"
 dans bash -c 'echo 1 > /opt/code'; r="$(dormir)"; attendre 10 eveille; attendre 2 retenue && bon "$r" && ok "veille ratée : écran couvert, retenue reprise en 2 s au plus" || ko "veille ratée : $r, $(retenues) retenue(s)"
@@ -236,11 +261,42 @@ dans bash -c 'cp /opt/vrai-pgrep /usr/bin/pgrep; rm -f /opt/vrai-pgrep; cp /opt/
 # Mot de passe accepté juste AVANT le réveil, fin de xsecurelock pas encore lue par son lanceur (figé ici exprès) : la pose est
 # oubliée et l'écran reverrouillé. Gardée, son code 0 aurait laissé l'écran ouvert au réveil (Z1).
 session; rose; dans bash -c 'echo 9 > /opt/duree'; a="$(sommeils)"; dans systemctl suspend; attendre 20 sh -c "[ \"\$(docker exec $C sh -c 'cat /opt/sommeils | wc -l')\" -gt $a ]" || ko "pas endormi"
-x="$(dans pgrep -u employe -x xsecurelock)"; p="$(dans ps -o ppid= -p "$x" | tr -d ' ')"; dans kill -STOP "$p"; mdp Essai-Verrou-1; sleep 1
+x="$(dans pgrep -u employe -x xsecurelock)"; p="$(dans ps -o ppid= -p "$x" | tr -d ' ')"; dans kill -STOP "$p"; dans pkill -STOP -u employe -x fullclear-veill   # sinon il annule la saisie
+mdp Essai-Verrou-1; sleep 1
 [ "$(dans ps -o stat= -p "$x" | cut -c1)" = Z ] && [ "$(preparation)" = 1 ] || ko "témoin : xsecurelock pas fini sans être lu, ou déjà réveillé"
-attendre 15 eveille || ko "pas réveillé"; sleep 1.5; dans kill -CONT "$p"; sleep 4
+attendre 15 eveille || ko "pas réveillé"; dans pkill -CONT -u employe -x fullclear-veill; sleep 1.5; dans kill -CONT "$p"; sleep 4
 couvert && cache && ok "xsecurelock fini mais pas lu au réveil : pose oubliée, écran reverrouillé" || ko "xsecurelock fini mais pas lu : écran ouvert au réveil"
 dans bash -c 'echo 1 > /opt/duree'; ! couvert || ouvrir || ko "déverrouillage"
+# PC très lent au réveil (Z4) : le juge met 1,5 s à répondre, et xsecurelock ne lit qu'après son contrôle le « oui » d'un mot de passe
+# donné AVANT le réveil. Ce n'est pas une saisie d'après le réveil : écran reverrouillé. Vérification ralentie : le temps de figer.
+for d in 2.6 4.6; do   # lu pendant la réponse du juge, puis bien après
+session; rose; dans bash -c 'cp /etc/pam.d/common-auth /opt/common-auth; echo "auth optional pam_exec.so quiet /opt/lent.sh" >> /etc/pam.d/common-auth; echo 14 > /opt/duree'; a="$(sommeils)"; dans systemctl suspend; attendre 20 sh -c "[ \"\$(docker exec $C sh -c 'cat /opt/sommeils | wc -l')\" -gt $a ]" || ko "pas endormi"
+x="$(dans pgrep -u employe -x xsecurelock)"; dans pkill -STOP -u employe -x fullclear-veill; mdp Essai-Verrou-1; sleep 0.5; dans kill -STOP "$x"; sleep 4
+dans ps -u employe -o stat=,comm= | grep "^Z.*auth_x11" >/dev/null && [ "$(preparation)" = 1 ] || ko "témoin : mot de passe pas accepté pendant la veille, ou xsecurelock l'a déjà lu"
+J=/usr/local/lib/fullclear/ecran-couvert; dans cat $J > "$travail/juge"; dans tee /opt/vrai-juge < "$travail/juge" >/dev/null; dans chmod 755 /opt/vrai-juge
+printf '#!/bin/sh\nr="$(/opt/vrai-juge "$@")"; c=$?; sleep 1.5; echo "$r"; exit $c\n' | dans tee $J >/dev/null
+attendre 20 eveille || ko "pas réveillé"; dans pkill -CONT -u employe -x fullclear-veill; sleep $d; dans kill -CONT "$x"; sleep 12
+dans tee $J < "$travail/juge" >/dev/null; sleep 2; couvert && cache && ok "juge lent, ancien mot de passe lu $d s après le réveil : écran reverrouillé" || ko "juge lent, ancien mot de passe lu $d s après : écran ouvert au réveil"
+dans bash -c 'echo 1 > /opt/duree; cp /opt/common-auth /etc/pam.d/common-auth'; ! couvert || ouvrir || ko "déverrouillage"
+done
+# Juge qui répond toujours « non » au réveil (Z5 ; dossier qui n'accepte plus aucun fichier) : une saisie d'APRÈS le réveil n'est pas
+# prise pour une ancienne. Dix bons mots de passe, un seul verrou à chaque fois. PC lent imité : xsecurelock est
+# figé pendant le contrôle du mot de passe et ne lit la fin de la saisie que 0,3 s après.
+dans tee /opt/lire-tard.sh >/dev/null <<'P'
+x="$(pgrep -u employe -x xsecurelock)"; kill -STOP "$x"
+for _ in $(seq 500); do if ps -u employe -o stat=,comm= | grep "^Z.*auth_x11" >/dev/null; then echo retenu; break; fi; sleep 0.02; done
+sleep 0.3; kill -CONT "$x"
+P
+dans bash -c 'printf "#!/bin/sh\nsleep 2\n" > /opt/lent2.sh; chmod 755 /opt/lent2.sh; cp /etc/pam.d/common-auth /opt/common-auth; echo "auth optional pam_exec.so quiet /opt/lent2.sh" >> /etc/pam.d/common-auth'
+session; rose; dans bash -c 'echo 4 > /opt/duree'; bons=0; retenus=0; dans cat $J > "$travail/juge"
+for i in $(seq 10); do
+  a="$(sommeils)"; dans systemctl suspend; attendre 40 sh -c "[ \"\$(docker exec $C sh -c 'cat /opt/sommeils | wc -l')\" -gt $a ]" || ko "pas endormi"
+  printf '#!/bin/sh\nexit 1\n' | dans tee $J >/dev/null; attendre 20 eveille || ko "pas réveillé"; sleep 3; mdp Essai-Verrou-1; dans bash /opt/lire-tard.sh > "$travail/tard"; grep -q retenu "$travail/tard" && retenus=$((retenus + 1))
+  if attendre 10 pas_de_verrou && sleep 3 && pas_de_verrou; then bons=$((bons + 1)); fi
+  dans tee $J < "$travail/juge" >/dev/null; for _ in 1 2 3; do sleep 2; pas_de_verrou && break; mdp Essai-Verrou-1; done; sleep 2
+done
+dans bash -c 'echo 1 > /opt/duree; cp /opt/common-auth /etc/pam.d/common-auth'; [ $retenus = 10 ] || ko "témoin : lecture retardée $retenus fois sur 10"
+[ $bons = 10 ] && ok "juge toujours « non » : bon mot de passe après le réveil, session rendue 10 fois sur 10" || ko "juge toujours « non » : reverrouillé après le bon mot de passe, $((10 - bons)) fois sur 10"
 # Une pose oubliée est arrêtée (SIGTERM). Ici, elle attend derrière un autre verrou, rendu au bout de 0,5 s ; arrêt envoyé à 18
 # instants, avant, pendant et après, puis 40 fois écran couvert :
 # si xsecurelock est parti, il reste, le même, et l'écran reste couvert.

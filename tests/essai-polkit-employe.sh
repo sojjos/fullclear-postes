@@ -23,7 +23,9 @@ dans bash -c 'update-ca-certificates >/dev/null 2>&1; apt-get update -qq >/dev/n
   printf "[keyfile]\nunmanaged-devices=*\n" > /etc/NetworkManager/conf.d/99-essai.conf; id testeur >/dev/null 2>&1 || useradd -m -s /bin/bash testeur'
 # Seulement la section polkit de verifier-poste.sh (avec ses fonctions ok, ko, test_).
 debut=$(grep -n '^# Contrôle de COMPORTEMENT' tests/verifier-poste.sh | cut -d: -f1)
-fin=$(grep -n '^echo "Sudoers"' tests/verifier-poste.sh | cut -d: -f1)
+# Jusqu'au titre de section suivant, quel qu'il soit : une section ajoutée ensuite ne casse pas l'essai.
+fin=$(awk -v d="$debut" 'NR > d && /^echo "[^ ]/ { print NR; exit }' tests/verifier-poste.sh)
+[ -n "$debut" ] && [ -n "$fin" ] || { echo "section polkit de verifier-poste introuvable"; exit 1; }
 { sed -n '1,/^test_()/p' tests/verifier-poste.sh | grep -E '^(ok|ko|test_)\(\)|^echecs=|^set '; sed -n "${debut},$((fin - 1))p" tests/verifier-poste.sh; } > /tmp/section-polkit-$$.sh
 docker cp /tmp/section-polkit-$$.sh poste-pk:/root/section.sh; rm -f /tmp/section-polkit-$$.sh
 grep -q '^test_()' <(dans cat /root/section.sh) || { echo "fonctions de verifier-poste introuvables"; exit 1; }

@@ -1,0 +1,122 @@
+Séries en machine virtuelle, 24 décembre 2026, fichiers XFCE et LightDM de dcede379be7c372de686b9aa54f8f7275a9e3c5e (correction L7).
+Premier « block » : essai mal préparé (vraie veille, dont cette VM ne se réveille pas), refait à la fin.
+
+#### 00:43:55 pose L7
+5c8ee6afd2463a9f41ad2f68b8b08c7f713098862fdfd5017e18e6e01eb9b64d xfce/fullclear-verrou
+e741ea6d8b116b68d414b63235faecb311cb861a327e5d0ca637857e5a1de3a5 xfce/ecran-couvert
+89864105f0c779f26a3440bcb3fa8a0ced0e42f4b96d1cbb8f57b84f8b018cb5 xfce/fullclear-veille
+e42d53d69a2b3b1968e08334c493e1602c11b21bdb777c519564403840bf9941 xfce/fullclear-garde-xfwm4
+b50e104eee50e80749078f4e3b1129ca04a877fb62e1b249d1fe9f2c12a36776 xfce/fullclear-demarrer-xfwm4
+6a5e9fe95710c57e75c8b5f2e1a11284c522215f8187d0344df39c4257ddb65e les 30 fichiers à la suite
+30 fichiers sur 30 posés et comparés. Redémarrer la VM avant les essais (logind, session).
+relance
+#### 00:45:29 connexion
+compte    xfwm4 prêt   barre dock  mort secours  constaté
+essai4    29 s         oui   oui   0    non      206 s   bon
+#### 00:52:21 plein
+1 : bon, couvert 2.8 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+2 : bon, couvert 2.8 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+3 : bon, couvert 2.7 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+Dossier de session plein : 3 bons sur 3 comptés, 3 voulus
+total 4
+-rw-rw-r-- 1 essai4 essai4 0 Dec 24 02:01 auto
+lrwxrwxrwx 1 essai4 essai4 5 Dec 24 02:00 couvert_le -> 93798
+-rw-rw-r-- 1 essai4 essai4 0 Dec 24 01:50 gardien
+-rw-rw-r-- 1 essai4 essai4 0 Dec 24 01:50 surveillant
+-rw-rw-r-- 1 essai4 essai4 0 Dec 24 01:50 veille
+-rw-rw-r-- 1 essai4 essai4 5 Dec 24 01:50 veiller.pid
+-rw-rw-r-- 1 essai4 essai4 0 Dec 24 02:01 verrou
+#### 01:04:18 plein avant
+1 : bon, couvert 2.1 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+2 : bon, couvert 2.2 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+3 : bon, couvert 2.3 s avant de dormir ; 1 saisie(s) du mot de passe, 0 refusée(s) par PAM, 1 acceptée(s), session visible 70 s de suite ; 0 Ko libres à la fin
+Dossier de session plein, déjà verrouillé avant : 3 bons sur 3 comptés, 3 voulus
+#### 01:16:52 fuites
+témoin, écran ouvert : 3 touches tapées, 3 reçues
+1 : dossier 0 Ko libres, écran visible au réveil : False
+   107 touches z tapées sous le verrou en 30 s, reçues par la fenêtre dessous : ['0']
+   xsecurelock tué : 2393 images, pire trou 19 ms, visible : [3610] ms
+   touches hors z, en tout : []
+   ensuite : 1 mot(s) de passe, 0 refus PAM ; 0 Ko libres à la fin ; touches reçues dessous en tout : 0
+2 : dossier 0 Ko libres, écran visible au réveil : False
+   107 touches z tapées sous le verrou en 30 s, reçues par la fenêtre dessous : ['0']
+   xsecurelock tué : 2512 images, pire trou 19 ms, visible : [2104] ms
+   touches hors z, en tout : []
+   ensuite : 1 mot(s) de passe, 0 refus PAM ; 0 Ko libres à la fin ; touches reçues dessous en tout : 0
+FINFUITES
+témoin, écran ouvert : 3 touches tapées, 3 reçues
+1 (verrou avant la veille) : dossier 0 Ko libres, écran visible au réveil : False
+   107 touches z tapées sous le verrou en 30 s, reçues par la fenêtre dessous : ['0']
+   xsecurelock tué : 2272 images, pire trou 63 ms, visible : [2620] ms
+   touches hors z, en tout : []
+   ensuite : 1 mot(s) de passe, 0 refus PAM ; 0 Ko libres à la fin ; touches reçues dessous en tout : 0
+FINFUITES
+#### 01:27:14 veille
+Délai de logind : t 120000000
+simple 1 : bon, couvert 2.3 s avant de dormir ; retenue rendue 7.3 s après l'annonce
+simple 2 : bon, couvert 2.2 s avant de dormir ; retenue rendue 8.7 s après l'annonce
+simple 3 : bon, couvert 3.0 s avant de dormir ; retenue rendue 10.3 s après l'annonce
+Veille simple : 3 bons sur 3 comptés, 3 voulus
+#### 01:32:35 reverrouillage
+1 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 4.7 s avant de dormir ; retenue rendue 18.5 s après l'annonce
+2 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 3.5 s avant de dormir ; retenue rendue 16.3 s après l'annonce
+3 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.8 s avant de dormir ; retenue rendue 15.3 s après l'annonce
+Pas de reverrouillage : 3 bons sur 3 comptés, 3 voulus
+#### 01:42:19 FINL7
+#### 01:42:20 veille capture
+Délai de logind : t 120000000
+capture 1 : bon, couvert 2.6 s avant de dormir ; retenue rendue 8.8 s après l'annonce
+capture 2 : bon, couvert 2.8 s avant de dormir ; retenue rendue 11.8 s après l'annonce
+Veille capture : 2 bons sur 2 comptés, 2 voulus
+#### 01:46:24 veille menu
+Délai de logind : t 120000000
+menu 1 : bon, couvert 2.3 s avant de dormir ; retenue rendue 9.5 s après l'annonce
+menu 2 : bon, couvert 2.6 s avant de dormir ; retenue rendue 10.0 s après l'annonce
+Veille menu : 2 bons sur 2 comptés, 2 voulus
+#### 01:50:29 veille inactivite
+Délai de logind : t 120000000
+inactivite 1 : bon, couvert 3.4 s avant de dormir ; retenue rendue 7.4 s après l'annonce
+inactivite 2 : bon, couvert 4.7 s avant de dormir ; retenue rendue 14.1 s après l'annonce
+Veille inactivite : 2 bons sur 2 comptés, 2 voulus
+#### 01:54:32 veille energie
+Délai de logind : t 120000000
+energie 1 : bon, couvert 5.3 s avant de dormir ; retenue rendue 0.9 s après l'annonce
+energie 2 : bon, couvert 4.0 s avant de dormir ; retenue rendue 0.6 s après l'annonce
+Veille energie : 2 bons sur 2 comptés, 2 voulus
+#### 01:58:08 reverrouillage
+1 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 2.9 s avant de dormir ; retenue rendue 14.0 s après l'annonce
+2 : bon, session visible 73 s de suite après le mot de passe ; veille : couvert 4.0 s avant de dormir ; retenue rendue 6.1 s après l'annonce
+Pas de reverrouillage : 2 bons sur 2 comptés, 2 voulus
+#### 02:04:25 barre
+1 : bon, 2816 images (pire trou 16 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 18 s
+2 : bon, 2687 images (pire trou 30 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 17 s
+3 : bon, 2889 images (pire trou 19 ms), rien de visible ; barre relancée sous le verrou : oui ; après le mot de passe : 1 barre(s), visible en 19 s
+Barre tuée écran verrouillé : 3 bons sur 3 comptés, 3 voulus
+#### 02:07:48 morts
+1 écran au repos : bon, 1691 images, une toutes les 6 ms (pire 16), rien de visible
+2 pendant la saisie : bon, 1420 images, une toutes les 7 ms (pire 21), rien de visible
+3 écran au repos : bon, 1372 images, une toutes les 7 ms (pire 21), rien de visible
+4 pendant la saisie : bon, 1327 images, une toutes les 8 ms (pire 26), rien de visible
+5 écran au repos : bon, 1354 images, une toutes les 7 ms (pire 17), rien de visible
+6 pendant la saisie : bon, 1387 images, une toutes les 7 ms (pire 20), rien de visible
+xfwm4 tué écran verrouillé : 6 bons sur 6 comptés, 6 voulus
+#### 02:13:54 block
+NON COMPTÉ, VM redémarrée
+
+#### block, refait (session neuve essai5)
+session : /sys/fs/cgroup/user.slice/user-1050.slice/session-2.scope
+règles : 50-fullclear-wifi-connexion.rules 
+--- verrou raté, retenues :
+Full Clear 1050 essai5 4856 fullclear-veill sleep Verrouiller l'écran avant la veille delay
+Full Clear 1050 essai5 7517 systemd-inhibit sleep Écran pas encore verrouillé block
+programme 7517 : 0::/user.slice/user-1050.slice/session-2.scope
+--- employé demande la veille à logind, écran NON couvert :
+Call failed: Operation denied due to active block inhibitor
+code 1
+veilles annoncées : 0
+--- verrou de nouveau possible : verrouille, xsecurelock : 1 ; retenues :
+Full Clear 1050 essai5 4856 fullclear-veill sleep Verrouiller l'écran avant la veille delay
+--- témoin, même demande, écran couvert :
+code 0
+veilles annoncées : 1
+FINBLOCK

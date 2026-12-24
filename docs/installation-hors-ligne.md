@@ -112,7 +112,8 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    S'il ne s'ouvre pas après 2 minutes (ou avec une clé plus ancienne) : **double-cliquer l'icône « Install Xubuntu
    26.04.1 LTS »** sur le bureau. S'ouvrir n'efface rien : seul le bouton de l'étape 4 efface.
 4. Une page **en anglais** résume l'installation : c'est normal, le poste installé sera en français. Vérifier le disque
-   indiqué, puis cliquer **« Install »**. **Ce bouton efface tout le disque, sans autre question.** En cas de doute sur le
+   indiqué, puis cliquer **« Install »**. **Ce bouton efface tout le disque, sans autre question.**
+   **Au clavier aussi : Tab puis Entrée lance l'installation et efface le disque, sans autre question.** En cas de doute sur le
    disque, fermer la fenêtre et éteindre : rien n'est encore effacé.
 5. **Pendant la copie, ne pas éteindre.** Si l'écran devient noir, c'est la veille : toucher une touche ou la souris.
 6. Le PC redémarre à la fin. Retirer la clé.
@@ -125,7 +126,8 @@ SORTIE_ISO=<dossier vide> TANG_THP=<empreinte> SAVEURS=xubuntu HORS_LIGNE=oui FC
    affiche **« Installation pas terminée »** : redémarrer le PC et le laisser branché, l'installation reprend.
    Si l'écran texte dit **« ATTENTION : le poste est installé, sauf ce qui vient de... »** : le site de Google Chrome,
    de Claude ou de Tailscale a envoyé des fichiers qui ne sont pas les bons, rien n'a été installé depuis lui. Le reste marche.
-   Laisser le PC branché : il réessaie seul toutes les 4 heures. Si le message ou l'échec revient le lendemain, prévenir.
+   Finir le premier démarrage (liaison à l'annuaire) : ensuite, le PC laissé branché réessaie seul toutes les 4 heures. Tant
+   qu'il n'est pas relié, il ne réessaie pas. Si le message ou l'échec revient le lendemain, prévenir.
 9. **Avant de remettre le PC à un employé** : une fois le réseau branché et la première mise à jour signée passée, lancer
    `sudo BUREAU=xfce bash /var/lib/fullclear/depot/tests/verifier-poste.sh` (`BUREAU=gnome` sous Ubuntu).
    **Aucune remise tant qu'une ligne « ÉCHEC » reste.**

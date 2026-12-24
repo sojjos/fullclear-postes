@@ -118,7 +118,7 @@ install -d -m 0700 -o root -g root /run/fullclear
 exec 8>"$VERROU"
 if ! flock -n 8; then
   info "Une autre installation ou mise à jour Full Clear tourne : attente (15 minutes au plus)."
-  flock -w 900 8 || arreter "une autre installation ou mise à jour Full Clear tourne encore ($VERROU)"
+  flock -w 900 8 || arreter "une autre installation ou mise à jour Full Clear tourne encore après 15 minutes. Rien n'est cassé et rien n'a été changé : attendre qu'elle finisse, puis relancer la même commande ($VERROU)"
 fi
 
 # Les questions passent par le terminal, même quand le script arrive par « curl | sudo bash ».
@@ -491,7 +491,11 @@ info "Journal : $JOURNAL"
 if [ -n "$refuses" ]; then
   printf '\nATTENTION : le poste est installé, sauf ce qui vient de : %s.\n' "$(grep -oE '(^|; )(chrome|claude|tailscale) :' <<< "$refuses" | grep -oE 'chrome|claude|tailscale' | sed 's/chrome/Google Chrome/; s/claude/Claude/; s/tailscale/Tailscale (VPN)/' | paste -sd, - | sed 's/,/, /g')"
   printf 'Son site a envoyé des fichiers ou une clé qui ne sont pas les bons : rien n'"'"'a été installé depuis lui.\n'
-  printf 'À faire : rien tout de suite, la mise à jour automatique réessaie toutes les 4 heures. Si ce message revient demain,\n'
+  if [ -e /etc/fullclear/premier-demarrage ] && [ ! -e /etc/sssd/conf.d/90-liaison.conf ]; then
+    printf 'À faire : finir le premier démarrage (liaison à l'"'"'annuaire). Avant, ce PC ne réessaie pas tout seul. Si ce message revient,\n'
+  else
+    printf 'À faire : rien tout de suite, la mise à jour automatique réessaie toutes les 4 heures. Si ce message revient demain,\n'
+  fi
   printf 'prévenir la personne qui publie les postes. Ne pas remettre le PC à un employé avant un verifier-poste sans échec.\n'
   printf 'Détail : %s\n' "$refuses"
   exit 4

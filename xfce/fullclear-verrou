@@ -17,7 +17,7 @@ DELAI=600
 ici=/usr/local/bin/fullclear-verrou
 d="${XDG_RUNTIME_DIR:-$HOME/.cache}/fullclear-verrou${DISPLAY%.*}"
 note() { logger -t fullclear-verrou -- "$1"; }
-en_marche() { pgrep -u "$(id -u)" -x xsecurelock >/dev/null; }
+en_marche() { pgrep -r R,S,D,T -u "$(id -u)" -x xsecurelock >/dev/null; }   # fini mais pas encore lu : non
 libre() { ! [ -e "$d/$1" ] || flock -n "$d/$1" true; }   # personne ne tient ce fichier
 mkdir -p -m 0700 "$d" 2>/dev/null
 couvert() { /usr/local/lib/fullclear/ecran-couvert "$d" >/dev/null 2>&1; }   # seul juge, partagé avec fullclear-veille

@@ -183,6 +183,7 @@ tests/essai-bureau-xfce.sh
 
 etape "17m. Ordre de démarrage : le premier démarrage ne bloque pas l'écran de connexion (Plymouth)"
 tests/essai-ordre-demarrage.sh
+tests/essai-corrections-avant.sh
 
 etape "17d. Fond d'écran : choix du format selon l'écran (16:9, 16:10, 3:2)"
 tests/essai-fond-ecran.sh

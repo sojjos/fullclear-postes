@@ -1,0 +1,94 @@
+Séries en machine virtuelle (tests/vm/), 23 et 24 décembre 2026, version 2f76ecf14fd4e5c049ac476f326457208ebca23e.
+« plein » : deux ÉCHEC à la fin (défaut L7, corrigé ensuite). Le tour 1 du premier « plein » ne compte pas : 4 Ko libres.
+
+#### 22:26:05 pose
+b1aaaa1ab9d4bd78c6fafcf1819f1779fb3e40a56f3d6ae55841cfb0c09df0eb xfce/fullclear-verrou
+b67016cc28b0f8033b1a146449dfeb2dab3b449e22095559b29538fdd5f33583 xfce/ecran-couvert
+405df1535f862fc43ad72eeb2c9554c7ac7eeef4f02285a7fdc97778c7efb240 xfce/fullclear-veille
+e42d53d69a2b3b1968e08334c493e1602c11b21bdb777c519564403840bf9941 xfce/fullclear-garde-xfwm4
+b50e104eee50e80749078f4e3b1129ca04a877fb62e1b249d1fe9f2c12a36776 xfce/fullclear-demarrer-xfwm4
+6c09a99312faefe20b0bf9f009ff85549ac56fa3cbaf4944ee0887f6f29a0790 les 30 fichiers à la suite
+30 fichiers sur 30 posés et comparés. Redémarrer la VM avant les essais (logind, session).
+relance
+#### 22:28:13 version
+2026-12-23 23:27:14
+b50e104eee50e80749078f4e3b1129ca04a877fb62e1b249d1fe9f2c12a36776  /usr/local/bin/fullclear-demarrer-xfwm4
+e42d53d69a2b3b1968e08334c493e1602c11b21bdb777c519564403840bf9941  /usr/local/bin/fullclear-garde-xfwm4
+a809c0c1a8422c797a214dc7257e3a8be96fd7f264b7324663bc0f41a62c2943  /usr/local/bin/fullclear-session-xfce
+661ac4a22f31b3020883c29e8c8c8ae349cc149704f606d96b6ce7d7fef05883  /usr/local/bin/fullclear-sonde-xfwm4
+405df1535f862fc43ad72eeb2c9554c7ac7eeef4f02285a7fdc97778c7efb240  /usr/local/bin/fullclear-veille
+b1aaaa1ab9d4bd78c6fafcf1819f1779fb3e40a56f3d6ae55841cfb0c09df0eb  /usr/local/bin/fullclear-verrou
+b67016cc28b0f8033b1a146449dfeb2dab3b449e22095559b29538fdd5f33583  /usr/local/lib/fullclear/ecran-couvert
+t 120000000
+#### 22:29:06 connexions
+compte    xfwm4 prêt   barre dock  mort secours  constaté
+essai1    37 s         oui   oui   0    non      270 s   bon
+essai2    41 s         oui   oui   0    non      269 s   bon
+essai3    41 s         oui   oui   0    non      273 s   bon
+#### 22:49:04 veille simple
+Délai de logind : t 120000000
+simple 1 : bon, couvert 2.7 s avant de dormir ; retenue rendue 10.0 s après l'annonce
+simple 2 : bon, couvert 2.6 s avant de dormir ; retenue rendue 8.2 s après l'annonce
+simple 3 : bon, couvert 2.2 s avant de dormir ; retenue rendue 6.8 s après l'annonce
+simple 4 : bon, couvert 1.9 s avant de dormir ; retenue rendue 6.9 s après l'annonce
+Veille simple : 4 bons sur 4 comptés, 4 voulus
+#### 22:55:54 veille capture
+Délai de logind : t 120000000
+capture 1 : bon, couvert 2.4 s avant de dormir ; retenue rendue 6.5 s après l'annonce
+capture 2 : bon, couvert 2.8 s avant de dormir ; retenue rendue 12.5 s après l'annonce
+capture 3 : bon, couvert 3.3 s avant de dormir ; retenue rendue 16.9 s après l'annonce
+capture 4 : bon, couvert 2.5 s avant de dormir ; retenue rendue 12.8 s après l'annonce
+Veille capture : 4 bons sur 4 comptés, 4 voulus
+#### 23:03:30 veille menu
+Délai de logind : t 120000000
+menu 1 : bon, couvert 1.9 s avant de dormir ; retenue rendue 9.3 s après l'annonce
+menu 2 : bon, couvert 2.3 s avant de dormir ; retenue rendue 8.9 s après l'annonce
+menu 3 : bon, couvert 1.8 s avant de dormir ; retenue rendue 9.4 s après l'annonce
+menu 4 : bon, couvert 3.7 s avant de dormir ; retenue rendue 7.6 s après l'annonce
+Veille menu : 4 bons sur 4 comptés, 4 voulus
+#### 23:11:00 veille inactivite
+Délai de logind : t 120000000
+inactivite 1 : bon, couvert 2.9 s avant de dormir ; retenue rendue 8.8 s après l'annonce
+inactivite 2 : bon, couvert 2.7 s avant de dormir ; retenue rendue 10.3 s après l'annonce
+inactivite 3 : bon, couvert 3.1 s avant de dormir ; retenue rendue 10.4 s après l'annonce
+inactivite 4 : bon, couvert 2.6 s avant de dormir ; retenue rendue 12.9 s après l'annonce
+Veille inactivite : 4 bons sur 4 comptés, 4 voulus
+#### 23:18:22 veille energie
+Délai de logind : t 120000000
+energie 1 : bon, couvert 4.1 s avant de dormir ; retenue rendue 0.8 s après l'annonce
+energie 2 : bon, couvert 3.7 s avant de dormir ; retenue rendue 0.9 s après l'annonce
+energie 3 : bon, couvert 3.7 s avant de dormir ; retenue rendue 0.7 s après l'annonce
+energie 4 : bon, couvert 3.6 s avant de dormir ; retenue rendue 0.5 s après l'annonce
+Veille energie : 4 bons sur 4 comptés, 4 voulus
+#### 23:24:59 plein
+1 : bon, couvert 2.3 s avant de dormir ; 1 mot(s) de passe, session visible 70 s de suite ; 4 Ko libres à la fin
+2 : bon, couvert 115.5 s avant de dormir ; 1 mot(s) de passe, session visible 70 s de suite ; 0 Ko libres à la fin ; délai de logind atteint
+3 : bon, couvert 115.0 s avant de dormir ; 2 mot(s) de passe, session visible 70 s de suite ; 0 Ko libres à la fin ; délai de logind atteint
+Dossier de session plein : 3 bons sur 3 comptés, 3 voulus
+#### 23:40:16 horloge
+Veille : couvert 1.4 s avant de dormir ; retenue rendue 4.6 s après l'annonce
+Horloge du noyau arrêtée 0.0 s : l'effet d'une vraie veille sur l'horloge reste À VOIR SUR LE SURFACE.
+Écran couvert à 4417.27 s ; lanceur neuf parti à 4491.51 s ; /proc/uptime : 4492.19 s.
+Rouvert : True ; resté ouvert 20 s : True ; nouvelle demande prise : True (couvert à 4535.39 s)
+Horloge après une veille : bon
+#### 23:43:09 morts
+1 écran au repos : bon, 1275 images, une toutes les 8 ms (pire 18), rien de visible
+2 pendant la saisie : bon, 1295 images, une toutes les 8 ms (pire 20), rien de visible
+3 écran au repos : bon, 1432 images, une toutes les 7 ms (pire 18), rien de visible
+4 pendant la saisie : bon, 1255 images, une toutes les 8 ms (pire 26), rien de visible
+5 écran au repos : bon, 1295 images, une toutes les 8 ms (pire 16), rien de visible
+xfwm4 tué écran verrouillé : 5 bons sur 5 comptés, 5 voulus
+#### 23:48:29 FIN
+#### plein, tours vraiment pleins (4 Ko libérés au tour 1 ci-dessus)
+1 : ÉCHEC, couvert 116.9 s avant de dormir ; 3 mot(s) de passe, session visible 70 s de suite ; 0 Ko libres à la fin ; délai de logind atteint
+1798069866.588433 fc-12345678 systemd-logind[1014]: Delay lock is active (UID 1048/essai3, PID 16367/fullclear-veill) but inhibitor timeout is reached.
+1798069868.109025 fc-12345678 kernel: PM: suspend entry (deep)
+1798069875.485317 fc-12345678 fullclear-verrou[16367]: réveil, écran non couvert : verrou
+
+2 : ÉCHEC, couvert 114.9 s avant de dormir ; 5 mot(s) de passe, session visible 70 s de suite ; 0 Ko libres à la fin ; délai de logind atteint
+1798070200.578020 fc-12345678 systemd-logind[1014]: Delay lock is active (UID 1048/essai3, PID 16367/fullclear-veill) but inhibitor timeout is reached.
+1798070201.844222 fc-12345678 kernel: PM: suspend entry (deep)
+1798070209.155224 fc-12345678 fullclear-verrou[16367]: réveil, écran non couvert : verrou
+
+Dossier de session plein : 0 bons sur 2 comptés, 2 voulus
+FINPLEIN

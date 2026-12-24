@@ -34,7 +34,7 @@ Commencer par les premières connexions : les autres se servent de la dernière 
 | Veille | `veille simple 5`, puis `capture`, `menu`, `inactivite`, `energie` | l'écran est couvert **avant** que le PC dorme, et couvert au réveil |
 | Morts filmées | `morts 50` | `xfwm4` tué écran verrouillé, au repos puis pendant la saisie : aucune image de la session |
 | Barre tuée | `barre 5` (session neuve : 5 relances au plus par session) | barre et dock tués écran verrouillé : rien de visible, une seule barre revenue après le mot de passe |
-| Dossier plein | `plein 3` | `/run/user` plein, puis veille : écran couvert avant, session rendue ensuite avec deux mots de passe au plus |
+| Dossier plein | `plein 3`, puis `plein 3 avant` | `/run/user` plein, puis veille (écran ouvert, ou déjà verrouillé avant) : couvert avant de dormir, session rendue dès le premier mot de passe |
 | Horloge | `horloge` | après une veille, une nouvelle demande de verrou est prise ; ne prouve rien sur l'arrêt de l'horloge |
 | Reverrouillage | `reverrouillage 10` | après le bon mot de passe, la session reste ouverte au moins 60 s de suite |
 

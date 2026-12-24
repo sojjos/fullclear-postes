@@ -472,7 +472,12 @@ dépôt, le reste de la configuration est appliqué, puis le passage finit en é
 (`detail=` de `/var/lib/fullclear/dernier-passage`).
 Pendant une installation (`installer-poste.sh`, premier démarrage) : tout le reste est posé, écran de connexion et verrou
 compris, et un message « ATTENTION : le poste est installé, sauf ce qui vient de... » nomme le site (code 4).
-Rien à faire tout de suite : la mise à jour signée réessaie toutes les 4 heures, ou relancer la même commande.
+PC installé à la main ou déjà relié à l'annuaire : rien à faire tout de suite, la mise à jour signée réessaie toutes les
+4 heures, ou relancer la même commande. PC installé par la clé et jamais relié à l'annuaire : elle ne réessaie **pas** ;
+redémarrer le PC avec le réseau et finir le premier démarrage (mot de passe du compte de liaison).
+**« Mise à jour ok » ne veut pas dire « installation finie »** : après une installation arrêtée en chemin, RustDesk et la
+liaison à l'annuaire peuvent manquer. Relancer l'installateur, puis `tests/verifier-poste.sh` : 0 échec exigé. RustDesk
+installé mais pas réglé n'y donne qu'une ligne INFO : la regarder.
 **Limite** : tant qu'un dépôt reste refusé, le passage finit en échec et `/var/lib/fullclear/dernier-commit-applique`
 n'avance pas, même si la configuration est bien appliquée. La protection contre un retour en arrière compare alors avec le
 dernier commit entièrement réussi : un commit signé plus récent que lui, mais plus ancien que celui déjà posé, passerait. Les clés sont relues avant `apt`, une fois par 30 jours, ou tout de
@@ -485,8 +490,8 @@ maximale (listes relues ensuite par une tâche `apt` du rôle, paquets de Chrome
 RustDesk). Un tel site à ce moment-là retient le passage jusqu'à la limite de 2 h du service, et ce qui vient après dans le
 rôle n'est pas posé. ArtCraft est mieux tenu : sous 1000 octets par seconde pendant 60 s, l'essai est abandonné, et 30 min
 au plus par essai (4 essais par application). SSH, SSSD et le verrou de l'écran sont posés avant ces téléchargements.
-**À faire dans la version suivante** : poser d'abord toutes nos propres corrections (verrou, SSH, SSSD, mais aussi
-navigateur, mises à jour, accueil, mise à jour signée), les logiciels tiers et leurs dépôts en dernier.
+Nos propres réglages (verrou, SSH, SSSD, mises à jour, accueil, mise à jour signée, et le navigateur si Chrome est déjà là)
+sont posés avant les logiciels tiers : un échec de ceux-ci ne les empêche pas.
 
 **Nouvelle version d'Ubuntu** : jamais cherchée ni proposée aux employés, Full Clear décide du passage. Réglage
 `Prompt=never` (`/etc/update-manager/release-upgrades.d/90-fullclear.cfg`) et programme de la session écarté
@@ -875,7 +880,7 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   garde l'ancien verrou jusqu'à la déconnexion. « Password: » reste en anglais (xsecurelock ne lit pas les traductions).
   L'identifiant n'est pas affiché. Si un programme tient le clavier (menu, capture d'écran par sélection), le verrou le
   reprend. `xfce/fullclear-veille` retient la mise en veille en permanence, écran ouvert ou couvert : à chaque demande,
-  il pose le verrou et ne laisse le PC s'endormir qu'une fois l'écran couvert, **120 secondes au plus, puis la veille
+  il pose le verrou et ne laisse le PC s'endormir qu'une fois l'écran couvert, **en général 120 secondes au plus, puis la veille
   part quand même**. Si ce programme est tué, il est relancé en 1 à 2 secondes ; tué pendant une mise en veille en
   cours, le PC peut s'endormir écran ouvert, et le verrou est remis au réveil. Si le verrou ne peut pas se poser,
   l'écran reste ouvert ; en cas de veille, le PC s'endort au bout de 120 s, écran non couvert. Après la mise à jour qui
@@ -893,9 +898,13 @@ premier démarrage tant qu'aucun essai n'a réussi (jamais gardé sur le disque)
   sous le verrou. Elle ne s'est jamais vue (10 passages filmés sur 10) et ne reçoit pas les clics (3 par passage). Ce que la
   barre reçoit au clavier n'a pas été mesuré directement.
 - **Dossier de session plein** (`/run/user/<numéro>`, rare) : le verrou, la mise en veille et le mot de passe marchent
-  normalement (l'état « couvert » est un lien, qu'un dossier plein accepte).
-- **Mot de passe tapé juste avant la mise en veille** : si l'employé tape son mot de passe puis ferme aussitôt le capot, et que
-  la vérification dure plus de 0,3 seconde, elle peut finir au réveil et ouvrir l'écran. À corriger dans la version suivante.
+  normalement (l'état « couvert » est un lien, qu'un dossier plein accepte). Si ce dossier n'accepte plus AUCUN fichier, même
+  vide (trop de fichiers dedans), l'état ne peut plus être noté : la mise en veille attend alors 120 secondes et `xflock4` dit
+  qu'il a échoué. Pendant cette attente, le verrou peut être arrêté au clavier, et l'écran découvert une seconde ou plus
+  avant d'être recouvert. Se déconnecter puis se reconnecter vide ce dossier.
+- **Mot de passe tapé juste avant la mise en veille** : la vérification en cours est annulée, l'écran reste fermé au réveil et
+  le mot de passe est à retaper. Tant qu'une mise en veille se prépare, l'écran ne peut pas s'ouvrir : en général 120 secondes au
+  plus ; si la veille elle-même reste bloquée, redémarrer le PC.
 - **Clavier repris par le verrou** : pour reprendre le clavier à un programme qui le tient, une option du clavier est activée
   un court instant, puis retirée et vérifiée. Pendant cet instant, elle permet d'arrêter le verrou au clavier ; il est remis.
 - **Second écran sous XFCE** (`xfce/displays.xml`) : un écran branché reste éteint jusqu'à ce que l'employé fasse Super+P et

@@ -38,7 +38,7 @@
     - name: Retirer Firefox en snap
       ansible.builtin.shell: |
         set -o pipefail
-        pret=oui; timeout 180 snap wait system seed.loaded >/dev/null 2>&1 || pret=non
+        pret=oui; timeout {{ base_nav_attente_snap | default(180) }} snap wait system seed.loaded >/dev/null 2>&1 || pret=non
         if snap list firefox >/dev/null 2>&1; then
           if snap remove --purge firefox >/dev/null; then echo RETIRE; elif [ "$pret" = non ]; then echo PLUS_TARD; else exit 1; fi
         elif [ "$pret" = non ]; then echo PLUS_TARD; else echo ABSENT; fi

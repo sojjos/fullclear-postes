@@ -59,6 +59,18 @@ echo "2. Sans l'annuaire"
 dans systemctl stop slapd; dans sss_cache -E 2>/dev/null || true; verrouiller
 reste Mauvais-1 "annuaire arrêté : mauvais refusé" 15; ouvre "$MA" "annuaire arrêté : bon accepté (cache)" 40
 verrouiller; dans systemctl stop sssd; reste "$MA" "SSSD arrêté : refusé" 15; dans systemctl start sssd; sleep 6; ouvre "$MA" "SSSD revenu : accepté" 40
+echo "2 bis. Saisies annulées par une mise en veille, hors ligne (fullclear-veille)"
+# Même geste que fullclear-veille : programmes de saisie tués, au milieu de la frappe ou pendant la vérification. Huit fois, plus que
+# les 5 erreurs qui bloquent (partie 3) : aucune ne doit compter comme un mot de passe faux.
+# Vérification ralentie de 3 s après la saisie : elle est vraiment en cours quand elle est annulée.
+dans bash -c 'cp /etc/pam.d/common-auth /root/common-auth; printf "#!/bin/sh\nsleep 3\n" > /opt/lent.sh; chmod 755 /opt/lent.sh; echo "auth optional pam_exec.so quiet /opt/lent.sh" >> /etc/pam.d/common-auth'
+verrouiller; for i in 1 2 3 4 5 6 7 8; do
+  if [ $((i % 2)) = 0 ]; then x xdotool type --delay 40 -- "${MA%???}"; else x xdotool type --delay 40 -- "$MA"; x xdotool key Return; sleep 1; fi
+  dans pkill -KILL -x 'auth_x11|authproto_pam' || ko "témoin : aucune saisie en cours à annuler"; sleep 1.5; present || ko "ouvert par une saisie annulée"; x xdotool key Shift_L; sleep 2
+done
+ouvre "$MA" "8 saisies annulées hors ligne : bon mot de passe accepté du premier coup" 20
+dans cp /root/common-auth /etc/pam.d/common-auth
+
 echo "3. Cinq erreurs hors ligne"
 verrouiller; for i in 1 2 3 4 5; do essayer "faux-$i" 6 && ko "ouvert hors ligne avec un faux mot de passe" || true; done
 reste "$MA" "hors ligne après 5 erreurs : même le bon mot de passe est refusé un moment (à dire aux employés)" 10

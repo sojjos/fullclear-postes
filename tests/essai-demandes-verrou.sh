@@ -3,7 +3,7 @@
 #  1. le juge de « l'écran est couvert » : oui seulement pour un xsecurelock vivant du même utilisateur ;
 #  2. un lanceur en retard ne reverrouille pas après le mot de passe ;
 #  3. une demande faite juste après le bon mot de passe n'est pas perdue ;
-#  4. une veille demandée avant ou pendant le mot de passe n'est jamais perdue ;
+#  4. une veille demandée avant ou pendant le mot de passe n'est jamais perdue : la saisie est annulée jusqu'à la veille ;
 #  5. juge muet, en erreur ou illisible : « pas couvert », la veille attend, rien n'est bloqué ;
 #  6. heure de couverture dans le futur, laissée par un redémarrage (L1) : le verrou se pose quand même ;
 #  7. dossier de session plein, ou état écrit trop tard (L2, L3) : le bon mot de passe ouvre, une seule fois ;
@@ -82,7 +82,7 @@ for quand in avant pendant; do
   if [ $quand = avant ]; then dans systemctl suspend; sleep 1; mdp Essai-Verrou-1
   else touche shift; sleep 2; dans env DISPLAY=:5 xdotool type --delay 60 "Essai-Ver"; dans systemctl suspend; dans env DISPLAY=:5 xdotool type --delay 60 "rou-1"; touche Return; fi
   ouvert_vu=non; for _ in $(seq 60); do sans_xsecurelock && { ouvert_vu=oui; break; }; sleep 0.1; done
-  r="$(juger "$a" "$t" 40)"; bon "$r" && [ $ouvert_vu = oui ] && ok "veille demandée $quand le mot de passe : reverrouillé, endormi couvert en ${r#bon } s" || ko "veille demandée $quand : $r (ouvert entre-temps : $ouvert_vu)"
+  r="$(juger "$a" "$t" 40)"; bon "$r" && { [ $ouvert_vu = non ] || [ -n "${TEMOIN:-}" ]; } && ok "veille demandée $quand le mot de passe : écran jamais ouvert avant la veille, endormi couvert en ${r#bon } s" || ko "veille demandée $quand : $r (ouvert entre-temps : $ouvert_vu)"
   remettre "$quand"; sleep 3
 done
 

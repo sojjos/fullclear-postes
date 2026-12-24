@@ -1,4 +1,7 @@
 #cloud-config
+# ATTENTION : « Install » efface TOUT le disque de ce PC.
+# Pour ne rien effacer : fermer cette fenêtre et éteindre le PC.
+#
 # Installation automatique d'un poste Full Clear : Ubuntu Desktop ou Xubuntu 26.04 LTS.
 # Placé à la racine de l'ISO par outils/preparer-iso.sh, avec /fullclear/poste (ce dossier, sans les essais).
 #

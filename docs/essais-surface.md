@@ -49,8 +49,11 @@ trace dans les journaux du PC.
 
 ## Ce que l'on sait déjà, et ce que l'on ne sait pas
 
-- Déjà essayé dans une machine virtuelle, avec la version `a29f486f` : 30 mises en veille simulées, écran toujours couvert
-  avant ; 50 pannes provoquées écran verrouillé, rien de visible ; 7 premières connexions, bureau complet.
+- Déjà essayé dans une machine virtuelle, avec la version `dcede379` (relevé : `tests/mesures/series-vm-dcede379.txt`) :
+  11 mises en veille simulées, écran toujours couvert avant ; 6 de plus avec le dossier de session plein ; 6 pannes du
+  gestionnaire de fenêtres et 3 de la barre, écran verrouillé, rien de visible ; 5 fois, pas de nouveau verrou après le mot
+  de passe ; 1 première connexion, bureau complet ; 1 refus de veille après un verrou raté. Les séries plus longues ont été
+  faites sur des versions d'avant.
 - Jamais essayé avant ce Surface : tout ce qui dépend du matériel, donc les gestes 3 à 9. Le verrou après 10 minutes (geste 10)
   a seulement été déclenché à la main, sans attendre le délai.
 - Les noms exacts affichés par le menu de déconnexion et par Super+P peuvent varier un peu : dans ce cas, le noter aussi.

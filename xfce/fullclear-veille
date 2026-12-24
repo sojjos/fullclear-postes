@@ -14,6 +14,7 @@ Usage : fullclear-veille <dossier d'état de fullclear-verrou>
 import ctypes
 import fcntl
 import os
+import signal
 import subprocess
 import sys
 import syslog
@@ -53,20 +54,21 @@ def couvert():
         return None
 
 
-def verrous_vivants():
-    """Numéro du lanceur de chaque xsecurelock vivant de cet utilisateur (fini mais pas encore lu : non compté). Lu dans /proc,
-    sans lancer de programme : au réveil d'un PC lent, un pgrep trop long à répondre passait pour « aucun »."""
-    lanceurs = []
+def vivants(*noms, finis=False):
+    """(numéro, numéro du lanceur) des programmes vivants de cet utilisateur qui portent un de ces noms (fini mais pas encore lu :
+    non compté). Lu dans /proc, sans lancer de programme : au réveil d'un PC lent, un pgrep trop long passait pour « aucun ».
+    finis : seulement ceux qui sont finis et pas encore lus par leur lanceur."""
+    trouves = []
     for numero in filter(str.isdigit, os.listdir("/proc")):
         try:
             if os.stat("/proc/" + numero).st_uid == os.getuid():
                 with open("/proc/%s/stat" % numero) as f:
                     nom, reste = f.read().split("(", 1)[1].rsplit(")", 1)
-                if nom == "xsecurelock" and reste.split()[0] not in "ZX":
-                    lanceurs.append(int(reste.split()[1]))
+                if nom in noms and (reste.split()[0] in "ZX") == finis:
+                    trouves.append((int(numero), int(reste.split()[1])))
         except (OSError, ValueError, IndexError):
             pass   # fini entre-temps
-    return lanceurs
+    return trouves
 
 
 def tenu(nom):
@@ -138,8 +140,9 @@ class Clavier(threading.Thread):
 class Veille:
     def __init__(self):
         self.bus = self.retenue = self.pose = self.clavier = self.vu = None
-        self.annoncee = self.a_couvrir = self.plainte = self.repris = False
-        self.debut = self.presse = self.seconde = self.abandon = 0.0
+        self.annoncee = self.a_couvrir = self.plainte = self.muet = self.repris = False
+        self.debut = self.presse = self.seconde = self.abandon = self.reveil = 0.0
+        self.anciennes = set()   # numéros des saisies (auth_x11) déjà là au réveil
         self.erreur = ("", 0.0)
 
     def sur(self, f, *a):
@@ -200,8 +203,10 @@ class Veille:
     def en_cours(self):
         """logind prépare-t-il une veille ? Pas de réponse : ce que l'on savait déjà."""
         try:
+            self.muet = False
             return self.appeler("org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (INTERFACE, "PreparingForSleep")), "(v)")[0]
         except (GLib.Error, AttributeError):
+            self.muet = True
             return self.annoncee
 
     def perdue(self):
@@ -219,14 +224,23 @@ class Veille:
             self.pose = subprocess.Popen([VERROU, "ecran", "veille"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
         if time.monotonic() - self.presse >= 5 and not (self.clavier and self.clavier.is_alive()) \
-                and (self.annoncee or not self.repris or not verrous_vivants()):
+                and (self.annoncee or not self.repris or not vivants("xsecurelock")):
             self.presse, self.repris = time.monotonic(), not self.annoncee
             self.clavier = Clavier()
             self.clavier.start()
 
     def pose_couvre(self):
         """La pose en cours a-t-elle son propre xsecurelock vivant ?"""
-        return self.pose is not None and self.pose.poll() is None and self.pose.pid in verrous_vivants()
+        return self.pose is not None and self.pose.poll() is None and self.pose.pid in [lanceur for _, lanceur in vivants("xsecurelock")]
+
+    def annuler_saisie(self):
+        """Arrête une vérification de mot de passe en cours : commencée avant la veille, elle ne doit pas ouvrir l'écran au réveil.
+        xsecurelock y voit un refus et garde l'écran couvert ; la saisie suivante en lance une autre."""
+        for numero, _ in vivants("auth_x11", "authproto_pam"):
+            try:
+                os.kill(numero, signal.SIGKILL)
+            except OSError:
+                pass   # finie entre-temps : xsecurelock a lu son résultat, l'écran est relu ensuite
 
     # --- déroulement ---
     def annonce(self, debut):
@@ -235,9 +249,13 @@ class Veille:
         self.annoncee, self.vu, self.presse, self.repris = debut, None, 0.0, False
         if debut:
             self.debut = time.monotonic()
-        elif not couvert():
+            return self.agir()
+        # Vivantes d'abord, puis finies : celle qui finit entre les deux lectures est vue quand même.
+        self.anciennes = {n for finis in (False, True) for n, _ in vivants("auth_x11", finis=finis)}
+        self.annuler_saisie()
+        self.a_couvrir = True   # effacé quand l'écran est resté couvert 0,5 s : une vérification finissait peut-être à cet instant
+        if not couvert():
             note("réveil, écran non couvert : verrou")
-            self.a_couvrir = True
             # Pose d'avant le réveil oubliée, sauf si son xsecurelock est encore là : son code 0 ne peut alors venir que d'un mot
             # de passe donné après le réveil. (Dossier de session plein : écran couvert, mais le juge ne peut pas le savoir.)
             if not self.pose_couvre():
@@ -246,30 +264,41 @@ class Veille:
                     # signal avant de lancer xsecurelock (trap), et xsecurelock ne le reçoit pas.
                     self.pose.terminate()
                 self.pose = None
+        self.reveil = time.monotonic()   # après la réponse du juge, qui peut être longue
         self.agir()
 
     def agir(self):
         if not self.annoncee and not self.a_couvrir:   # rien à décider
             return self.prendre()
+        debut = time.monotonic()   # avant le juge : son temps de réponse ne compte pas dans le délai après le réveil
+        # Saisie d'avant le réveil, finie et pas encore lue par xsecurelock : peut-être un « oui ». Rien n'est sûr avant qu'il l'ait
+        # lue. Une saisie commencée après le réveil n'est pas attendue : un juge toujours « non » la ferait prendre pour une ancienne.
+        attente = not self.annoncee and any(n in self.anciennes for n, _ in vivants("auth_x11", finis=True))
         ferme = couvert()
-        if ferme is None and not self.annoncee and verrous_vivants():
+        if attente:
+            self.vu, self.reveil = None, time.monotonic()
+        if ferme is None and not self.annoncee and vivants("xsecurelock"):
             return self.prendre()   # inconnu, un verrou vit : ni deuxième pose ni clavier repris, redemandé tout de suite
         if ferme:
-            self.a_couvrir = False
-        elif self.a_couvrir and not self.annoncee and self.pose is not None and self.pose.poll() == 0:
+            self.vu = self.vu or time.monotonic()
+            if self.annoncee and not self.muet:   # logind muet : ne pas empêcher l'employé d'ouvrir son écran
+                self.annuler_saisie()
+            if not self.annoncee and time.monotonic() - self.vu >= 0.5:
+                self.a_couvrir = False
+        elif self.a_couvrir and not self.annoncee and self.pose is not None and self.pose.poll() == 0 \
+                and debut - self.reveil >= 1:   # plus tôt : mot de passe d'avant la veille
             # Code 0 : mot de passe accepté, ou écran couvert depuis le départ de cette pose. Rien d'autre n'efface « à couvrir »
             # quand le juge ne dit pas « couvert » : sinon, dossier de session plein, l'écran se reverrouillait sans fin.
             note("écran ouvert par le mot de passe depuis le réveil")
             self.a_couvrir, self.pose = False, None
         elif self.annoncee or self.a_couvrir:
             self.verrouiller()
+        if not ferme:
+            self.vu = None
         if not self.annoncee:
             self.prendre()
-        elif not ferme:
-            self.vu = None
-        elif self.retenue is not None:
+        elif ferme and self.retenue is not None:
             # Couvert sans interruption 0,3 s : un mot de passe tapé à cet instant n'ouvre pas l'écran juste avant la veille.
-            self.vu = self.vu or time.monotonic()
             if time.monotonic() - self.vu >= 0.3:
                 self.rendre()
                 note("veille : écran couvert, retenue rendue %.1f s après l'annonce" % (time.monotonic() - self.debut))

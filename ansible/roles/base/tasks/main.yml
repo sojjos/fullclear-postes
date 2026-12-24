@@ -117,6 +117,45 @@
   ansible.builtin.include_tasks: bureautique.yml
   when: base_logiciels_bureautique | bool
 
+# Nos corrections avant les logiciels tiers : si un téléchargement échoue et arrête le rôle, elles sont déjà posées. La mise
+# à jour signée réessaie ensuite toute seule, mais seulement sur un PC installé à la main ou déjà relié à l'annuaire. PC installé
+# par la clé et pas encore relié (/etc/fullclear/premier-demarrage) : elle saute ; redémarrer ce PC avec le
+# réseau et finir le premier démarrage.
+- name: Inclure les mises à jour de sécurité
+  ansible.builtin.include_tasks: mises-a-jour.yml
+
+- name: Inclure l'arrêt rapide et la console lisible
+  ansible.builtin.include_tasks: arret-console.yml
+
+- name: Inclure la suppression de l'assistant de bienvenue et des rappels Ubuntu Pro
+  ansible.builtin.include_tasks: bienvenue.yml
+
+- name: Inclure l'arrêt de la recherche de nouvelles versions d'Ubuntu
+  ansible.builtin.include_tasks: nouvelle-version.yml
+
+- name: Inclure l'heure du poste (fuseau, horloge matérielle en UTC, synchronisation)
+  ansible.builtin.include_tasks: heure.yml
+
+- name: Inclure la mise à jour automatique signée
+  ansible.builtin.include_tasks: pull.yml
+
+# Chrome déjà là : ses réglages d'abord. Refaits plus bas, une fois les logiciels posés (LibreOffice, ArtCraft).
+- name: Repérer Chrome déjà installé
+  ansible.builtin.stat:
+    path: /usr/share/applications/google-chrome.desktop
+  register: base_chrome_deja_la
+
+- name: Régler le navigateur avant les logiciels tiers
+  ansible.builtin.include_tasks: navigateur.yml
+  vars:
+    base_nav_attente_snap: 1   # les snaps ne sont attendus qu'au second passage, plus bas
+  when: base_chrome_deja_la.stat.exists
+
+# Perdus sinon : après un échec, le passage suivant ne verrait plus rien de changé et ne les redemanderait pas (GRUB, systemd).
+- name: Finir les redémarrages demandés par nos corrections
+  ansible.builtin.meta: flush_handlers
+
+# Logiciels tiers : un échec ici arrête le rôle.
 - name: Inclure Google Chrome
   ansible.builtin.include_tasks: chrome.yml
   when:
@@ -137,21 +176,6 @@
 - name: Inclure l'écran de démarrage Full Clear (Plymouth)
   ansible.builtin.include_tasks: plymouth.yml
 
-- name: Inclure les mises à jour de sécurité
-  ansible.builtin.include_tasks: mises-a-jour.yml
-
-- name: Inclure l'arrêt rapide et la console lisible
-  ansible.builtin.include_tasks: arret-console.yml
-
-- name: Inclure la suppression de l'assistant de bienvenue et des rappels Ubuntu Pro
-  ansible.builtin.include_tasks: bienvenue.yml
-
-- name: Inclure l'arrêt de la recherche de nouvelles versions d'Ubuntu
-  ansible.builtin.include_tasks: nouvelle-version.yml
-
-- name: Inclure l'heure du poste (fuseau, horloge matérielle en UTC, synchronisation)
-  ansible.builtin.include_tasks: heure.yml
-
 - name: Inclure RustDesk
   ansible.builtin.include_tasks: rustdesk.yml
   when: base_rustdesk | bool
@@ -161,9 +185,6 @@
 
 - name: Inclure les dossiers partagés (Nextcloud, par le VPN)
   ansible.builtin.include_tasks: nextcloud.yml
-
-- name: Inclure la mise à jour automatique signée
-  ansible.builtin.include_tasks: pull.yml
 
 # Les redémarrages demandés par le rôle d'abord : un échec les annulerait.
 - name: Finir les redémarrages demandés par le rôle

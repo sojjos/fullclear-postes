@@ -8,7 +8,7 @@
   essai-vm.py <dossier> morts [nombre]                     xfwm4 tué écran verrouillé, écran filmé sans pause
   essai-vm.py <dossier> reverrouillage [nombre]            veille, bon mot de passe, puis 60 s de film
   essai-vm.py <dossier> barre [nombre]                     barre et dock tués écran verrouillé : rien de visible, puis ils reviennent
-  essai-vm.py <dossier> plein [nombre]                     veille avec le dossier de session plein : deux mots de passe au plus
+  essai-vm.py <dossier> plein [nombre] [avant]             veille, dossier de session plein ; « avant » : déjà verrouillé avant la veille
   essai-vm.py <dossier> horloge                            après une veille : heure du lanceur et heure de couverture comparables
   essai-vm.py <dossier> commande '<commande>'              en root dans la VM ; capture <fichier.png> : l'écran
 Sortie 0 : aucun échec. Un tour qui n'a pas pu avoir lieu est dit « non compté », jamais réussi.
@@ -521,7 +521,8 @@ import time, os, sys
 d = sys.argv[1]
 lire = lambda f: open(f).read()
 depart = int(lire("/proc/self/stat").rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
-try: couvert = int(lire(d + "/couvert_le")) / 100   # en centièmes depuis le démarrage
+f = d + "/couvert_le"   # centièmes depuis le démarrage ; un lien dont la cible est ce nombre, ou un fichier
+try: couvert = int(os.readlink(f) if os.path.islink(f) else lire(f)) / 100
 except OSError: couvert = -1
 b, m = time.clock_gettime(time.CLOCK_BOOTTIME), time.clock_gettime(time.CLOCK_MONOTONIC)
 print("H", b - m, depart, couvert, b)
@@ -561,8 +562,8 @@ def horloge(vm):
     return not bon
 
 
-def plein(vm, nombre):
-    """/run/user plein : le verrou ne peut plus y écrire. L'écran doit être couvert avant la veille, et la session rendue ensuite."""
+def plein(vm, nombre, avant):
+    """/run/user plein : écran couvert avant la veille, puis session rendue au premier bon mot de passe, sans refus de PAM."""
     u = vm.compte()
     vm.ouvrir(u)
     vm.fenetres(u, False)
@@ -575,11 +576,16 @@ def plein(vm, nombre):
             print("%d : NON COMPTÉ (session pas prête, ou dossier pas plein : %s Ko libres)" % (i, libre), flush=True)
             vm.sh("rm -f %s/fc-plein" % d)
             continue
+        if avant:
+            vm.sh("enx %s fullclear-verrou verrouiller" % u, 60)
+            time.sleep(3)
         h = time.time()
         ecart = float(vm.sh("date +%s.%N")) - (h + time.time()) / 2
         t0 = time.time()
         m = vm.envoyer("echo freezer > /sys/power/pm_test; systemctl suspend")
-        _, _, plages = vm.filmer(190, 0.5, "plein%d" % i)   # jusqu'à 120 s : la retenue peut n'être rendue que par logind
+        _, _, plages = vm.filmer(75, 0.5, "plein%d" % i)
+        if "exit" not in vm.sh("journalctl -b --no-pager --since @%d | grep 'PM: suspend exit'" % (t0 + ecart - 1)):
+            plages += vm.filmer(100, 0.5, "plein%d-suite" % i)[2]   # la retenue peut n'être rendue que par logind, à 120 s
         vm.attendre(m, 60)
         j = vm.sh("journalctl -b --no-pager -o short-unix --since @%d | grep -E 'PM: suspend entry|timeout is reached|fullclear-veille|fullclear-verrou'" % (t0 + ecart - 1))
         dodo = next((float(x.split()[0]) - ecart for x in j.splitlines() if "suspend entry" in x), None)
@@ -596,19 +602,23 @@ def plein(vm, nombre):
             debut = time.time()
             vm.filmer(70, 0.3, fin=lambda: not vm.visible())
             reste = time.time() - debut
-        toujours = vm.sh("df --output=avail %s | tail -1; rm -f %s/fc-plein" % (d, d)).split()[0]
+        toujours, refus, poses = vm.sh("df --output=avail %s | tail -1; journalctl -b --no-pager --since @%d | tee /run/fc-j | grep -c 'password check failed';"
+                                       "grep -c 'setuid failed' /run/fc-j; rm -f %s/fc-plein /run/fc-j" % (d, t0 + ecart - 1, d)).split()
         if not dodo:
             print("%d : NON COMPTÉ (le PC ne s'est pas endormi)" % i, flush=True)
             continue
-        bon = len(plages) <= 1 and couvert < dodo and mots <= 2 and reste >= 60
+        if toujours != "0":   # un fichier effacé entre-temps : le verrou a pu écrire, ce n'est pas le cas voulu
+            print("%d : NON COMPTÉ (%s Ko libres à la fin, dossier plus tout à fait plein)" % (i, toujours), flush=True)
+            continue
+        bon = len(plages) <= 1 and couvert < dodo and mots == 1 and refus == "0" and reste >= 60
         comptes, bons = comptes + 1, bons + bon
-        print("%d : %s, %s ; %d mot(s) de passe, session visible %.0f s de suite ; %s Ko libres à la fin%s" % (
+        print("%d : %s, %s ; %d saisie(s) du mot de passe, %s refusée(s) par PAM, %s acceptée(s), session visible %.0f s de suite ; %s Ko libres à la fin%s" % (
             i, "bon" if bon else "ÉCHEC", "couvert %.1f s avant de dormir" % (dodo - couvert) if couvert < dodo else "ENDORMI ÉCRAN NON COUVERT",
-            mots, reste, toujours, " ; délai de logind atteint" if "timeout is reached" in j else ""), flush=True)
+            mots, refus, poses, reste, toujours, " ; délai de logind atteint" if "timeout is reached" in j else ""), flush=True)
         if not bon:
             print(j)
     vm.sh("echo none > /sys/power/pm_test")
-    return bilan("Dossier de session plein", comptes, bons, nombre)
+    return bilan("Dossier de session plein" + (", déjà verrouillé avant" if avant else ""), comptes, bons, nombre)
 
 
 def reverrouillage(vm, nombre):
@@ -654,7 +664,7 @@ def main():
     if quoi == "barre":
         return barre(vm, nombre(0, 5))
     if quoi == "plein":
-        return plein(vm, nombre(0, 3))
+        return plein(vm, nombre(0, 3), "avant" in a)
     if quoi == "horloge":
         return horloge(vm)
     if quoi == "capture" and a:
